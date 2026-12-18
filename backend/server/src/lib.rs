@@ -1,4 +1,11 @@
 //! aries-server：HTTP 装配层（Router 组合、全局中间件、OpenAPI 导出、媒体文件服务）。
+
+// glibc malloc 不主动归还已释放内存，RSS 会停在历史峰值；常驻型服务换 mimalloc
+// 压低并稳定 RSS（生产观测 132.8 MB → 预期 80–105 MB）。定义在 lib.rs，
+// aries-server 与 openapi-export 两个 bin 各自链接一份，无重复定义。
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use std::time::Duration;
 
 use axum::{

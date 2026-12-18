@@ -19,6 +19,10 @@ FROM node:24-alpine
 WORKDIR /app
 ENV NITRO_HOST=0.0.0.0 \
     NITRO_PORT=3000
+# Nitro 产物只由 node 直接执行，运行时用不到 npm/npx/corepack（合计约 40MB），删除以缩小镜像
+RUN rm -rf /usr/local/lib/node_modules/npm \
+           /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack
 COPY --from=builder /build/apps/web/.output /app/.output
 EXPOSE 3000
 CMD ["node", ".output/server/index.mjs"]

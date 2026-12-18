@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1
 # Admin SPA 构建阶段：产物编入 aries-server Binary（include_dir），
 # 运行时由 Axum 在 /admin/ 下从内存直出，无需单独域名/静态目录
 FROM node:24-bookworm-slim AS admin-builder
