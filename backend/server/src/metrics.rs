@@ -290,17 +290,16 @@ impl MetricsCollector {
             memory_total_bytes: memory.2,
             swap_used_bytes: swap.0,
             swap_total_bytes: swap.1,
-            disks: self
-                .disks
-                .iter()
-                .map(|disk| DiskSnapshot {
+            disks: filter_valid_disks(self.disks.iter().map(|disk| {
+                let total = disk.total_space();
+                DiskSnapshot {
                     mount_point: disk.mount_point().to_string_lossy().into_owned(),
                     name: disk.name().to_string_lossy().into_owned(),
                     file_system: disk.file_system().to_string_lossy().into_owned(),
-                    total_bytes: disk.total_space(),
-                    used_bytes: disk.total_space().saturating_sub(disk.available_space()),
-                })
-                .collect(),
+                    total_bytes: total,
+                    used_bytes: total.saturating_sub(disk.available_space()),
+                }
+            })),
             network_rx_bytes_per_sec: network_rx,
             network_tx_bytes_per_sec: network_tx,
             network_total_received_bytes: network_total_rx,
@@ -544,6 +543,16 @@ impl MetricsHistory {
     }
 }
 
+/// 过滤掉总容量为 0 的挂载点：Linux 下权限受限或虚拟文件系统挂载在
+/// `statvfs` 失败或返回 0 块时，`sysinfo` 仍会以 `total_space == 0` 保留，
+/// 这类条目对磁盘空间监控无意义。
+fn filter_valid_disks(disks: impl IntoIterator<Item = DiskSnapshot>) -> Vec<DiskSnapshot> {
+    disks
+        .into_iter()
+        .filter(|disk| disk.total_bytes > 0)
+        .collect()
+}
+
 /// u64 字段的桶内平均（先求和再除，避免每点精度损失；饱和加法兜底异常值）。
 fn avg_u64(values: impl Iterator<Item = u64>) -> u64 {
     let (sum, count) = values.fold((0_u128, 0_u64), |(sum, count), value| {
@@ -673,5 +682,27 @@ mod tests {
         assert_eq!(aggregated[0].cpu_percent, 50.0);
         assert_eq!(aggregated[0].memory_used_bytes, 1_000);
         assert_eq!(aggregated[0].network_tx_bytes_per_sec, 200);
+    }
+
+    #[test]
+    fn filter_valid_disks_drops_zero_capacity_mounts() {
+        let disks = filter_valid_disks([
+            DiskSnapshot {
+                mount_point: "/".to_owned(),
+                name: "/dev/sda1".to_owned(),
+                file_system: "ext4".to_owned(),
+                total_bytes: 100_000,
+                used_bytes: 40_000,
+            },
+            DiskSnapshot {
+                mount_point: "/run/docker/netns/default".to_owned(),
+                name: "nsfs".to_owned(),
+                file_system: "nsfs".to_owned(),
+                total_bytes: 0,
+                used_bytes: 0,
+            },
+        ]);
+        assert_eq!(disks.len(), 1);
+        assert_eq!(disks[0].mount_point, "/");
     }
 }

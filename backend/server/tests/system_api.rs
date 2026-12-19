@@ -132,7 +132,7 @@ async fn metrics_snapshot_contains_host_process_and_pg_metrics() -> anyhow::Resu
         ensure!(!disks.is_empty(), "disks must not be empty");
         for disk in disks {
             ensure!(disk["mount_point"].as_str().is_some_and(|m| !m.is_empty()));
-            ensure!(disk["total_bytes"].as_u64().unwrap_or(0) > 0);
+            ensure!(disk["total_bytes"].as_u64().unwrap_or(0) > 0, "{disk}");
             ensure!(
                 disk["used_bytes"].as_u64().unwrap_or(1)
                     <= disk["total_bytes"].as_u64().unwrap_or(0),
