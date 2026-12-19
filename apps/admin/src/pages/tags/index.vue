@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -142,14 +143,14 @@ onMounted(loadTags)
     </template>
 
     <Card>
-      <CardHeader class="px-6 py-4">
-        <div v-if="error" class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      <CardHeader v-if="error" class="px-6 py-4">
+        <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
           {{ error }}
         </div>
       </CardHeader>
-      <CardContent class="px-6 pb-6">
-        <div v-if="loading" class="flex items-center justify-center py-12 text-sm text-muted-foreground">
-          加载中…
+      <CardContent class="p-0">
+        <div v-if="loading" class="space-y-2 p-4">
+          <Skeleton v-for="index in 5" :key="index" class="h-10 w-full" />
         </div>
 
         <AppEmptyState

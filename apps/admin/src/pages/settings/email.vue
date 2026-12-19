@@ -4,6 +4,7 @@ import { LoaderCircleIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
 import { useSessionStore } from '@/modules/auth/stores/session'
 import { emailDeliveryApi, settingsGroupApi } from '@/modules/settings/api/settings'
 import { getApiError, getApiErrorCode } from '@/shared/api/client'
@@ -114,6 +115,7 @@ async function save() {
 
 <template>
   <SettingsLayout title="邮件设置" description="配置 SMTP 发信服务，用于评论回复通知与密码重置邮件。">
+    <div class="space-y-6">
     <Card>
       <form class="contents" novalidate @submit.prevent="save">
         <CardHeader>
@@ -121,11 +123,10 @@ async function save() {
           <CardDescription>密码为 write-only：服务端只返回是否已设置，永不回读明文。</CardDescription>
         </CardHeader>
         <CardContent class="grid max-w-2xl gap-5">
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-            启用邮件发送
-            <input v-model="form.enabled" type="checkbox" class="peer sr-only" :disabled="loading || saving" />
-            <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-          </label>
+          <div class="flex items-center justify-between gap-3">
+            <label for="email-enabled-switch" class="cursor-pointer text-sm font-medium">启用邮件发送</label>
+            <Switch id="email-enabled-switch" v-model="form.enabled" :disabled="loading || saving" />
+          </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="grid gap-2">
               <label for="smtp-host" class="text-sm font-medium leading-none">SMTP 主机</label>
@@ -216,6 +217,7 @@ async function save() {
         </Button>
       </CardFooter>
     </Card>
+    </div>
   </SettingsLayout>
 </template>
 

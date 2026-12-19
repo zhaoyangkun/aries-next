@@ -5,6 +5,13 @@ import { LoaderCircleIcon, PlusIcon, Trash2Icon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { settingsGroupApi, type SocialIconKey, type SocialLink } from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
@@ -94,16 +101,20 @@ async function save() {
           >
             <div class="grid gap-2">
               <label :for="`social-icon-${index}`" class="text-xs text-muted-foreground">图标</label>
-              <select
-                :id="`social-icon-${index}`"
-                v-model="link.icon"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+              <Select
+                :model-value="link.icon"
                 :disabled="loading || saving"
+                @update:model-value="(val) => { if (val != null) link.icon = String(val) as SocialIconKey }"
               >
-                <option v-for="option in ICON_OPTIONS" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </select>
+                <SelectTrigger :id="`social-icon-${index}`" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem v-for="option in ICON_OPTIONS" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="grid gap-2">
               <label :for="`social-name-${index}`" class="text-xs text-muted-foreground">名称</label>

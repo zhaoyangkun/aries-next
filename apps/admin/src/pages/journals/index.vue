@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AppDataTablePagination } from '@/shared/components/data-table'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
@@ -174,8 +175,8 @@ async function handleDelete() {
     </template>
 
     <Card>
-      <CardHeader class="gap-4">
-        <Tabs :model-value="visibility" class="ml-auto" @update:model-value="handleFilterChange">
+      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <Tabs :model-value="visibility" class="lg:ml-auto" @update:model-value="handleFilterChange">
           <TabsList class="w-full lg:w-auto">
             <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="public">公开</TabsTrigger>
@@ -257,21 +258,19 @@ async function handleDelete() {
         </DialogHeader>
 
         <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
-          <!-- 可见性切换：原生 Checkbox 开关，与文章编辑器同款样式。 -->
-          <label class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-            <span class="flex items-center gap-1.5">
+          <!-- 可见性切换：统一使用 shadcn Switch。 -->
+          <div class="flex items-center justify-between gap-3">
+            <label for="journal-private-switch" class="flex cursor-pointer items-center gap-1.5 text-sm font-medium">
               <LockIcon class="size-4 text-muted-foreground" />
               私密日志（仅管理端可见）
-            </span>
-            <input
-              type="checkbox"
-              class="peer sr-only"
-              :checked="formVisibility === 'private'"
+            </label>
+            <Switch
+              id="journal-private-switch"
+              :model-value="formVisibility === 'private'"
               :disabled="saving"
-              @change="formVisibility = ($event.target as HTMLInputElement).checked ? 'private' : 'public'"
+              @update:model-value="(val: boolean) => { formVisibility = val ? 'private' : 'public' }"
             />
-            <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-          </label>
+          </div>
           <MarkdownEditor
             v-if="dialogOpen"
             v-model="formContent"

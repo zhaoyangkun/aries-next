@@ -6,6 +6,7 @@ import { InboxIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -118,7 +119,7 @@ onMounted(loadDeliveries)
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
         <div v-if="loading" class="space-y-2 p-4">
-          <div v-for="index in 6" :key="index" class="h-10 w-full rounded-md bg-muted/60" />
+          <Skeleton v-for="index in 6" :key="index" class="h-10 w-full" />
         </div>
 
         <AppEmptyState

@@ -23,6 +23,14 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
+import {
   Table,
   TableBody,
   TableCell,
@@ -686,25 +694,33 @@ async function clearFilterOverride() {
         <div class="flex flex-wrap items-end gap-3">
           <div class="grid w-36 gap-2">
             <Label for="log-level">级别（最低）</Label>
-            <select
-              id="log-level"
-              v-model="level"
-              class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            <Select
+              :model-value="level || '__all__'"
+              @update:model-value="(val) => { level = (val === '__all__' ? '' : String(val ?? '')) as '' | LogLevel }"
             >
-              <option value="">全部</option>
-              <option v-for="item in LEVELS" :key="item" :value="item">{{ item }}</option>
-            </select>
+              <SelectTrigger id="log-level" size="sm" class="w-full">
+                <SelectValue placeholder="全部" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部</SelectItem>
+                <SelectItem v-for="item in LEVELS" :key="item" :value="item">{{ item }}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div class="grid w-44 gap-2">
             <Label for="log-target">来源模块</Label>
-            <select
-              id="log-target"
-              v-model="target"
-              class="flex h-8 w-full rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            <Select
+              :model-value="target || '__all__'"
+              @update:model-value="(val) => { target = val === '__all__' ? '' : String(val ?? '') }"
             >
-              <option value="">全部</option>
-              <option v-for="item in targets" :key="item" :value="item">{{ item }}</option>
-            </select>
+              <SelectTrigger id="log-target" size="sm" class="w-full">
+                <SelectValue placeholder="全部" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部</SelectItem>
+                <SelectItem v-for="item in targets" :key="item" :value="item">{{ item }}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div class="grid w-48 gap-2">
             <Label for="log-keyword">关键词</Label>
@@ -743,49 +759,49 @@ async function clearFilterOverride() {
         </div>
 
         <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3">
-          <!-- 开关复用既有原生 Checkbox 样式，行为与原生控件一致。 -->
-          <label class="flex cursor-pointer items-center gap-2 text-xs font-medium">
-            <RadioIcon class="size-3.5 text-muted-foreground" />
-            实时跟踪（SSE 推送）
-            <input v-model="liveTail" type="checkbox" class="peer sr-only" />
-            <span class="relative h-4.5 w-8 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-3.5 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-3.5" />
-          </label>
+          <div class="flex items-center gap-2 text-xs font-medium">
+            <label for="logs-live-tail" class="flex cursor-pointer items-center gap-1.5">
+              <RadioIcon class="size-3.5 text-muted-foreground" />
+              实时跟踪（SSE 推送）
+            </label>
+            <Switch id="logs-live-tail" v-model="liveTail" />
+          </div>
           <span v-if="liveTail && !isFirstPage" class="text-xs text-amber-600 dark:text-amber-500">
             实时跟踪从列表顶部推送最新日志，当前不在第 1 页，可切回跟踪最新。
           </span>
           <span v-if="tailError" role="alert" class="text-xs font-medium text-amber-600 dark:text-amber-500">{{ tailError }}</span>
-          <label class="flex cursor-pointer items-center gap-2 text-xs font-medium" :class="sqlLogLoading || sqlLogSaving ? 'opacity-50' : ''">
-            <DatabaseIcon class="size-3.5 text-muted-foreground" />
-            SQL 日志
-            <input
-              type="checkbox"
-              class="peer sr-only"
-              :checked="sqlLogEnabled"
+          <div class="flex items-center gap-2 text-xs font-medium" :class="sqlLogLoading || sqlLogSaving ? 'opacity-50' : ''">
+            <label for="logs-sql-toggle" class="flex cursor-pointer items-center gap-1.5">
+              <DatabaseIcon class="size-3.5 text-muted-foreground" />
+              SQL 日志
+            </label>
+            <Switch
+              id="logs-sql-toggle"
+              :model-value="sqlLogEnabled"
               :disabled="sqlLogLoading || sqlLogSaving"
-              @change="toggleSqlLog(($event.target as HTMLInputElement).checked)"
+              @update:model-value="(val: boolean) => toggleSqlLog(val)"
             />
-            <span class="relative h-4.5 w-8 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-3.5 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-3.5 peer-disabled:opacity-50" />
-          </label>
+          </div>
           <span class="text-xs text-muted-foreground">
             输出 DEBUG 级 SQL 语句，量大时影响性能，建议排查后关闭。
           </span>
           <span v-if="sqlLogError" role="alert" class="text-xs font-medium text-destructive">{{ sqlLogError }}</span>
           <!-- 隐藏 SQL 日志：与 target 下拉选择 sqlx::query 互斥（exclude_target 与 target 参数互斥）。 -->
-          <label
+          <div
             class="flex items-center gap-2 text-xs font-medium"
-            :class="target === 'sqlx::query' ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'"
+            :class="target === 'sqlx::query' ? 'cursor-not-allowed opacity-50' : ''"
           >
-            <EyeOffIcon class="size-3.5 text-muted-foreground" />
-            隐藏 SQL 日志
-            <input
+            <label for="logs-hide-sql" class="flex items-center gap-1.5" :class="target === 'sqlx::query' ? 'cursor-not-allowed' : 'cursor-pointer'">
+              <EyeOffIcon class="size-3.5 text-muted-foreground" />
+              隐藏 SQL 日志
+            </label>
+            <Switch
+              id="logs-hide-sql"
               v-model="hideSql"
-              type="checkbox"
-              class="peer sr-only"
               :disabled="target === 'sqlx::query'"
-              @change="applyFilter"
+              @update:model-value="applyFilter"
             />
-            <span class="relative h-4.5 w-8 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-3.5 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-3.5 peer-disabled:opacity-50" />
-          </label>
+          </div>
           <span v-if="target === 'sqlx::query'" class="text-xs text-muted-foreground">
             当前已按 sqlx::query 精确筛选，「隐藏 SQL 日志」不可用。
           </span>
@@ -805,16 +821,21 @@ async function clearFilterOverride() {
             :disabled="filterSaving"
             @keyup.enter="applyFilterOverride"
           />
-          <select
-            v-model="restoreMinutes"
-            class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+          <Select
+            :model-value="restoreMinutes || '__none__'"
             :disabled="filterSaving"
+            @update:model-value="(val) => { restoreMinutes = val === '__none__' ? '' : String(val ?? '') }"
           >
-            <option value="">不复位</option>
-            <option value="15">15 分钟后复位</option>
-            <option value="30">30 分钟后复位</option>
-            <option value="60">60 分钟后复位</option>
-          </select>
+            <SelectTrigger size="sm" aria-label="自动复位时间" class="w-32 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">不复位</SelectItem>
+              <SelectItem value="15">15 分钟后复位</SelectItem>
+              <SelectItem value="30">30 分钟后复位</SelectItem>
+              <SelectItem value="60">60 分钟后复位</SelectItem>
+            </SelectContent>
+          </Select>
           <Button variant="outline" size="sm" class="h-8" :disabled="filterSaving" @click="applyFilterOverride">
             应用
           </Button>
@@ -1012,14 +1033,20 @@ async function clearFilterOverride() {
            链路视图（asc）同控件复用，内部走 OFFSET 页码。 -->
       <div v-if="!contextAnchor" class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t p-4">
         <p class="text-xs text-muted-foreground">共 {{ total }} 条日志</p>
-        <select
-          v-model.number="pageSize"
-          aria-label="每页数量"
-          class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+        <Select
+          :model-value="String(pageSize)"
           :disabled="loading"
+          @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
         >
-          <option v-for="option in [10, 20, 50]" :key="option" :value="option">{{ option }} / 页</option>
-        </select>
+          <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem v-for="option in [10, 20, 50]" :key="option" :value="String(option)">
+              {{ option }} / 页
+            </SelectItem>
+          </SelectContent>
+        </Select>
         <div class="flex items-center gap-1">
           <Button
             variant="outline"

@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useColorMode } from '@vueuse/core'
 import type Vditor from 'vditor'
 import { LoaderCircleIcon } from '@lucide/vue'
+import { Skeleton } from '@/components/ui/skeleton'
 import { MEDIA_MAX_FILE_SIZE, MEDIA_UPLOAD_ACCEPT } from '@/modules/media/api/media'
 
 // 通用 Markdown 编辑器（Vditor 即时渲染模式），供页面/日志等轻量编辑场景复用。
-// 文章编辑器的自动保存与备份逻辑仍由 ArticleEditorDialog 自持，本组件不做持久化。
+// 文章编辑器的自动保存与备份逻辑仍由 ArticleEditorView 自持，本组件不做持久化。
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -31,6 +33,17 @@ const loadError = ref('')
 let vditorInstance: Vditor | null = null
 // 程序化 setValue 也会触发 input 回调，用内部快照避免回环。
 let internalValue = props.modelValue
+const colorMode = useColorMode()
+const isDark = () => colorMode.state.value === 'dark'
+
+watch(
+  () => colorMode.state.value,
+  (mode) => {
+    if (!vditorInstance) return
+    const dark = mode === 'dark'
+    vditorInstance.setTheme(dark ? 'dark' : 'classic', dark ? 'dark' : 'light', dark ? 'native' : 'github')
+  },
+)
 
 onMounted(() => {
   void createVditor()
@@ -62,6 +75,11 @@ async function createVditor() {
     if (!containerEl.value || vditorInstance) return
     vditorInstance = new VditorCtor(containerEl.value, {
       mode: 'ir',
+      theme: isDark() ? 'dark' : 'classic',
+      preview: {
+        theme: { current: isDark() ? 'dark' : 'light' },
+        hljs: { style: isDark() ? 'native' : 'github' },
+      },
       // 运行期资产（lute / hljs / KaTeX / icons 等）走 npmmirror（淘宝 npm 镜像，
       // 国内访问最快且稳定）；默认 unpkg 国内超时会卡编辑器加载。
       // 注意：升级 vditor 依赖时需同步下面的版本号。
@@ -115,11 +133,16 @@ function destroyVditor() {
   <div class="relative min-w-0">
     <div
       v-if="!ready && !loadError"
-      class="flex items-center gap-1.5 py-3 text-xs text-muted-foreground"
+      class="relative overflow-hidden rounded-md border"
+      :style="{ height: `${props.height}px` }"
       role="status"
+      aria-label="正在加载编辑器"
     >
-      <LoaderCircleIcon class="size-3.5 animate-spin" />
-      正在加载编辑器
+      <Skeleton class="size-full rounded-none" />
+      <span class="absolute inset-0 flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
+        <LoaderCircleIcon class="size-3.5 animate-spin" />
+        正在加载编辑器
+      </span>
     </div>
     <p v-if="loadError" role="alert" class="py-3 text-xs font-medium text-destructive">{{ loadError }}</p>
     <div ref="containerEl" class="w-full" />

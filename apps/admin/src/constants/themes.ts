@@ -4,15 +4,15 @@ import { MoveHorizontalIcon, UnfoldHorizontalIcon } from '@lucide/vue'
 export const THEMES = ['zinc', 'red', 'rose', 'orange', 'green', 'blue', 'yellow', 'violet'] as const
 export type Theme = typeof THEMES[number]
 
-/** 各主题预设的主色（主题选择器色板展示用）。 */
+/** 各主题预设的主色（与 @aries/design-tokens/theme.css 和 themes.css 保持一致）。 */
 export const THEME_PRIMARY_COLORS: { theme: Theme, primaryColor: string }[] = [
-  { theme: 'zinc', primaryColor: 'oklch(44.2% 0.017 285.786)' },
-  { theme: 'red', primaryColor: 'oklch(57.7% 0.245 27.325)' },
+  { theme: 'blue', primaryColor: 'oklch(0.57 0.21 260)' },
+  { theme: 'zinc', primaryColor: 'oklch(0.205 0 0)' },
+  { theme: 'red', primaryColor: 'oklch(0.637 0.237 25.331)' },
   { theme: 'rose', primaryColor: 'oklch(0.645 0.246 16.439)' },
   { theme: 'orange', primaryColor: 'oklch(0.705 0.213 47.604)' },
   { theme: 'green', primaryColor: 'oklch(0.723 0.219 149.579)' },
-  { theme: 'blue', primaryColor: 'oklch(56% 0.215 277)' },
-  { theme: 'yellow', primaryColor: 'oklch(68.1% 0.162 75.834)' },
+  { theme: 'yellow', primaryColor: 'oklch(0.795 0.184 86.047)' },
   { theme: 'violet', primaryColor: 'oklch(0.606 0.25 292.717)' },
 ] as const
 

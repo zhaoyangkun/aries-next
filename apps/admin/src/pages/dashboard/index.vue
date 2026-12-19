@@ -187,13 +187,13 @@ onMounted(async () => {
           </div>
           <div v-else-if="recentArticles.length === 0" class="p-8 text-center text-sm text-muted-foreground">
             还没有文章，去
-            <RouterLink to="/articles" class="text-primary hover:underline">写第一篇</RouterLink>
+            <RouterLink to="/articles/new" class="text-primary hover:underline">写第一篇</RouterLink>
             吧。
           </div>
           <ul v-else class="divide-y">
             <li v-for="article in recentArticles" :key="article.id">
               <RouterLink
-                to="/articles"
+                :to="`/articles/${article.id}`"
                 class="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50"
               >
                 <div class="min-w-0">
@@ -201,7 +201,7 @@ onMounted(async () => {
                   <p class="mt-0.5 truncate text-xs text-muted-foreground">/{{ article.slug }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-3">
-                  <Badge :variant="article.status === 'published' ? 'default' : 'secondary'">
+                  <Badge :variant="article.status === 'published' ? 'success' : article.status === 'recycled' ? 'outline' : 'secondary'">
                     {{ statusText(article) }}
                   </Badge>
                   <span class="text-xs tabular-nums text-muted-foreground">{{ formatTime(article.updated_at) }}</span>

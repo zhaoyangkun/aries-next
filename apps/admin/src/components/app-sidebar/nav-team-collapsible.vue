@@ -16,14 +16,14 @@ const { navMain } = defineProps<{
 }>()
 
 const route = useRoute()
-const initialPath = route.path
 
 const { state, isMobile } = useSidebar()
 
 function isCollapsed(menu: NavItem): boolean {
-  if (menu.url === initialPath)
+  const pathname = route.path
+  if (menu.url === pathname)
     return true
-  return !!menu.items?.some(item => item.url === initialPath)
+  return !!menu.items?.some(item => item.url === pathname)
 }
 
 function isActive(menu: NavItem): boolean {
@@ -53,20 +53,18 @@ function isActive(menu: NavItem): boolean {
           <!-- sidebar expanded -->
           <Collapsible
             v-if="state !== 'collapsed' || isMobile"
-            as-child :default-open="isCollapsed(menu)"
+            :default-open="isCollapsed(menu)"
             class="group/collapsible"
           >
-            <SidebarMenuItem>
-              <CollapsibleTrigger as-child>
-                <SidebarMenuButton :tooltip="menu.title">
-                  <component :is="menu.icon" v-if="menu.icon" />
-                  <span>{{ menu.title }}</span>
-                  <ChevronRightIcon
-                    class="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
-                  />
-                </SidebarMenuButton>
-              </CollapsibleTrigger>
-            </SidebarMenuItem>
+            <CollapsibleTrigger as-child>
+              <SidebarMenuButton :tooltip="menu.title" :is-active="isActive(menu)">
+                <component :is="menu.icon" v-if="menu.icon" />
+                <span>{{ menu.title }}</span>
+                <ChevronRightIcon
+                  class="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
+                />
+              </SidebarMenuButton>
+            </CollapsibleTrigger>
             <CollapsibleContent>
               <SidebarMenuSub>
                 <SidebarMenuSubItem v-for="subItem in menu.items" :key="subItem.title">
@@ -89,7 +87,7 @@ function isActive(menu: NavItem): boolean {
           <!-- sidebar collapsed -->
           <DropdownMenu v-else>
             <DropdownMenuTrigger as-child>
-              <SidebarMenuButton :tooltip="menu.title">
+              <SidebarMenuButton :tooltip="menu.title" :is-active="isActive(menu)">
                 <component :is="menu.icon" v-if="menu.icon" />
                 <span>{{ menu.title }}</span>
               </SidebarMenuButton>
@@ -98,12 +96,25 @@ function isActive(menu: NavItem): boolean {
               <DropdownMenuLabel>{{ menu.title }}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem v-for="subItem in menu.items" :key="subItem.title" as-child>
-                <MenuButton
-                  :is-active="isActive(subItem as NavItem)"
-                  :tooltip="subItem.title"
-                  :is-external-url="isExternalUrl(subItem?.url)"
-                  :menu="subItem as NavItem"
-                />
+                <a
+                  v-if="isExternalUrl(subItem?.url)"
+                  :href="subItem?.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="flex items-center gap-2"
+                >
+                  <component :is="subItem.icon" v-if="subItem.icon" />
+                  <span>{{ subItem.title }}</span>
+                  <ExternalLinkIcon class="ml-auto size-4" />
+                </a>
+                <router-link
+                  v-else
+                  :to="subItem?.url || '/'"
+                  :class="isActive(subItem as NavItem) ? 'bg-accent text-accent-foreground font-medium' : ''"
+                >
+                  <component :is="subItem.icon" v-if="subItem.icon" />
+                  <span>{{ subItem.title }}</span>
+                </router-link>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

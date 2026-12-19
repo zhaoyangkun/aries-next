@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
 
     <!-- 分区容器：边框 + 固定内边距，模块间由外层 space-y-6 分隔。 -->
     <div class="space-y-6">
-      <section class="space-y-4 rounded-xl border p-4">
+      <section class="space-y-4">
         <div class="flex items-center gap-3">
           <span class="h-4 w-1 rounded-full bg-primary" />
           <h2 class="text-sm font-semibold">
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
         <div class="grid gap-4 lg:grid-cols-3">
           <!-- CPU -->
           <Card>
-            <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+            <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
               <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <CpuIcon class="size-4" />
               </div>
@@ -327,10 +327,10 @@ onBeforeUnmount(() => {
                   >
                     {{ metrics ? formatPercent(metrics.cpu.percent) : '-' }}
                   </span>
-                  <span class="text-[10px] text-muted-foreground">已使用</span>
+                  <span class="text-xs text-muted-foreground">已使用</span>
                 </GaugeRing>
                 <div class="min-w-0 flex-1 space-y-1.5">
-                  <p class="text-[10px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     各核占用
                   </p>
                   <!-- 每核 heatmap：高度映射使用率，颜色映射阈值档位。 -->
@@ -346,7 +346,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="space-y-1 border-t pt-2">
-                <p class="text-[10px] text-muted-foreground">
+                <p class="text-xs text-muted-foreground">
                   最近 10 分钟
                 </p>
                 <Sparkline :points="cpuSeries" :max="100" :height="40" />
@@ -356,7 +356,7 @@ onBeforeUnmount(() => {
 
           <!-- 内存 -->
           <Card>
-            <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+            <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
               <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <MemoryStickIcon class="size-4" />
               </div>
@@ -382,11 +382,11 @@ onBeforeUnmount(() => {
                   >
                     {{ metrics ? formatPercent(metrics.memory.percent) : '-' }}
                   </span>
-                  <span class="text-[10px] text-muted-foreground">已使用</span>
+                  <span class="text-xs text-muted-foreground">已使用</span>
                 </GaugeRing>
                 <div class="min-w-0 flex-1 space-y-2 text-xs">
                   <div>
-                    <p class="text-[10px] text-muted-foreground">
+                    <p class="text-xs text-muted-foreground">
                       已用 / 总量
                     </p>
                     <p class="font-medium tabular-nums">
@@ -395,7 +395,7 @@ onBeforeUnmount(() => {
                     </p>
                   </div>
                   <div>
-                    <p class="text-[10px] text-muted-foreground">
+                    <p class="text-xs text-muted-foreground">
                       可用
                     </p>
                     <p class="font-medium tabular-nums">
@@ -403,7 +403,7 @@ onBeforeUnmount(() => {
                     </p>
                   </div>
                   <div v-if="metrics && metrics.swap.total_bytes > 0">
-                    <p class="text-[10px] text-muted-foreground">
+                    <p class="text-xs text-muted-foreground">
                       Swap
                     </p>
                     <p class="font-medium tabular-nums">
@@ -414,7 +414,7 @@ onBeforeUnmount(() => {
                 </div>
               </div>
               <div class="space-y-1 border-t pt-2">
-                <p class="text-[10px] text-muted-foreground">
+                <p class="text-xs text-muted-foreground">
                   最近 10 分钟
                 </p>
                 <Sparkline :points="memorySeries" :max="100" :height="40" />
@@ -424,7 +424,7 @@ onBeforeUnmount(() => {
 
           <!-- 网络 -->
           <Card>
-            <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+            <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
               <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <NetworkIcon class="size-4" />
               </div>
@@ -441,7 +441,7 @@ onBeforeUnmount(() => {
             <CardContent class="space-y-2">
               <div class="grid grid-cols-2 gap-3">
                 <div>
-                  <p class="text-[10px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     ↓ 接收
                   </p>
                   <p class="text-lg font-semibold tabular-nums">
@@ -449,7 +449,7 @@ onBeforeUnmount(() => {
                   </p>
                 </div>
                 <div>
-                  <p class="text-[10px] text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     ↑ 发送
                   </p>
                   <p class="text-lg font-semibold tabular-nums">
@@ -481,7 +481,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="space-y-4 rounded-xl border p-4">
+      <section class="space-y-4">
         <div class="flex items-center gap-3">
           <span class="h-4 w-1 rounded-full bg-primary" />
           <h2 class="text-sm font-semibold">
@@ -493,7 +493,7 @@ onBeforeUnmount(() => {
         <div class="grid gap-4 lg:grid-cols-3">
           <!-- 磁盘 -->
           <Card class="lg:col-span-2">
-            <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+            <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
               <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <HardDriveIcon class="size-4" />
               </div>
@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
 
           <!-- 系统与服务信息 -->
           <Card>
-            <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+            <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
               <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <ServerIcon class="size-4" />
               </div>
@@ -618,7 +618,7 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <section class="space-y-4 rounded-xl border p-4">
+      <section class="space-y-4">
         <div class="flex items-center gap-3">
           <span class="h-4 w-1 rounded-full bg-primary" />
           <h2 class="text-sm font-semibold">
@@ -630,7 +630,7 @@ onBeforeUnmount(() => {
 
         <!-- 进程 Top：10s 轮询（服务端 15s 缓存），表头点击排序。 -->
         <Card>
-          <CardHeader class="flex-row items-center gap-3 space-y-0 pb-3">
+          <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
             <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <CpuIcon class="size-4" />
             </div>
@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
         </Card>
       </section>
 
-      <section class="space-y-4 rounded-xl border p-4">
+      <section class="space-y-4">
         <div class="flex items-center gap-3">
           <span class="h-4 w-1 rounded-full bg-primary" />
           <h2 class="text-sm font-semibold">
@@ -737,7 +737,7 @@ onBeforeUnmount(() => {
 
         <!-- 历史趋势 -->
         <Card>
-          <CardHeader class="flex-row items-center justify-between gap-4 space-y-0">
+          <CardHeader class="flex flex-row items-center justify-between gap-4 space-y-0">
             <CardTitle class="text-sm font-medium">资源用量走势</CardTitle>
             <Tabs :model-value="historyHours" class="ml-auto" @update:model-value="switchHistory">
               <TabsList class="w-full lg:w-auto">

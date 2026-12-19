@@ -6,7 +6,6 @@ import { storeToRefs } from 'pinia'
 import type { NavigationMode } from '@/stores/sidebar-config'
 
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { useSidebarConfigStore } from '@/stores/sidebar-config'
 
 const sidebarConfigStore = useSidebarConfigStore()
@@ -20,15 +19,15 @@ const menuStyles: Array<{
 }> = [
   {
     value: 'collapsible',
-    label: 'Collapsible',
+    label: '折叠菜单',
     icon: LayoutListIcon,
-    description: 'Traditional collapsible menu',
+    description: '传统可展开折叠侧边栏菜单',
   },
   {
     value: 'vercel',
-    label: 'Vercel Style',
+    label: '层级跳转',
     icon: ChevronRightIcon,
-    description: 'Click to navigate to the next level',
+    description: '点击进入下一级菜单视图',
   },
 ]
 
@@ -38,22 +37,22 @@ function handleMenuStyleChange(style: NavigationMode) {
 </script>
 
 <template>
-  <div class="space-y-1.5 pt-6">
-    <Label for="menu-style" class="text-xs">
-      Menu Style
-    </Label>
+  <div class="space-y-1.5 pt-5">
+    <p class="text-xs font-medium leading-none">
+      菜单风格
+    </p>
     <div class="grid grid-cols-2 gap-2 py-1.5">
       <Button
         v-for="style in menuStyles"
         :key="style.value"
         variant="outline"
         class="justify-center h-8 px-3"
-        :class="navigationMode === style.value ? 'border-foreground border-2' : ''"
+        :class="navigationMode === style.value ? 'border-primary ring-1 ring-primary' : ''"
         :title="style.description"
         @click="handleMenuStyleChange(style.value)"
       >
         <component :is="style.icon" class="w-4 h-4" />
-        {{ style.label }}
+        <span class="text-xs">{{ style.label }}</span>
       </Button>
     </div>
   </div>

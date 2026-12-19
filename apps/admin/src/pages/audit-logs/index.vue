@@ -4,9 +4,10 @@ import { onMounted, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import { ScrollTextIcon, SearchIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -169,7 +170,7 @@ onMounted(loadLogs)
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
         <div v-if="loading" class="space-y-2 p-4">
-          <div v-for="index in 6" :key="index" class="h-10 w-full rounded-md bg-muted/60" />
+          <Skeleton v-for="index in 6" :key="index" class="h-10 w-full" />
         </div>
 
         <AppEmptyState
@@ -183,7 +184,7 @@ onMounted(loadLogs)
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead class="w-24">时间</TableHead>
+                <TableHead class="w-44">时间</TableHead>
                 <TableHead class="w-28">操作人</TableHead>
                 <TableHead>动作</TableHead>
                 <TableHead class="w-32">目标</TableHead>
@@ -212,7 +213,7 @@ onMounted(loadLogs)
           </Table>
         </div>
       </CardContent>
-      <div class="border-t p-4">
+      <CardFooter class="h-auto border-t p-4">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"
@@ -220,7 +221,7 @@ onMounted(loadLogs)
           :loading="loading"
           unit="条记录"
         />
-      </div>
+      </CardFooter>
     </Card>
   </BasicPage>
 </template>

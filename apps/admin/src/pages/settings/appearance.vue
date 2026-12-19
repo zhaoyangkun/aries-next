@@ -8,6 +8,13 @@ import ToggleColorMode from '@/components/custom-theme/toggle-color-mode.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useSessionStore } from '@/modules/auth/stores/session'
 import {
   settingsGroupApi,
@@ -101,30 +108,38 @@ async function saveSiteAppearance() {
             <div class="grid gap-4 sm:grid-cols-2">
               <div class="grid gap-2">
                 <label for="appearance-color-scheme" class="text-sm font-medium leading-none">颜色模式偏好</label>
-                <select
-                  id="appearance-color-scheme"
-                  v-model="siteForm.color_scheme"
-                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+                <Select
+                  :model-value="siteForm.color_scheme || '__default__'"
                   :disabled="siteLoading || siteSaving"
+                  @update:model-value="(val) => { siteForm.color_scheme = (val === '__default__' ? '' : String(val ?? '')) as '' | ColorSchemePreference }"
                 >
-                  <option value="">站点默认</option>
-                  <option value="system">跟随系统</option>
-                  <option value="light">固定亮色</option>
-                  <option value="dark">固定暗色</option>
-                </select>
+                  <SelectTrigger id="appearance-color-scheme" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">站点默认</SelectItem>
+                    <SelectItem value="system">跟随系统</SelectItem>
+                    <SelectItem value="light">固定亮色</SelectItem>
+                    <SelectItem value="dark">固定暗色</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div class="grid gap-2">
                 <label for="appearance-list-density" class="text-sm font-medium leading-none">列表密度</label>
-                <select
-                  id="appearance-list-density"
-                  v-model="siteForm.list_density"
-                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+                <Select
+                  :model-value="siteForm.list_density || '__default__'"
                   :disabled="siteLoading || siteSaving"
+                  @update:model-value="(val) => { siteForm.list_density = (val === '__default__' ? '' : String(val ?? '')) as '' | ListDensity }"
                 >
-                  <option value="">站点默认</option>
-                  <option value="comfortable">舒适</option>
-                  <option value="compact">紧凑</option>
-                </select>
+                  <SelectTrigger id="appearance-list-density" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">站点默认</SelectItem>
+                    <SelectItem value="comfortable">舒适</SelectItem>
+                    <SelectItem value="compact">紧凑</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
           </CardContent>

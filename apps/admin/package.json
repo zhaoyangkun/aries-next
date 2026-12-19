@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@aries/api-client": "workspace:*",
+    "@aries/design-tokens": "workspace:*",
     "@formkit/auto-animate": "^0.10.0",
     "@lucide/vue": "^1.34.0",
     "@tanstack/vue-table": "^8.21.3",

@@ -5,7 +5,7 @@ import type { ContentLayout, Radius, Theme } from "@/constants/themes";
 export const useThemeStore = defineStore(
   "system-config",
   () => {
-    const radius = shallowRef(0.75);
+    const radius = shallowRef(0.5);
     function setRadius(newRadius: Radius) {
       radius.value = newRadius;
     }

@@ -80,18 +80,18 @@ const deleteConfirmOpen = ref(false)
 const pendingDelete = ref<Comment | null>(null)
 const deleting = ref(false)
 
-const statusMeta: Record<CommentStatus, { label: string, variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  pending: { label: '待审核', variant: 'secondary' },
-  approved: { label: '已通过', variant: 'default' },
+const statusMeta: Record<CommentStatus, { label: string, variant: 'default' | 'secondary' | 'destructive' | 'outline' | 'success' | 'warning' | 'info' }> = {
+  pending: { label: '待审核', variant: 'warning' },
+  approved: { label: '已通过', variant: 'success' },
   rejected: { label: '已拒绝', variant: 'outline' },
   spam: { label: '垃圾评论', variant: 'destructive' },
   recycled: { label: '回收站', variant: 'outline' },
 }
 
-// AI 审核风险等级展示：safe 绿 / suspicious 黄 / spam 红。
+// AI 审核风险等级展示：复用语义色变量。
 const aiRiskMeta: Record<CommentAiRisk, { label: string, badgeClass: string }> = {
-  safe: { label: '安全', badgeClass: 'border-transparent bg-green-500/15 text-green-700 dark:text-green-400' },
-  suspicious: { label: '可疑', badgeClass: 'border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-400' },
+  safe: { label: '安全', badgeClass: 'border-transparent bg-success/15 text-success' },
+  suspicious: { label: '可疑', badgeClass: 'border-transparent bg-warning/15 text-warning' },
   spam: { label: '疑似垃圾', badgeClass: 'border-transparent bg-destructive/15 text-destructive' },
 }
 
@@ -243,8 +243,8 @@ const hasFilter = computed(
 <template>
   <BasicPage title="评论管理" description="审核访客评论、回复并管理回收站。">
     <Card>
-      <CardHeader class="gap-4">
-        <div class="relative max-w-xs flex-1">
+      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
@@ -253,7 +253,7 @@ const hasFilter = computed(
             @keyup.enter="page = 1; loadComments()"
           />
         </div>
-        <Tabs :model-value="status" class="ml-auto" @update:model-value="handleFilterChange">
+        <Tabs :model-value="status" class="overflow-x-auto lg:ml-auto" @update:model-value="handleFilterChange">
           <TabsList class="w-full lg:w-auto">
             <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="pending">待审核</TabsTrigger>
@@ -290,6 +290,10 @@ const hasFilter = computed(
                 <Badge :variant="statusMeta[comment.status as CommentStatus].variant">
                   {{ statusMeta[comment.status as CommentStatus].label }}
                 </Badge>
+                <Badge v-if="comment.ai_risk" :class="aiRiskMeta[comment.ai_risk].badgeClass">
+                  <SparklesIcon class="size-3" />
+                  {{ aiRiskMeta[comment.ai_risk].label }}
+                </Badge>
                 <Badge v-if="comment.is_admin_reply" variant="outline">管理员回复</Badge>
                 <span class="text-xs tabular-nums text-muted-foreground">{{ formatTime(comment.created_at) }}</span>
               </div>
@@ -304,9 +308,32 @@ const hasFilter = computed(
             </div>
             <div class="flex shrink-0 items-center gap-1">
               <Button
+                v-if="comment.status === 'pending'"
+                variant="ghost"
+                size="icon-sm"
+                class="text-success hover:bg-success/10 hover:text-success"
+                :aria-label="`通过评论：${comment.author_name}`"
+                title="通过"
+                @click="handleStatusChange(comment, 'approved')"
+              >
+                <CheckIcon />
+              </Button>
+              <Button
+                v-if="comment.status === 'pending'"
+                variant="ghost"
+                size="icon-sm"
+                class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                :aria-label="`拒绝评论：${comment.author_name}`"
+                title="拒绝"
+                @click="handleStatusChange(comment, 'rejected')"
+              >
+                <BanIcon />
+              </Button>
+              <Button
                 variant="ghost"
                 size="icon-sm"
                 :aria-label="`查看评论详情：${comment.author_name}`"
+                title="查看详情"
                 @click="openDetail(comment)"
               >
                 <EyeIcon />

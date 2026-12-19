@@ -23,6 +23,13 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import AppImageLightbox from '@/shared/components/AppImageLightbox.vue'
 import {
   Sheet,
@@ -469,28 +476,36 @@ function dimensionText(asset: MediaAsset) {
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <select
-              v-model="provider"
-              aria-label="按存储来源筛选"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            <Select
+              :model-value="provider || '__all__'"
+              @update:model-value="(val) => { provider = val === '__all__' ? '' : String(val ?? '') }"
             >
-              <option value="">全部来源</option>
-              <option value="local">本地存储</option>
-              <option value="s3">S3</option>
-              <option value="legacy_url">旧站链接</option>
-            </select>
-            <select
-              v-model="mime"
-              aria-label="按文件类型筛选"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+              <SelectTrigger size="sm" aria-label="按存储来源筛选" class="w-32 text-xs">
+                <SelectValue placeholder="全部来源" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部来源</SelectItem>
+                <SelectItem value="local">本地存储</SelectItem>
+                <SelectItem value="s3">S3</SelectItem>
+                <SelectItem value="legacy_url">旧站链接</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              :model-value="mime || '__all__'"
+              @update:model-value="(val) => { mime = val === '__all__' ? '' : String(val ?? '') }"
             >
-              <option value="">全部类型</option>
-              <option value="image/jpeg">JPEG</option>
-              <option value="image/png">PNG</option>
-              <option value="image/gif">GIF</option>
-              <option value="image/webp">WebP</option>
-              <option value="image/bmp">BMP</option>
-            </select>
+              <SelectTrigger size="sm" aria-label="按文件类型筛选" class="w-28 text-xs">
+                <SelectValue placeholder="全部类型" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部类型</SelectItem>
+                <SelectItem value="image/jpeg">JPEG</SelectItem>
+                <SelectItem value="image/png">PNG</SelectItem>
+                <SelectItem value="image/gif">GIF</SelectItem>
+                <SelectItem value="image/webp">WebP</SelectItem>
+                <SelectItem value="image/bmp">BMP</SelectItem>
+              </SelectContent>
+            </Select>
             <AppDataTableColumnToggle v-if="viewMode === 'list'" :table="tableRef?.table" class="ml-auto" />
           </div>
           <div v-if="uploading" class="space-y-1">

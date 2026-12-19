@@ -6,7 +6,15 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from '@/components/ui/table'
@@ -210,25 +218,24 @@ function tokenText(item: AiUsageItem) {
             <CardDescription>API Key 为 write-only：服务端只返回是否已设置，永不回读明文。</CardDescription>
           </CardHeader>
           <CardContent class="grid max-w-2xl gap-5">
-            <label class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-              启用 AI 功能（总开关）
-              <input v-model="form.enabled" type="checkbox" class="peer sr-only" :disabled="loading || saving" />
-              <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-            </label>
+            <div class="flex items-center justify-between gap-3">
+              <label for="ai-enabled-switch" class="cursor-pointer text-sm font-medium">启用 AI 功能（总开关）</label>
+              <Switch id="ai-enabled-switch" v-model="form.enabled" :disabled="loading || saving" />
+            </div>
 
             <fieldset class="grid gap-4 border-t pt-5">
               <legend class="text-sm font-medium">Provider 配置</legend>
               <div class="grid max-w-sm gap-2">
                 <label for="ai-protocol" class="text-sm font-medium leading-none">协议</label>
-                <select
-                  id="ai-protocol"
-                  v-model="form.protocol"
-                  class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-                  :disabled="loading || saving"
-                >
-                  <option value="openai">OpenAI 兼容</option>
-                  <option value="anthropic">Anthropic Claude</option>
-                </select>
+                <Select v-model="form.protocol" :disabled="loading || saving">
+                  <SelectTrigger id="ai-protocol" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="openai">OpenAI 兼容</SelectItem>
+                    <SelectItem value="anthropic">Anthropic Claude</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div class="grid gap-4 sm:grid-cols-2">
                 <div class="grid gap-2">
@@ -250,16 +257,19 @@ function tokenText(item: AiUsageItem) {
                       {{ modelsLoading ? '获取中…' : '获取模型' }}
                     </Button>
                   </div>
-                  <select
+                  <Select
                     v-if="modelOptions.length > 0"
-                    class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-                    :value="form.model"
+                    :model-value="form.model || undefined"
                     :disabled="loading || saving"
-                    @change="form.model = ($event.target as HTMLSelectElement).value"
+                    @update:model-value="(val) => { if (val != null) form.model = String(val) }"
                   >
-                    <option value="" disabled>选择模型…</option>
-                    <option v-for="item in modelOptions" :key="item" :value="item">{{ item }}</option>
-                  </select>
+                    <SelectTrigger class="w-full">
+                      <SelectValue placeholder="选择模型…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem v-for="item in modelOptions" :key="item" :value="item">{{ item }}</SelectItem>
+                    </SelectContent>
+                  </Select>
                   <p v-if="modelsError" class="text-xs text-destructive" role="alert">{{ modelsError }}</p>
                   <p v-else-if="modelOptions.length > 0" class="text-xs text-muted-foreground">使用已保存的 API Key 从 Provider 拉取；选择后仍需点击「保存设置」生效。</p>
                 </div>
@@ -319,30 +329,27 @@ function tokenText(item: AiUsageItem) {
 
             <fieldset class="grid gap-3 border-t pt-5">
               <legend class="text-sm font-medium">功能开关</legend>
-              <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-                <span>
+              <div class="flex items-center justify-between gap-3">
+                <label for="ai-editor-assist" class="cursor-pointer text-sm">
                   编辑器助手
                   <span class="block text-xs font-normal text-muted-foreground">文章编辑器内的改写 / 摘要 / SEO 建议 / 标签推荐 / AI 导读</span>
-                </span>
-                <input v-model="form.editor_assist" type="checkbox" class="peer sr-only" :disabled="loading || saving" />
-                <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-              </label>
-              <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-                <span>
+                </label>
+                <Switch id="ai-editor-assist" v-model="form.editor_assist" :disabled="loading || saving" />
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <label for="ai-comment-mod" class="cursor-pointer text-sm">
                   评论自动审核
                   <span class="block text-xs font-normal text-muted-foreground">访客评论提交后由 AI 评估风险等级，仅高置信垃圾评论自动标记</span>
-                </span>
-                <input v-model="form.comment_moderation" type="checkbox" class="peer sr-only" :disabled="loading || saving" />
-                <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-              </label>
-              <label class="flex cursor-pointer items-center justify-between gap-3 text-sm">
-                <span>
+                </label>
+                <Switch id="ai-comment-mod" v-model="form.comment_moderation" :disabled="loading || saving" />
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <label for="ai-smart-search" class="cursor-pointer text-sm">
                   智能搜索
                   <span class="block text-xs font-normal text-muted-foreground">开启后启用相关文章推荐与站内 AI 问答；需配置 Embedding 端点，推荐本地 Ollama（免费）</span>
-                </span>
-                <input v-model="form.smart_search" type="checkbox" class="peer sr-only" :disabled="loading || saving" />
-                <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-              </label>
+                </label>
+                <Switch id="ai-smart-search" v-model="form.smart_search" :disabled="loading || saving" />
+              </div>
             </fieldset>
 
           </CardContent>
@@ -356,25 +363,28 @@ function tokenText(item: AiUsageItem) {
       </Card>
 
       <Card>
-        <CardHeader class="flex-row items-center justify-between gap-4 space-y-0">
+        <CardHeader class="flex flex-row items-center justify-between gap-4 space-y-0">
           <div>
             <CardTitle class="text-base">用量记录</CardTitle>
             <CardDescription>每次 AI 请求的审计记录，按时间倒序。</CardDescription>
           </div>
-          <select
-            :value="usageFeature"
-            aria-label="按功能筛选"
-            class="flex h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-            @change="handleFeatureFilter(($event.target as HTMLSelectElement).value)"
+          <Select
+            :model-value="usageFeature || '__all__'"
+            @update:model-value="(val) => handleFeatureFilter(val === '__all__' ? '' : String(val ?? ''))"
           >
-            <option value="">全部功能</option>
-            <option value="editor_rewrite">编辑器 · 改写</option>
-            <option value="editor_summary">编辑器 · 摘要</option>
-            <option value="editor_metadata">编辑器 · SEO 建议</option>
-            <option value="editor_tags">编辑器 · 标签推荐</option>
-            <option value="editor_brief">编辑器 · AI 导读</option>
-            <option value="comment_moderation">评论自动审核</option>
-          </select>
+            <SelectTrigger size="sm" aria-label="按功能筛选" class="w-40">
+              <SelectValue placeholder="全部功能" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">全部功能</SelectItem>
+              <SelectItem value="editor_rewrite">编辑器 · 改写</SelectItem>
+              <SelectItem value="editor_summary">编辑器 · 摘要</SelectItem>
+              <SelectItem value="editor_metadata">编辑器 · SEO 建议</SelectItem>
+              <SelectItem value="editor_tags">编辑器 · 标签推荐</SelectItem>
+              <SelectItem value="editor_brief">编辑器 · AI 导读</SelectItem>
+              <SelectItem value="comment_moderation">评论自动审核</SelectItem>
+            </SelectContent>
+          </Select>
         </CardHeader>
         <CardContent class="p-0">
           <p v-if="usageError" class="border-b px-4 py-3 text-sm text-destructive">{{ usageError }}</p>

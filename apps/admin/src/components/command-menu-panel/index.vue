@@ -29,26 +29,28 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
 
 <template>
   <div>
-    <div
-      class="text-sm h-8 items-center justify-between text-muted-foreground border px-2 py-2 rounded-md md:min-w-45 cursor-pointer hidden md:flex"
+    <button
+      type="button"
+      class="text-sm h-8 items-center justify-between text-muted-foreground border bg-background px-2.5 rounded-md md:min-w-48 cursor-pointer hidden md:flex hover:bg-accent/50 transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 outline-none"
+      aria-label="打开命令面板"
       @click="handleOpenChange"
     >
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1.5">
         <SearchIcon class="size-4" />
         <span class="text-xs">{{ $t('homePage.searchKeyWords') }}</span>
       </div>
       <KbdGroup>
         <Kbd>{{ firstKey }}</Kbd>
-        <Kbd>k</Kbd>
+        <Kbd>K</Kbd>
       </KbdGroup>
-    </div>
+    </button>
 
-    <Button variant="outline" size="icon" class="md:hidden" @click="handleOpenChange">
+    <Button variant="outline" size="icon-sm" class="md:hidden" aria-label="打开命令面板" @click="handleOpenChange">
       <SearchIcon />
     </Button>
 
     <CommandDialog v-model:open="open">
-      <CommandInput placeholder="Type a command or search..." />
+      <CommandInput placeholder="输入命令或搜索菜单…" />
       <CommandList>
         <CommandEmpty>
           <Empty>
@@ -56,9 +58,9 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
               <EmptyMedia variant="icon">
                 <MenuIcon />
               </EmptyMedia>
-              <EmptyTitle>No menu found.</EmptyTitle>
+              <EmptyTitle>未找到匹配菜单</EmptyTitle>
               <EmptyDescription>
-                Try searching for a command or check the spelling.
+                试试其他关键词或检查拼写。
               </EmptyDescription>
             </EmptyHeader>
           </Empty>

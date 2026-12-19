@@ -15,6 +15,13 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AppDataTablePagination } from '@/shared/components/data-table'
@@ -206,8 +213,8 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
     </template>
 
     <Card>
-      <CardHeader class="gap-4">
-        <div class="relative max-w-xs flex-1">
+      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
@@ -216,11 +223,11 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
             @keyup.enter="page = 1; loadPages()"
           />
         </div>
-        <Tabs :model-value="status" class="ml-auto" @update:model-value="handleFilterChange">
+        <Tabs :model-value="status" class="lg:ml-auto" @update:model-value="handleFilterChange">
           <TabsList class="w-full lg:w-auto">
             <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
-            <TabsTrigger class="flex-1 lg:flex-none" value="draft">草稿</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="published">已发布</TabsTrigger>
+            <TabsTrigger class="flex-1 lg:flex-none" value="draft">草稿</TabsTrigger>
           </TabsList>
         </Tabs>
       </CardHeader>
@@ -306,15 +313,15 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="grid gap-2">
               <Label for="page-status">状态</Label>
-              <select
-                id="page-status"
-                v-model="form.status"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-                :disabled="saving"
-              >
-                <option value="draft">草稿</option>
-                <option value="published">已发布</option>
-              </select>
+              <Select v-model="form.status" :disabled="saving">
+                <SelectTrigger id="page-status" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="draft">草稿</SelectItem>
+                  <SelectItem value="published">已发布</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="grid gap-2">
               <Label for="page-sort">排序</Label>

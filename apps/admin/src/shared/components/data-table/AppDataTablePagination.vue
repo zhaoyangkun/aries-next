@@ -3,6 +3,13 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 const props = withDefaults(
   defineProps<{
@@ -61,14 +68,20 @@ function commitJump() {
   <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
     <slot />
     <p class="text-xs text-muted-foreground">共 {{ total }} {{ unit }}</p>
-    <select
-      v-model.number="pageSize"
-      aria-label="每页数量"
-      class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+    <Select
+      :model-value="String(pageSize)"
       :disabled="loading"
+      @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
     >
-      <option v-for="option in pageSizeOptions" :key="option" :value="option">{{ option }} / 页</option>
-    </select>
+      <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem v-for="option in pageSizeOptions" :key="option" :value="String(option)">
+          {{ option }} / 页
+        </SelectItem>
+      </SelectContent>
+    </Select>
     <div class="flex items-center gap-1">
       <Button
         variant="outline"

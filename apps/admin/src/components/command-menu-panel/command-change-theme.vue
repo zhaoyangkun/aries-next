@@ -15,15 +15,15 @@ const mode = useColorMode()
 </script>
 
 <template>
-  <CommandGroup heading="Theme">
-    <CommandItem value="light" @click="mode = 'light', $emit('click')">
-      <CommandItemHasIcon name="Light" :icon="SunIcon" />
+  <CommandGroup heading="外观主题">
+    <CommandItem value="light 浅色" @click="mode = 'light', $emit('click')">
+      <CommandItemHasIcon name="浅色" :icon="SunIcon" />
     </CommandItem>
-    <CommandItem value="dark" @click="mode = 'dark', $emit('click')">
-      <CommandItemHasIcon name="Dark" :icon="MoonIcon" />
+    <CommandItem value="dark 深色" @click="mode = 'dark', $emit('click')">
+      <CommandItemHasIcon name="深色" :icon="MoonIcon" />
     </CommandItem>
-    <CommandItem value="system" @click="mode = 'auto', $emit('click')">
-      <CommandItemHasIcon name="System" :icon="SunMoonIcon" />
+    <CommandItem value="system auto 跟随系统" @click="mode = 'auto', $emit('click')">
+      <CommandItemHasIcon name="跟随系统" :icon="SunMoonIcon" />
     </CommandItem>
   </CommandGroup>
 </template>

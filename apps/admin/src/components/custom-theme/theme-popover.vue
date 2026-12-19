@@ -19,12 +19,12 @@ import ToggleColorMode from './toggle-color-mode.vue'
 
 <template>
   <Popover>
-    <PopoverTrigger>
-      <Button variant="outline" size="icon-sm">
+    <PopoverTrigger as-child>
+      <Button variant="outline" size="icon-sm" aria-label="自定义外观" title="自定义外观">
         <PaintbrushIcon />
       </Button>
     </PopoverTrigger>
-    <PopoverContent align="end">
+    <PopoverContent align="end" class="w-80">
       <CustomThemeTitle />
       <CustomColor />
       <CustomRadius />

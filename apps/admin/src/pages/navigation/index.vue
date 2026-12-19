@@ -19,7 +19,15 @@ import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
 import { BasicPage } from '@/components/global-layout'
@@ -456,33 +464,40 @@ function targetText(item: NavigationItem) {
             </div>
             <div class="grid gap-2">
               <Label for="nav-parent">父级菜单</Label>
-              <select
-                id="nav-parent"
-                v-model="form.parent_id"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+              <Select
+                :model-value="form.parent_id == null ? '__root__' : String(form.parent_id)"
                 :disabled="saving"
+                @update:model-value="(val) => { form.parent_id = val === '__root__' ? null : Number(val) }"
               >
-                <option :value="null">（作为一级菜单）</option>
-                <option v-for="parent in parentOptions" :key="parent.id" :value="parent.id">
-                  {{ parent.label }}
-                </option>
-              </select>
+                <SelectTrigger id="nav-parent" class="w-full">
+                  <SelectValue placeholder="（作为一级菜单）" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__root__">（作为一级菜单）</SelectItem>
+                  <SelectItem v-for="parent in parentOptions" :key="parent.id" :value="String(parent.id)">
+                    {{ parent.label }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <div class="grid gap-2">
             <Label for="nav-target-type">目标类型</Label>
-            <select
-              id="nav-target-type"
-              v-model="form.target_type"
-              class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            <Select
+              :model-value="form.target_type"
               :disabled="saving"
-              @change="form.target_id = null; form.url = ''"
+              @update:model-value="(val) => { if (val != null) { form.target_type = String(val) as NavigationTargetType; form.target_id = null; form.url = '' } }"
             >
-              <option value="url">自定义链接</option>
-              <option value="article">文章</option>
-              <option value="page">页面</option>
-              <option value="category">分类</option>
-            </select>
+              <SelectTrigger id="nav-target-type" class="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="url">自定义链接</SelectItem>
+                <SelectItem value="article">文章</SelectItem>
+                <SelectItem value="page">页面</SelectItem>
+                <SelectItem value="category">分类</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div v-if="form.target_type === 'url'" class="grid gap-2">
             <Label for="nav-url">URL</Label>
@@ -490,42 +505,43 @@ function targetText(item: NavigationItem) {
           </div>
           <div v-else class="grid gap-2">
             <Label for="nav-target">目标{{ targetTypeMeta[form.target_type] }}</Label>
-            <select
-              id="nav-target"
-              v-model="form.target_id"
-              class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+            <Select
+              :model-value="form.target_id == null ? '__none__' : String(form.target_id)"
               :disabled="saving || targetsLoading"
+              @update:model-value="(val) => { form.target_id = val === '__none__' ? null : Number(val) }"
             >
-              <option :value="null">{{ targetsLoading ? '加载中…' : '请选择' }}</option>
-              <template v-if="form.target_type === 'article'">
-                <option v-for="article in targetArticles" :key="article.id" :value="article.id">
-                  {{ article.title }}
-                </option>
-              </template>
-              <template v-else-if="form.target_type === 'page'">
-                <option v-for="pageItem in targetPages" :key="pageItem.id" :value="pageItem.id">
-                  {{ pageItem.title }}（/custom/{{ pageItem.slug }}）
-                </option>
-              </template>
-              <template v-else>
-                <option v-for="category in targetCategories" :key="category.id" :value="category.id">
-                  {{ category.name }}
-                </option>
-              </template>
-            </select>
+              <SelectTrigger id="nav-target" class="w-full">
+                <SelectValue :placeholder="targetsLoading ? '加载中…' : '请选择'" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">{{ targetsLoading ? '加载中…' : '请选择' }}</SelectItem>
+                <template v-if="form.target_type === 'article'">
+                  <SelectItem v-for="article in targetArticles" :key="article.id" :value="String(article.id)">
+                    {{ article.title }}
+                  </SelectItem>
+                </template>
+                <template v-else-if="form.target_type === 'page'">
+                  <SelectItem v-for="pageItem in targetPages" :key="pageItem.id" :value="String(pageItem.id)">
+                    {{ pageItem.title }}（/custom/{{ pageItem.slug }}）
+                  </SelectItem>
+                </template>
+                <template v-else>
+                  <SelectItem v-for="category in targetCategories" :key="category.id" :value="String(category.id)">
+                    {{ category.name }}
+                  </SelectItem>
+                </template>
+              </SelectContent>
+            </Select>
           </div>
-          <!-- 开关复用文章编辑器的原生 Checkbox 样式，行为与原生控件一致。 -->
-          <div class="space-y-2">
-            <label class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-              在导航中显示
-              <input v-model="form.visible" type="checkbox" class="peer sr-only" :disabled="saving" />
-              <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-            </label>
-            <label class="flex cursor-pointer items-center justify-between gap-3 text-sm font-medium">
-              在新窗口打开
-              <input v-model="form.open_in_new_tab" type="checkbox" class="peer sr-only" :disabled="saving" />
-              <span class="relative h-5 w-9 shrink-0 rounded-full bg-input transition-colors after:absolute after:left-0.5 after:top-0.5 after:size-4 after:rounded-full after:bg-background after:shadow after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-4 peer-disabled:opacity-50" />
-            </label>
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between gap-3">
+              <Label for="nav-visible" class="cursor-pointer text-sm font-medium">在导航中显示</Label>
+              <Switch id="nav-visible" v-model="form.visible" :disabled="saving" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <Label for="nav-new-tab" class="cursor-pointer text-sm font-medium">在新窗口打开</Label>
+              <Switch id="nav-new-tab" v-model="form.open_in_new_tab" :disabled="saving" />
+            </div>
           </div>
           <p v-if="formError" role="alert" class="text-sm text-destructive">{{ formError }}</p>
         </div>

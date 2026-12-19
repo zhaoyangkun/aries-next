@@ -16,6 +16,13 @@ import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -269,8 +276,8 @@ const hasFilter = computed(
     </template>
 
     <Card>
-      <CardHeader class="gap-4">
-        <div class="relative max-w-xs flex-1">
+      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
@@ -279,18 +286,21 @@ const hasFilter = computed(
             @keyup.enter="page = 1; loadLinks()"
           />
         </div>
-        <select
-          :value="categoryFilter ?? ''"
-          aria-label="按分类筛选"
-          class="flex h-8 rounded-md border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-          @change="handleCategoryFilter(($event.target as HTMLSelectElement).value)"
+        <Select
+          :model-value="categoryFilter == null ? '__all__' : String(categoryFilter)"
+          @update:model-value="(val) => handleCategoryFilter(val === '__all__' ? '' : String(val ?? ''))"
         >
-          <option value="">全部分类</option>
-          <option v-for="category in categories" :key="category.id" :value="category.id">
-            {{ category.name }}
-          </option>
-        </select>
-        <Tabs :model-value="status" class="ml-auto" @update:model-value="handleFilterChange">
+          <SelectTrigger size="sm" aria-label="按分类筛选" class="w-36">
+            <SelectValue placeholder="全部分类" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">全部分类</SelectItem>
+            <SelectItem v-for="category in categories" :key="category.id" :value="String(category.id)">
+              {{ category.name }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
+        <Tabs :model-value="status" class="lg:ml-auto" @update:model-value="handleFilterChange">
           <TabsList class="w-full lg:w-auto">
             <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="active">启用</TabsTrigger>
@@ -388,17 +398,21 @@ const hasFilter = computed(
             </div>
             <div class="grid gap-2">
               <Label for="link-category">分类</Label>
-              <select
-                id="link-category"
-                v-model="form.category_id"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+              <Select
+                :model-value="form.category_id == null ? '__none__' : String(form.category_id)"
                 :disabled="saving"
+                @update:model-value="(val) => { form.category_id = val === '__none__' ? null : Number(val) }"
               >
-                <option :value="null">未分类</option>
-                <option v-for="category in categories" :key="category.id" :value="category.id">
-                  {{ category.name }}
-                </option>
-              </select>
+                <SelectTrigger id="link-category" class="w-full">
+                  <SelectValue placeholder="未分类" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">未分类</SelectItem>
+                  <SelectItem v-for="category in categories" :key="category.id" :value="String(category.id)">
+                    {{ category.name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
               <div class="flex gap-2">
                 <Input v-model="newCategoryName" class="h-8 text-xs" placeholder="快速新建分类" @keydown.enter.prevent="createCategory" />
                 <Button type="button" size="icon-sm" variant="outline" :disabled="!newCategoryName.trim() || creatingCategory" aria-label="新建分类" @click="createCategory">
@@ -429,15 +443,15 @@ const hasFilter = computed(
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="grid gap-2">
               <Label for="link-status">状态</Label>
-              <select
-                id="link-status"
-                v-model="form.status"
-                class="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
-                :disabled="saving"
-              >
-                <option value="active">启用</option>
-                <option value="inactive">停用</option>
-              </select>
+              <Select v-model="form.status" :disabled="saving">
+                <SelectTrigger id="link-status" class="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active">启用</SelectItem>
+                  <SelectItem value="inactive">停用</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div class="grid gap-2">
               <Label for="link-sort">排序</Label>

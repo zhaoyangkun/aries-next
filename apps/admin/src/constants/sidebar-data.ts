@@ -40,7 +40,7 @@ export const settingsNavItems: SidebarLink[] = [
 ]
 
 // 主导航：permission 控制可见性（后端仍以 Permission Guard 为准）。
-// 分组参考旧版 Aries 后台（d2-admin）侧边栏：文章 / 外观 / 用户(互动) / 系统。
+// 分组参考旧版 Aries 后台（d2-admin）侧边栏：内容 / 外观 / 互动 / 系统。
 export const navData: NavGroup[] = [
   {
     title: '工作台',
@@ -52,22 +52,24 @@ export const navData: NavGroup[] = [
     title: '内容',
     items: [
       {
-        title: '文章',
+        title: '文章管理',
         icon: FileTextIcon,
         permission: 'content:manage',
         items: [
-          { title: '文章', url: '/articles', icon: FileTextIcon, permission: 'content:manage' },
+          { title: '全部文章', url: '/articles', icon: FileTextIcon, permission: 'content:manage' },
           { title: '文章分类', url: '/categories', icon: FolderTreeIcon, permission: 'content:manage' },
           { title: '标签', url: '/tags', icon: TagIcon, permission: 'content:manage' },
         ],
       },
+      { title: '页面', url: '/pages', icon: FileIcon, permission: 'content:manage' },
+      { title: '日志', url: '/journals', icon: NotebookPenIcon, permission: 'content:manage' },
+      { title: '媒体库', url: '/media', icon: ImageIcon, permission: 'content:manage' },
       {
-        title: '外观',
+        title: '外观与展示',
         icon: PaletteIcon,
         items: [
           { title: '导航菜单', url: '/navigation', icon: NavigationIcon, permission: 'content:manage' },
           { title: '图库', url: '/galleries', icon: ImagesIcon, permission: 'content:manage' },
-          { title: '外观设置', url: '/settings/appearance', icon: PaletteIcon, permission: 'profile:manage' },
         ],
       },
       {
@@ -75,8 +77,6 @@ export const navData: NavGroup[] = [
         icon: MessageSquareIcon,
         items: [
           { title: '评论', url: '/comments', icon: MessageSquareIcon, permission: 'comments:moderate' },
-          { title: '页面', url: '/pages', icon: FileIcon, permission: 'content:manage' },
-          { title: '日志', url: '/journals', icon: NotebookPenIcon, permission: 'content:manage' },
           { title: '友情链接', url: '/links', icon: Link2Icon, permission: 'content:manage' },
         ],
       },
@@ -85,7 +85,6 @@ export const navData: NavGroup[] = [
   {
     title: '系统',
     items: [
-      { title: '媒体库', url: '/media', icon: ImageIcon, permission: 'content:manage' },
       { title: '审计日志', url: '/audit-logs', icon: ScrollTextIcon, permission: 'settings:manage' },
       { title: '运行日志', url: '/logs', icon: SquareTerminalIcon, permission: 'settings:manage' },
       { title: '系统监控', url: '/system', icon: ActivityIcon, permission: 'settings:manage' },

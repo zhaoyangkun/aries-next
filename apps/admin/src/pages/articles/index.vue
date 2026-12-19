@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 文章管理页：列表、筛选、排序模式、状态流转与编辑器入口。 */
 import { computed, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import type { ColumnDef, RowSelectionState } from '@tanstack/vue-table'
 import {
   ArrowDownIcon,
@@ -24,6 +25,13 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,12 +61,12 @@ import {
 } from '@/shared/components/data-table'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import { BasicPage } from '@/components/global-layout'
-import ArticleEditorDialog from './components/ArticleEditorDialog.vue'
 import ArticleImportDialog from './components/ArticleImportDialog.vue'
 
 type ArticleStatusFilter = 'all' | ArticleStatus
 
 const keyword = ref('')
+const router = useRouter()
 const session = useSessionStore()
 const status = ref<ArticleStatusFilter>('all')
 const page = ref(1)
@@ -69,8 +77,6 @@ const categoryId = ref<number | null>(null)
 const tagId = ref<number | null>(null)
 const categories = ref<ArticleCategory[]>([])
 const tags = ref<ArticleTag[]>([])
-const editorOpen = ref(false)
-const selectedArticle = ref<AdminArticle | null>(null)
 const importOpen = ref(false)
 const articles = ref<AdminArticle[]>([])
 const total = ref(0)
@@ -412,15 +418,8 @@ async function loadTaxonomy() {  try {
   }
 }
 
-async function handleSaved() {
-  editorOpen.value = false
-  selectedArticle.value = null
-  await loadArticles()
-}
-
 function openNewEditor() {
-  selectedArticle.value = null
-  editorOpen.value = true
+  void router.push('/articles/new')
 }
 
 // 导入成功后刷新列表，导入的文章均为草稿。
@@ -429,8 +428,7 @@ function handleImported() {
 }
 
 function openEditEditor(article: AdminArticle) {
-  selectedArticle.value = article
-  editorOpen.value = true
+  void router.push(`/articles/${article.id}`)
 }
 
 function requestStatusChange(article: AdminArticle, command: ArticleStatusCommand) {
@@ -544,30 +542,61 @@ function authorText(article: AdminArticle) {
             </Tabs>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            <select v-model="categoryId" aria-label="按分类筛选"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30">
-              <option :value="null">全部分类</option>
-              <option v-for="category in categories" :key="category.id" :value="category.id">{{ category.name }}
-              </option>
-            </select>
-            <select v-model="tagId" aria-label="按标签筛选"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30">
-              <option :value="null">全部标签</option>
-              <option v-for="tag in tags" :key="tag.id" :value="tag.id">{{ tag.name }}</option>
-            </select>
-            <select v-model="sort" aria-label="排序字段"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30">
-              <option value="updated_at">按更新时间</option>
-              <option value="published_at">按发布时间</option>
-              <option value="created_at">按创建时间</option>
-              <option value="title">按标题</option>
-              <option value="sort_order">按排序（可拖拽）</option>
-            </select>
-            <select v-model="order" aria-label="排序方向"
-              class="flex h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30">
-              <option value="desc">降序</option>
-              <option value="asc">升序</option>
-            </select>
+            <Select
+              :model-value="categoryId == null ? '__all__' : String(categoryId)"
+              @update:model-value="(val) => { categoryId = val === '__all__' ? null : Number(val) }"
+            >
+              <SelectTrigger size="sm" aria-label="按分类筛选" class="w-32 text-xs">
+                <SelectValue placeholder="全部分类" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部分类</SelectItem>
+                <SelectItem v-for="category in categories" :key="category.id" :value="String(category.id)">
+                  {{ category.name }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              :model-value="tagId == null ? '__all__' : String(tagId)"
+              @update:model-value="(val) => { tagId = val === '__all__' ? null : Number(val) }"
+            >
+              <SelectTrigger size="sm" aria-label="按标签筛选" class="w-32 text-xs">
+                <SelectValue placeholder="全部标签" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部标签</SelectItem>
+                <SelectItem v-for="tag in tags" :key="tag.id" :value="String(tag.id)">
+                  {{ tag.name }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              :model-value="sort"
+              @update:model-value="(val) => { if (val != null) sort = String(val) as ArticleSort }"
+            >
+              <SelectTrigger size="sm" aria-label="排序字段" class="w-36 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="updated_at">按更新时间</SelectItem>
+                <SelectItem value="published_at">按发布时间</SelectItem>
+                <SelectItem value="created_at">按创建时间</SelectItem>
+                <SelectItem value="title">按标题</SelectItem>
+                <SelectItem value="sort_order">按排序（可拖拽）</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select
+              :model-value="order"
+              @update:model-value="(val) => { if (val != null) order = String(val) as ArticleSortOrder }"
+            >
+              <SelectTrigger size="sm" aria-label="排序方向" class="w-20 text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="desc">降序</SelectItem>
+                <SelectItem value="asc">升序</SelectItem>
+              </SelectContent>
+            </Select>
             <AppDataTableColumnToggle :table="tableRef?.table" class="ml-auto" />
           </div>
         </CardHeader>
@@ -643,12 +672,14 @@ function authorText(article: AdminArticle) {
               </div>
             </template>
             <template #cell-status="{ row }">
-              <Badge :variant="row.status === 'published' ? 'default' : 'secondary'">
+              <Badge :variant="row.status === 'published' ? 'success' : row.status === 'recycled' ? 'outline' : 'secondary'">
                 {{ statusText(row.status as ArticleStatus) }}
               </Badge>
             </template>
             <template #cell-author="{ row }">{{ authorText(row) }}</template>
-            <template #cell-updated_at="{ row }">{{ formatUpdatedAt(row.updated_at) }}</template>
+            <template #cell-updated_at="{ row }">
+              <span class="tabular-nums">{{ formatUpdatedAt(row.updated_at) }}</span>
+            </template>
             <template #cell-actions="{ row }">
               <div @click.stop>
                 <DropdownMenu>
@@ -716,7 +747,6 @@ function authorText(article: AdminArticle) {
       </Card>
     </section>
 
-    <ArticleEditorDialog v-model:open="editorOpen" :article="selectedArticle" @saved="handleSaved" />
     <ArticleImportDialog v-model:open="importOpen" @imported="handleImported" />
     <AppConfirmDialog v-model:open="confirmOpen" :title="confirmation.title" :description="confirmation.description"
       :confirm-label="confirmation.label" :destructive="confirmation.destructive" :busy="changingStatus"

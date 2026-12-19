@@ -52,6 +52,20 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/articles/[id]': RouteRecordInfo<
+      '/articles/[id]',
+      '/articles/:id',
+      { id: ParamValue<true> },
+      { id: ParamValue<false> },
+      | never
+    >,
+    '/articles/new': RouteRecordInfo<
+      '/articles/new',
+      '/articles/new',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/audit-logs/': RouteRecordInfo<
       '/audit-logs/',
       '/audit-logs',
@@ -306,6 +320,22 @@ declare module 'vue-router/auto-routes' {
     'src/pages/articles/index.vue': {
       routes:
         | '/articles/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/articles/[id].vue': {
+      routes:
+        | '/articles/[id]'
+      views:
+        | never
+      pathParamNames:
+        | 'id'
+    }
+    'src/pages/articles/new.vue': {
+      routes:
+        | '/articles/new'
       views:
         | never
       pathParamNames:

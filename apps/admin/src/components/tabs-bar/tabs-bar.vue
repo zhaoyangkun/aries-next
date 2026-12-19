@@ -96,20 +96,23 @@ const anyClosable = computed(() => tabs.value.some(tab => tab.closable))
         v-for="tab in tabs"
         :key="tab.path"
         role="tab"
+        tabindex="0"
         :aria-selected="isActive(tab)"
-        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs transition-colors select-none"
+        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         :class="isActive(tab)
           ? 'border-border bg-accent font-medium text-accent-foreground'
           : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'"
         @click="go(tab)"
+        @keydown.enter.self.prevent="go(tab)"
+        @keydown.space.self.prevent="go(tab)"
         @auxclick.middle.prevent="tab.closable && closeTab(tab)"
       >
         <span class="max-w-32 truncate">{{ tab.title }}</span>
         <button
           v-if="tab.closable"
           type="button"
-          class="hover:bg-background/80 -mr-1 rounded-sm p-0.5 opacity-0 transition-opacity group-hover:opacity-100"
-          :class="isActive(tab) ? 'opacity-60 hover:opacity-100' : ''"
+          class="hover:bg-background/80 -mr-1 rounded-sm p-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          :class="isActive(tab) ? 'opacity-60 sm:opacity-60 hover:opacity-100' : 'opacity-40 sm:opacity-0'"
           :aria-label="`关闭标签：${tab.title}`"
           @click.stop="closeTab(tab)"
         >
