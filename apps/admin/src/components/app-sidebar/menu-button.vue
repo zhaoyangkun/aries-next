@@ -20,14 +20,14 @@ defineProps<{
     :is-active="isActive"
     :tooltip="tooltip"
   >
-    <a v-if="isExternalUrl" :href="menu.url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2">
-      <component :is="menu.icon" v-if="menu.icon" />
+    <a v-if="isExternalUrl" :href="menu.url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5">
+      <component :is="menu.icon" v-if="menu.icon" :stroke-width="1.75" />
       <span>{{ menu.title }}</span>
-      <ExternalLinkIcon class="w-4 h-4 ml-auto" />
+      <ExternalLinkIcon :stroke-width="1.75" class="ml-auto size-3.5 opacity-60" />
     </a>
 
-    <router-link v-else :to="menu.url!" class="flex items-center gap-2">
-      <component :is="menu.icon" v-if="menu.icon" />
+    <router-link v-else :to="menu.url!" class="flex items-center gap-2.5">
+      <component :is="menu.icon" v-if="menu.icon" :stroke-width="1.75" />
       <span>{{ menu.title }}</span>
     </router-link>
   </SidebarMenuButton>

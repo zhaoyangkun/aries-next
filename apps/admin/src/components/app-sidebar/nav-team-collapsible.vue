@@ -19,19 +19,25 @@ const route = useRoute()
 
 const { state, isMobile } = useSidebar()
 
+function normalizePath(path?: string): string {
+  if (!path || path === '/')
+    return '/'
+  return path.replace(/\/+$/, '')
+}
+
 function isCollapsed(menu: NavItem): boolean {
-  const pathname = route.path
-  if (menu.url === pathname)
+  const pathname = normalizePath(route.path)
+  if (menu.url && normalizePath(menu.url) === pathname)
     return true
-  return !!menu.items?.some(item => item.url === pathname)
+  return !!menu.items?.some(item => item.url && normalizePath(item.url) === pathname)
 }
 
 function isActive(menu: NavItem): boolean {
-  const pathname = route.path
+  const pathname = normalizePath(route.path)
   if (menu.url) {
-    return pathname === menu.url
+    return pathname === normalizePath(menu.url)
   }
-  return !!menu.items?.some(item => item.url === pathname)
+  return !!menu.items?.some(item => item.url && normalizePath(item.url) === pathname)
 }
 </script>
 
@@ -57,11 +63,16 @@ function isActive(menu: NavItem): boolean {
             class="group/collapsible"
           >
             <CollapsibleTrigger as-child>
-              <SidebarMenuButton :tooltip="menu.title" :is-active="isActive(menu)">
-                <component :is="menu.icon" v-if="menu.icon" />
+              <!-- 展开态下子项已独立高亮，父级仅作柔和强调，避免父子双重实底块堆叠。 -->
+              <SidebarMenuButton
+                :tooltip="menu.title"
+                :class="isActive(menu) ? 'font-medium text-sidebar-foreground [&>svg:first-child]:text-sidebar-primary' : ''"
+              >
+                <component :is="menu.icon" v-if="menu.icon" :stroke-width="1.75" />
                 <span>{{ menu.title }}</span>
                 <ChevronRightIcon
-                  class="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
+                  :stroke-width="1.75"
+                  class="ml-auto size-3.5 text-sidebar-foreground/45 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90"
                 />
               </SidebarMenuButton>
             </CollapsibleTrigger>
@@ -69,13 +80,13 @@ function isActive(menu: NavItem): boolean {
               <SidebarMenuSub>
                 <SidebarMenuSubItem v-for="subItem in menu.items" :key="subItem.title">
                   <SidebarMenuSubButton as-child :is-active="isActive(subItem as NavItem)">
-                    <a v-if="isExternalUrl(subItem?.url)" :href="subItem?.url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2">
-                      <component :is="subItem.icon" v-if="subItem.icon" />
+                    <a v-if="isExternalUrl(subItem?.url)" :href="subItem?.url" target="_blank" rel="noopener noreferrer" class="flex items-center gap-2.5">
+                      <component :is="subItem.icon" v-if="subItem.icon" :stroke-width="1.75" />
                       <span>{{ subItem.title }}</span>
-                      <ExternalLinkIcon class="w-4 h-4 ml-auto" />
+                      <ExternalLinkIcon :stroke-width="1.75" class="ml-auto size-3.5 opacity-60" />
                     </a>
                     <router-link v-else :to="subItem?.url || '/'">
-                      <component :is="subItem.icon" v-if="subItem.icon" />
+                      <component :is="subItem.icon" v-if="subItem.icon" :stroke-width="1.75" />
                       <span>{{ subItem.title }}</span>
                     </router-link>
                   </SidebarMenuSubButton>
@@ -88,12 +99,14 @@ function isActive(menu: NavItem): boolean {
           <DropdownMenu v-else>
             <DropdownMenuTrigger as-child>
               <SidebarMenuButton :tooltip="menu.title" :is-active="isActive(menu)">
-                <component :is="menu.icon" v-if="menu.icon" />
+                <component :is="menu.icon" v-if="menu.icon" :stroke-width="1.75" />
                 <span>{{ menu.title }}</span>
               </SidebarMenuButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" side="right">
-              <DropdownMenuLabel>{{ menu.title }}</DropdownMenuLabel>
+            <DropdownMenuContent align="start" side="right" class="min-w-44">
+              <DropdownMenuLabel class="text-xs text-muted-foreground">
+                {{ menu.title }}
+              </DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuItem v-for="subItem in menu.items" :key="subItem.title" as-child>
                 <a
@@ -103,16 +116,16 @@ function isActive(menu: NavItem): boolean {
                   rel="noopener noreferrer"
                   class="flex items-center gap-2"
                 >
-                  <component :is="subItem.icon" v-if="subItem.icon" />
+                  <component :is="subItem.icon" v-if="subItem.icon" :stroke-width="1.75" />
                   <span>{{ subItem.title }}</span>
-                  <ExternalLinkIcon class="ml-auto size-4" />
+                  <ExternalLinkIcon :stroke-width="1.75" class="ml-auto size-3.5 opacity-60" />
                 </a>
                 <router-link
                   v-else
                   :to="subItem?.url || '/'"
-                  :class="isActive(subItem as NavItem) ? 'bg-accent text-accent-foreground font-medium' : ''"
+                  :class="isActive(subItem as NavItem) ? 'bg-accent text-accent-foreground font-medium [&>svg]:text-primary' : ''"
                 >
-                  <component :is="subItem.icon" v-if="subItem.icon" />
+                  <component :is="subItem.icon" v-if="subItem.icon" :stroke-width="1.75" />
                   <span>{{ subItem.title }}</span>
                 </router-link>
               </DropdownMenuItem>

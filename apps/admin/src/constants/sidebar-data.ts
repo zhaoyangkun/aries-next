@@ -1,26 +1,30 @@
 import {
   ActivityIcon,
-  FileIcon,
+  BlocksIcon,
+  BookOpenTextIcon,
+  CompassIcon,
   FileTextIcon,
   FolderTreeIcon,
+  GlobeIcon,
   ImageIcon,
   ImagesIcon,
-  InboxIcon,
+  LayersIcon,
   LayoutDashboardIcon,
-  Link2Icon,
+  LayoutPanelTopIcon,
   MailIcon,
-  MessageSquareIcon,
-  MonitorCogIcon,
-  NavigationIcon,
+  MessageSquareTextIcon,
+  MessagesSquareIcon,
   NotebookPenIcon,
   PaletteIcon,
-  PlugIcon,
   ScrollTextIcon,
+  SendIcon,
   SettingsIcon,
+  Share2Icon,
+  SlidersHorizontalIcon,
   SparklesIcon,
   SquareTerminalIcon,
   TagIcon,
-  UserIcon,
+  UserRoundIcon,
 } from '@lucide/vue'
 
 import type { NavGroup, NavItem } from '@/components/app-sidebar/types'
@@ -29,13 +33,13 @@ type SidebarLink = Extract<NavItem, { url: string }>
 
 // 设置子导航：settings 壳（settings-aside）与侧边栏共用。
 export const settingsNavItems: SidebarLink[] = [
-  { title: '个人资料', url: '/settings/', icon: UserIcon, permission: 'profile:manage' },
+  { title: '个人资料', url: '/settings/', icon: UserRoundIcon, permission: 'profile:manage' },
   { title: '外观', url: '/settings/appearance', icon: PaletteIcon, permission: 'profile:manage' },
-  { title: '站点设置', url: '/settings/site', icon: MonitorCogIcon, permission: 'settings:manage' },
+  { title: '站点设置', url: '/settings/site', icon: SlidersHorizontalIcon, permission: 'settings:manage' },
   { title: '邮件设置', url: '/settings/email', icon: MailIcon, permission: 'settings:manage' },
-  { title: '邮件投递', url: '/settings/deliveries', icon: InboxIcon, permission: 'settings:manage' },
-  { title: '第三方集成', url: '/settings/integrations', icon: PlugIcon, permission: 'settings:manage' },
-  { title: '社交链接', url: '/settings/social', icon: Link2Icon, permission: 'settings:manage' },
+  { title: '邮件投递', url: '/settings/deliveries', icon: SendIcon, permission: 'settings:manage' },
+  { title: '第三方集成', url: '/settings/integrations', icon: BlocksIcon, permission: 'settings:manage' },
+  { title: '社交链接', url: '/settings/social', icon: Share2Icon, permission: 'settings:manage' },
   { title: 'AI 设置', url: '/settings/ai', icon: SparklesIcon, permission: 'settings:manage' },
 ]
 
@@ -53,7 +57,7 @@ export const navData: NavGroup[] = [
     items: [
       {
         title: '文章管理',
-        icon: FileTextIcon,
+        icon: BookOpenTextIcon,
         permission: 'content:manage',
         items: [
           { title: '全部文章', url: '/articles', icon: FileTextIcon, permission: 'content:manage' },
@@ -61,23 +65,23 @@ export const navData: NavGroup[] = [
           { title: '标签', url: '/tags', icon: TagIcon, permission: 'content:manage' },
         ],
       },
-      { title: '页面', url: '/pages', icon: FileIcon, permission: 'content:manage' },
+      { title: '页面', url: '/pages', icon: LayoutPanelTopIcon, permission: 'content:manage' },
       { title: '日志', url: '/journals', icon: NotebookPenIcon, permission: 'content:manage' },
       { title: '媒体库', url: '/media', icon: ImageIcon, permission: 'content:manage' },
       {
         title: '外观与展示',
-        icon: PaletteIcon,
+        icon: LayersIcon,
         items: [
-          { title: '导航菜单', url: '/navigation', icon: NavigationIcon, permission: 'content:manage' },
+          { title: '导航菜单', url: '/navigation', icon: CompassIcon, permission: 'content:manage' },
           { title: '图库', url: '/galleries', icon: ImagesIcon, permission: 'content:manage' },
         ],
       },
       {
         title: '互动',
-        icon: MessageSquareIcon,
+        icon: MessagesSquareIcon,
         items: [
-          { title: '评论', url: '/comments', icon: MessageSquareIcon, permission: 'comments:moderate' },
-          { title: '友情链接', url: '/links', icon: Link2Icon, permission: 'content:manage' },
+          { title: '评论', url: '/comments', icon: MessageSquareTextIcon, permission: 'comments:moderate' },
+          { title: '友情链接', url: '/links', icon: GlobeIcon, permission: 'content:manage' },
         ],
       },
     ],

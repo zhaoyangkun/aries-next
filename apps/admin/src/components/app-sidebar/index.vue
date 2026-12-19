@@ -44,7 +44,7 @@ const user = computed(() => ({
         <SidebarMenuItem>
           <SidebarMenuButton size="lg" as-child tooltip="Aries 内容管理">
             <RouterLink to="/">
-              <span class="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-bold text-primary-foreground">A</span>
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-primary to-primary/80 text-sm font-bold text-primary-foreground shadow-xs ring-1 ring-primary/20">A</span>
               <span class="grid min-w-0 flex-1 text-left leading-tight">
                 <span class="truncate text-sm font-semibold">Aries</span>
                 <span class="truncate text-[11px] text-muted-foreground">内容管理</span>

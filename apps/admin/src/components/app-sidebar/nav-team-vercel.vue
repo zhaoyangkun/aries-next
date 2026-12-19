@@ -58,9 +58,9 @@ function handleGoBack() {
                   :is-active="isMenuItemActive(menu)"
                   @click="enterMenu(menu)"
                 >
-                  <component :is="menu.icon" v-if="menu.icon" />
+                  <component :is="menu.icon" v-if="menu.icon" :stroke-width="1.75" />
                   <span>{{ menu.title }}</span>
-                  <ChevronRightIcon class="ml-auto w-4 h-4" />
+                  <ChevronRightIcon :stroke-width="1.75" class="ml-auto size-3.5 text-sidebar-foreground/45" />
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </template>
@@ -80,11 +80,11 @@ function handleGoBack() {
                 tooltip=""
                 @click="handleGoBack"
               >
-                <ChevronLeftIcon />
+                <ChevronLeftIcon :stroke-width="1.75" />
                 <div class="text-center w-full text-sm font-medium">
                   {{ currentMenuTitle }}
                 </div>
-                <ChevronRightIcon class="invisible" />
+                <ChevronRightIcon :stroke-width="1.75" class="invisible" />
               </SidebarMenuButton>
             </SidebarMenuItem>
 
@@ -107,9 +107,9 @@ function handleGoBack() {
                   :tooltip="item.title"
                   @click="enterMenu(item as NavItem)"
                 >
-                  <component :is="item.icon" v-if="item.icon" />
+                  <component :is="item.icon" v-if="item.icon" :stroke-width="1.75" />
                   <span>{{ item.title }}</span>
-                  <ChevronRightIcon class="ml-auto w-4 h-4" />
+                  <ChevronRightIcon :stroke-width="1.75" class="ml-auto size-3.5 text-sidebar-foreground/45" />
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 命令面板（Cmd+K）：页面跳转、主题切换等全局命令入口。 */
-import { MenuIcon, SearchIcon } from '@lucide/vue'
+import { SearchIcon, SearchXIcon } from '@lucide/vue'
 import { useEventListener } from '@vueuse/core'
 
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,10 @@ function handleOpenChange() {
   open.value = !open.value
 }
 
+function closePanel() {
+  open.value = false
+}
+
 const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' : 'Ctrl')
 </script>
 
@@ -31,12 +35,12 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
   <div>
     <button
       type="button"
-      class="text-sm h-8 items-center justify-between text-muted-foreground border bg-background px-2.5 rounded-md md:min-w-48 cursor-pointer hidden md:flex hover:bg-accent/50 transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 outline-none"
+      class="text-sm h-8 items-center justify-between text-muted-foreground border bg-background px-2.5 rounded-md md:min-w-48 cursor-pointer hidden md:flex hover:bg-accent/50 hover:text-foreground transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 outline-none"
       aria-label="打开命令面板"
       @click="handleOpenChange"
     >
       <div class="flex items-center gap-1.5">
-        <SearchIcon class="size-4" />
+        <SearchIcon :stroke-width="1.75" class="size-3.5" />
         <span class="text-xs">{{ $t('homePage.searchKeyWords') }}</span>
       </div>
       <KbdGroup>
@@ -46,17 +50,17 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
     </button>
 
     <Button variant="outline" size="icon-sm" class="md:hidden" aria-label="打开命令面板" @click="handleOpenChange">
-      <SearchIcon />
+      <SearchIcon :stroke-width="1.75" />
     </Button>
 
     <CommandDialog v-model:open="open">
       <CommandInput placeholder="输入命令或搜索菜单…" />
       <CommandList>
         <CommandEmpty>
-          <Empty>
+          <Empty class="py-8">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <MenuIcon />
+                <SearchXIcon :stroke-width="1.75" />
               </EmptyMedia>
               <EmptyTitle>未找到匹配菜单</EmptyTitle>
               <EmptyDescription>
@@ -66,10 +70,28 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
           </Empty>
         </CommandEmpty>
 
-        <CommandToPage @click="handleOpenChange" />
+        <CommandToPage @select="closePanel" />
         <CommandSeparator />
-        <CommandChangeTheme @click="handleOpenChange" />
+        <CommandChangeTheme @select="closePanel" />
       </CommandList>
+
+      <div class="flex items-center justify-between border-t bg-muted/30 px-3.5 py-2 text-[11px] text-muted-foreground">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center gap-1">
+            <Kbd>↑</Kbd>
+            <Kbd>↓</Kbd>
+            <span>选择</span>
+          </span>
+          <span class="inline-flex items-center gap-1">
+            <Kbd>↵</Kbd>
+            <span>打开</span>
+          </span>
+        </div>
+        <span class="inline-flex items-center gap-1">
+          <Kbd>Esc</Kbd>
+          <span>关闭</span>
+        </span>
+      </div>
     </CommandDialog>
   </div>
 </template>

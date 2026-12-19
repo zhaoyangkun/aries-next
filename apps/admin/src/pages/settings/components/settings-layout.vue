@@ -35,12 +35,12 @@ function isActive(url: string) {
             v-for="item in items"
             :key="item.url"
             :to="item.url"
-            class="flex items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap transition-colors"
+            class="flex items-center gap-2.5 rounded-md border border-transparent px-3 py-2 text-sm whitespace-nowrap transition-colors"
             :class="isActive(item.url)
-              ? 'bg-accent font-medium text-accent-foreground'
-              : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'"
+              ? 'border-primary/20 bg-primary/10 font-medium text-foreground [&>svg]:text-primary'
+              : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground [&>svg]:text-muted-foreground/75 hover:[&>svg]:text-foreground'"
           >
-            <component :is="item.icon" v-if="item.icon" class="size-4" />
+            <component :is="item.icon" v-if="item.icon" :stroke-width="1.75" class="size-4 shrink-0 transition-colors" />
             {{ item.title }}
           </RouterLink>
         </nav>

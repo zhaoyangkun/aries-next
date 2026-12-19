@@ -3,12 +3,13 @@
 import type { BasicColorSchema } from '@vueuse/core'
 import type { Component } from 'vue'
 
-import { MoonIcon, SunIcon, SunMoonIcon } from '@lucide/vue'
+import { MonitorIcon, MoonIcon, SunIcon } from '@lucide/vue'
 import { useColorMode } from '@vueuse/core'
 
 import { Button } from '@/components/ui/button'
 
 const mode = useColorMode()
+const colorModeStore = mode.store
 
 const colorModes: {
   colorMode: BasicColorSchema
@@ -17,7 +18,7 @@ const colorModes: {
 }[] = [
   { colorMode: 'light', label: '浅色', icon: SunIcon },
   { colorMode: 'dark', label: '深色', icon: MoonIcon },
-  { colorMode: 'auto', label: '系统', icon: SunMoonIcon },
+  { colorMode: 'auto', label: '系统', icon: MonitorIcon },
 ]
 
 function setColorMode(colorMode: BasicColorSchema) {
@@ -35,10 +36,10 @@ function setColorMode(colorMode: BasicColorSchema) {
         v-for="item in colorModes" :key="item.colorMode"
         variant="outline"
         class="justify-center items-center h-8 px-3"
-        :class="item.colorMode === mode ? 'border-primary ring-1 ring-primary' : ''"
+        :class="item.colorMode === colorModeStore ? 'border-primary ring-1 ring-primary' : ''"
         @click="setColorMode(item.colorMode)"
       >
-        <component :is="item.icon" />
+        <component :is="item.icon" :stroke-width="1.75" />
         <span class="text-xs">{{ item.label }}</span>
       </Button>
     </div>
