@@ -48,7 +48,7 @@ useCanonical('/archives')
       </h2>
       <div v-for="month in group.months" :key="month.month" class="mt-6">
         <h3 class="archive-month">
-          <span class="shrink-0">{{ month.year }} 年 {{ month.month }} 月（{{ month.count }} 篇）</span>
+          <span class="shrink-0">{{ month.month }} 月（{{ month.count }} 篇）</span>
           <span class="archive-bar-track" aria-hidden="true">
             <span
               class="archive-bar"
@@ -56,8 +56,12 @@ useCanonical('/archives')
             />
           </span>
         </h3>
-        <ul class="mt-3 space-y-2 border-l pl-5">
-          <li v-for="item in month.articles" :key="item.slug" class="list-none">
+        <ul class="mt-3 space-y-2.5 border-l border-border pl-5">
+          <li v-for="item in month.articles" :key="item.slug" class="relative list-none">
+            <span
+              class="absolute -left-[25px] top-2 size-2 rounded-full border-2 border-background bg-muted-foreground/50"
+              aria-hidden="true"
+            />
             <div class="flex items-baseline gap-3">
               <time
                 class="shrink-0 text-xs tabular-nums text-muted-foreground"

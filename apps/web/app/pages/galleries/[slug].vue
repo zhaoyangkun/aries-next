@@ -11,6 +11,11 @@ const slug = computed(() => String(route.params.slug))
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 
+const failedUrls = ref(new Set<string>())
+function onImgError(url: string) {
+  failedUrls.value = new Set([...failedUrls.value, url])
+}
+
 function openLightbox(index: number) {
   lightboxIndex.value = index
   lightboxOpen.value = true
@@ -52,11 +57,12 @@ useCanonical(computed(() => `/galleries/${slug.value}`))
     <figure v-for="(item, index) in gallery.items" :key="index" class="mb-4 break-inside-avoid">
       <button
         type="button"
-        class="block w-full cursor-zoom-in"
+        class="group block w-full cursor-zoom-in overflow-hidden rounded-lg border"
         :aria-label="`预览图片：${item.alt || gallery.title}`"
         @click="openLightbox(index)"
       >
         <img
+          v-if="!failedUrls.has(item.url)"
           :src="thumbUrl(item.url, 768)"
           :srcset="thumbSrcset(item.url, [480, 768, 1200])"
           sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 330px"
@@ -64,8 +70,13 @@ useCanonical(computed(() => `/galleries/${slug.value}`))
           :width="item.width ?? undefined"
           :height="item.height ?? undefined"
           loading="lazy"
-          class="w-full rounded-lg border transition-opacity hover:opacity-90"
+          class="w-full transition-transform duration-300 group-hover:scale-[1.03]"
+          @error="onImgError(item.url)"
         >
+        <span
+          v-else
+          class="grid aspect-[4/3] w-full place-items-center bg-muted text-xs text-muted-foreground"
+        >图片加载失败</span>
       </button>
       <figcaption v-if="item.location" class="mt-1.5 text-xs text-muted-foreground">
         {{ item.location }}

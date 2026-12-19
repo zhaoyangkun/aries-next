@@ -20,7 +20,7 @@ const { failed: coverFailed, onImageError: onCoverError } = useImageError()
 </script>
 
 <template>
-  <article class="post-item">
+  <article class="post-item group">
     <div class="post-item-body">
       <div class="post-meta">
         <time v-if="dateText" class="post-item-date">{{ dateText }}</time>
@@ -73,6 +73,7 @@ const { failed: coverFailed, onImageError: onCoverError } = useImageError()
       v-if="article.cover_url && !coverFailed"
       :to="`/articles/${article.slug}`"
       class="post-thumb"
+      tabindex="-1"
       :aria-label="article.title"
     >
       <!-- 列表展示面小（桌面 w-52）：本地托管图片走 ?w= 按需缩略图 + srcset 响应式，

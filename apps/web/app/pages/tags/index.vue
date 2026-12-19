@@ -17,21 +17,21 @@ interface CloudTag extends PublicTag {
 }
 
 // 标签云配色板：Tailwind v4 默认色板（OKLCH 感知均匀色彩空间，P3 广色域）中
-// 12 个高明度色系——浅色模式取 500 档、深色模式取 400 档；色相间隔均匀，
+// 12 个色系——浅色模式取 700 档保证白底 WCAG AA 对比度、深色模式取 400 档；
 // 用 slug 稳定哈希取色（同一标签颜色固定，不用随机数）
 const TAG_COLORS: Array<{ light: string, dark: string }> = [
-  { light: 'oklch(0.645 0.246 16.4)', dark: 'oklch(0.704 0.191 22.2)' }, // rose
-  { light: 'oklch(0.705 0.213 47.6)', dark: 'oklch(0.75 0.183 55.9)' }, // orange
-  { light: 'oklch(0.769 0.188 70.1)', dark: 'oklch(0.828 0.189 84.4)' }, // amber
-  { light: 'oklch(0.768 0.233 130.9)', dark: 'oklch(0.841 0.238 128.9)' }, // lime
-  { light: 'oklch(0.696 0.17 162.5)', dark: 'oklch(0.765 0.177 163.2)' }, // emerald
-  { light: 'oklch(0.704 0.14 182.5)', dark: 'oklch(0.777 0.152 181.9)' }, // teal
-  { light: 'oklch(0.715 0.143 215.2)', dark: 'oklch(0.789 0.154 211.5)' }, // cyan
-  { light: 'oklch(0.685 0.169 237.3)', dark: 'oklch(0.746 0.16 232.7)' }, // sky
-  { light: 'oklch(0.623 0.214 259.8)', dark: 'oklch(0.707 0.165 254.6)' }, // blue
-  { light: 'oklch(0.606 0.25 292.7)', dark: 'oklch(0.702 0.183 293.5)' }, // violet
-  { light: 'oklch(0.667 0.295 322.2)', dark: 'oklch(0.74 0.238 322.2)' }, // fuchsia
-  { light: 'oklch(0.656 0.241 354.3)', dark: 'oklch(0.718 0.202 349.8)' }, // pink
+  { light: 'oklch(0.514 0.222 16.9)', dark: 'oklch(0.704 0.191 22.2)' }, // rose-700 / rose-400
+  { light: 'oklch(0.553 0.195 38.4)', dark: 'oklch(0.75 0.183 55.9)' }, // orange-700 / orange-400
+  { light: 'oklch(0.555 0.163 48.9)', dark: 'oklch(0.828 0.189 84.4)' }, // amber-700 / amber-400
+  { light: 'oklch(0.532 0.157 131.6)', dark: 'oklch(0.841 0.238 128.9)' }, // lime-700 / lime-400
+  { light: 'oklch(0.508 0.118 165.6)', dark: 'oklch(0.765 0.177 163.2)' }, // emerald-700 / emerald-400
+  { light: 'oklch(0.511 0.096 186.4)', dark: 'oklch(0.777 0.152 181.9)' }, // teal-700 / teal-400
+  { light: 'oklch(0.52 0.105 223.1)', dark: 'oklch(0.789 0.154 211.5)' }, // cyan-700 / cyan-400
+  { light: 'oklch(0.5 0.134 242.7)', dark: 'oklch(0.746 0.16 232.7)' }, // sky-700 / sky-400
+  { light: 'oklch(0.488 0.243 264.4)', dark: 'oklch(0.707 0.165 254.6)' }, // blue-700 / blue-400
+  { light: 'oklch(0.491 0.27 292.6)', dark: 'oklch(0.702 0.183 293.5)' }, // violet-700 / violet-400
+  { light: 'oklch(0.518 0.253 323.9)', dark: 'oklch(0.74 0.238 322.2)' }, // fuchsia-700 / fuchsia-400
+  { light: 'oklch(0.525 0.223 3.9)', dark: 'oklch(0.718 0.202 349.8)' }, // pink-700 / pink-400
 ]
 
 function hashColor(value: string): { light: string, dark: string } {

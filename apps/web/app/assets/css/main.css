@@ -73,6 +73,8 @@
   --color-title: var(--title);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
@@ -84,16 +86,24 @@
   --color-destructive: var(--destructive);
   --color-border: var(--border);
   --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
 }
 
 /* 公开站专属配色：覆盖 design-tokens 默认色板（admin 仍使用原色板，互不影响）。
    亮/暗两套对齐旧版 xue 主题：主色红 #f1404b，暗色底 #292a2d、暗色文字 #a9a9b3 */
 :root {
+  --radius: 0.5rem;
   --background: #ffffff;
   --foreground: #363636;
   --title: #252c41;
   --card: #ffffff;
   --card-foreground: #363636;
+  --popover: #ffffff;
+  --popover-foreground: #363636;
   --primary: #f1404b;
   --primary-foreground: #ffffff;
   --secondary: #f0f5f9;
@@ -101,30 +111,34 @@
   --muted: #f0f5f9;
   --muted-foreground: #52616a;
   --accent: rgb(241 64 75 / 0.08);
-  --accent-foreground: #e53a40;
-  --destructive: #e53a40;
+  --accent-foreground: #d9303c;
+  --destructive: #d9303c;
   --border: #e8ecf1;
   --input: #d7dee6;
+  --ring: #f1404b;
 }
 
 .dark {
   --background: #292a2d;
-  --foreground: #a9a9b3;
-  --title: #d7d7df;
+  --foreground: #b4b4be;
+  --title: #e0e0e8;
   --card: #303135;
-  --card-foreground: #a9a9b3;
+  --card-foreground: #b4b4be;
+  --popover: #303135;
+  --popover-foreground: #b4b4be;
   /* 暗色下主色调亮一档，保证红字在深色底上的可读性 */
   --primary: #f6606b;
   --primary-foreground: #ffffff;
   --secondary: #35363a;
-  --secondary-foreground: #d7d7df;
+  --secondary-foreground: #e0e0e8;
   --muted: #35363a;
-  --muted-foreground: #8f8f99;
+  --muted-foreground: #a0a0aa;
   --accent: rgb(246 96 107 / 0.14);
   --accent-foreground: #f67f88;
   --destructive: #f6606b;
   --border: rgb(255 255 255 / 0.09);
   --input: rgb(255 255 255 / 0.14);
+  --ring: #f6606b;
 }
 
 /* dark class 挂在 <html> 上（由 useTheme 的 init script 首帧前写入） */
@@ -150,6 +164,11 @@
 
   a {
     color: inherit;
+  }
+
+  /* Tailwind v4 默认 button cursor 为 default，统一恢复可点击手型 */
+  button:not(:disabled) {
+    cursor: pointer;
   }
 
   /* 选中文字与键盘焦点统一为主题红，点缀色克制使用 */
@@ -202,8 +221,8 @@
 }
 
 .site-header nav {
-  /* 桌面端导航项较多时允许横向滚动；sm 以下整条 nav 隐藏，导航走 AppNavDrawer 抽屉 */
-  @apply flex items-center gap-1 overflow-x-auto;
+  /* lg 以上展开平铺导航；移除 overflow-x-auto 避免裁切二级下拉菜单 */
+  @apply flex items-center gap-1;
 }
 
 .site-header nav a,
@@ -215,15 +234,15 @@
   @apply font-semibold text-primary;
 }
 
-/* sm 以下隐藏 header 平铺导航（改用全屏抽屉）；选择器优先级需高于上方 .site-header nav 的 flex */
-@media (max-width: 639.98px) {
+/* lg 以下隐藏 header 平铺导航（改用全屏抽屉）；选择器优先级需高于上方 .site-header nav 的 flex */
+@media (max-width: 1023.98px) {
   .site-header .site-header-inner nav {
     display: none;
   }
 }
 
-/* 汉堡按钮复用 .theme-toggle 外观，仅 sm 以下显示（优先级需高于 .theme-toggle 的 grid） */
-@media (min-width: 640px) {
+/* 汉堡按钮复用 .theme-toggle 外观，仅 lg 以下显示（优先级需高于 .theme-toggle 的 grid） */
+@media (min-width: 1024px) {
   .site-header .nav-toggle {
     display: none;
   }
@@ -391,22 +410,22 @@
   }
 }
 
-/* 子页半高封面：与首页同款满幅结构，高度收敛到约 40vh */
+/* 子页半高封面：收敛高度到 24-28vh，避免纯标题横幅占满首屏 */
 .page-hero {
   @apply relative -mt-14 mb-2 flex items-center justify-center overflow-hidden sm:-mt-20;
   margin-left: calc(50% - 50vw);
   margin-right: calc(50% - 50vw);
-  min-height: 32vh;
+  min-height: 13rem;
 }
 
 @media (min-width: 640px) {
   .page-hero {
-    min-height: 44vh;
+    min-height: 16.5rem;
   }
 }
 
 .page-hero-content {
-  @apply relative z-10 px-6 py-16 text-center;
+  @apply relative z-10 px-6 py-10 text-center sm:py-12;
   color: #ffffff;
 }
 
@@ -433,9 +452,12 @@
   @apply inline-block h-6 w-1 rounded-full bg-primary;
 }
 
-.page-intro,
-.prose-page {
+.page-intro {
   @apply max-w-3xl;
+}
+
+.prose-page {
+  @apply mx-auto max-w-3xl;
 }
 
 .page-intro h1,
@@ -498,9 +520,9 @@
   @apply rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground;
 }
 
-/* 列表卡片尾部的阅读/评论计数：比徽标更弱的灰字，不抢视觉 */
+/* 列表卡片尾部的阅读/评论计数：弱化显示但保持可读对比度 */
 .post-stat {
-  @apply text-xs text-muted-foreground/70;
+  @apply text-xs text-muted-foreground;
 }
 
 .post-title {
@@ -512,7 +534,7 @@
 }
 
 .post-summary {
-  @apply mt-3 line-clamp-2 text-justify text-sm leading-relaxed text-muted-foreground;
+  @apply mt-3 line-clamp-2 text-pretty text-sm leading-relaxed text-muted-foreground;
 }
 
 .post-more {
@@ -538,7 +560,7 @@
 }
 
 .post-thumb img {
-  @apply aspect-[3/2] w-full object-cover transition-transform duration-500 hover:scale-105;
+  @apply aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105;
 }
 
 /* 封面加载失败的占位块：与正常缩略图同尺寸（3/2）同圆角，保持列表行高稳定 */
@@ -548,7 +570,7 @@
 
 /* 顶栏搜索框：图标 + 可伸缩输入 + 下拉建议 */
 .search-box {
-  @apply relative hidden items-center sm:flex;
+  @apply relative hidden items-center md:flex;
 }
 
 .search-box-icon {
@@ -556,7 +578,7 @@
 }
 
 .search-box-input {
-  @apply w-32 rounded-full border bg-transparent py-1.5 pr-12 pl-8 text-sm transition-all outline-none focus:w-56 focus:border-primary;
+  @apply w-32 rounded-full border bg-transparent py-1.5 pr-3 pl-8 text-sm transition-all outline-none focus:w-52 focus:border-primary lg:pr-12 lg:focus:w-56;
 }
 
 .search-box-kbd {
@@ -627,7 +649,7 @@
 }
 
 .site-footer-days-dot {
-  @apply size-1.5 rounded-full bg-primary;
+  @apply size-1.5 rounded-full bg-emerald-500;
   animation: footer-pulse 2s ease-in-out infinite;
 }
 
@@ -666,7 +688,7 @@
 }
 
 .site-footer-heading {
-  @apply text-[11px] font-medium tracking-widest text-foreground/50 uppercase;
+  @apply text-xs font-medium tracking-widest text-muted-foreground uppercase;
 }
 
 /* 链接悬停：主色 + 下划线从左扫入 */
@@ -860,7 +882,7 @@
 
 /* 文章正文（后端渲染并消毒后的 HTML）排版样式 */
 .article-content {
-  @apply mt-10 leading-7 break-words;
+  @apply mt-10 leading-[1.8] break-words;
 }
 
 .article-content h1,
@@ -872,6 +894,10 @@
   /* 为吸顶导航预留锚点偏移 */
   scroll-margin-top: 5.5rem;
   @apply font-semibold leading-snug text-title;
+}
+
+.article-content h1 {
+  @apply mt-12 mb-4 text-3xl;
 }
 
 .article-content h2 {
@@ -931,11 +957,19 @@
 }
 
 .article-content blockquote {
-  @apply my-6 border-l-4 border-primary/40 bg-muted/60 py-2 pl-4 pr-3 text-muted-foreground;
+  @apply my-6 rounded-r-md border-l-4 border-primary/40 bg-muted/60 py-3 pl-4 pr-4 text-muted-foreground;
+}
+
+.article-content blockquote > :first-child {
+  @apply mt-0;
+}
+
+.article-content blockquote > :last-child {
+  @apply mb-0;
 }
 
 .article-content code {
-  @apply rounded bg-muted px-1.5 py-0.5 font-mono text-[0.875em];
+  @apply rounded border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.875em];
 }
 
 /* 代码块在亮/暗两套主题下都保持深色（atom-one-dark 高亮主题是深色的） */
@@ -1019,8 +1053,8 @@
   @apply mx-auto my-6 h-auto max-w-full cursor-zoom-in rounded-md;
 }
 
-.article-content table {
-  @apply my-6 w-full border-collapse text-sm;
+.article-content > table {
+  @apply my-6 block max-w-full border-collapse overflow-x-auto text-sm;
 }
 
 .article-content th,
@@ -1096,11 +1130,7 @@
   @apply my-4;
 }
 
-@media (max-width: 640px) {
-  .site-header nav a {
-    @apply px-2 py-1.5 text-xs;
-  }
-
+@media (max-width: 639.98px) {
   .site-main {
     @apply py-10;
   }
@@ -1113,5 +1143,11 @@
 
   .site-footer-bottom {
     @apply flex-col items-start gap-1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tag-chip {
+    transition: none;
   }
 }

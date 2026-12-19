@@ -96,8 +96,8 @@ function handleReplied(status: 'pending' | 'approved') {
       </p>
 
       <template v-else>
-        <ol class="mt-8 list-none space-y-6 border-t pt-6">
-          <li v-for="comment in data.items" :key="comment.id">
+        <ol class="mt-8 list-none divide-y divide-border border-t p-0">
+          <li v-for="comment in data.items" :key="comment.id" class="py-6 first:pt-6 last:pb-0">
             <CommentItem
               :comment="comment"
               :reply-target-id="replyTargetId"

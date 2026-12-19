@@ -130,23 +130,8 @@ useCanonical('/search')
 <template>
   <PageHero title="搜索" label="站内搜索" />
 
-  <form class="mt-8 flex max-w-xl gap-2" role="search" @submit.prevent="submit">
-    <input
-      v-model="keyword"
-      type="search"
-      maxlength="100"
-      placeholder="输入关键词搜索文章…"
-      aria-label="搜索关键词"
-      class="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-primary"
-    />
-    <button
-      type="submit"
-      class="shrink-0 cursor-pointer rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
-    >搜索</button>
-  </form>
-
-  <!-- 文章搜索 / 问 AI 切换 -->
-  <div class="mt-4 flex gap-2" role="tablist" aria-label="搜索方式">
+  <!-- 文章搜索 / 问 AI 切换（置顶避免双搜索框叠加） -->
+  <div class="mx-auto mt-8 flex max-w-3xl gap-2" role="tablist" aria-label="搜索方式">
     <button
       type="button"
       role="tab"
@@ -174,7 +159,7 @@ useCanonical('/search')
   </div>
 
   <!-- 问 AI：纯客户端 SSE 交互 -->
-  <section v-if="mode === 'ask'" class="prose-page mt-8" aria-label="问 AI">
+  <section v-if="mode === 'ask'" class="prose-page mt-4" aria-label="问 AI">
     <form class="flex max-w-xl gap-2" @submit.prevent="submitAsk">
       <input
         v-model="question"
@@ -220,24 +205,41 @@ useCanonical('/search')
     </section>
   </section>
 
-  <section v-else class="article-list" aria-label="搜索结果" aria-live="polite">
-    <div v-if="!hasKeyword" class="empty-articles">输入关键词开始搜索</div>
-    <div v-else-if="status === 'pending'" class="empty-articles">搜索中…</div>
-    <div v-else-if="!data || data.items.length === 0" class="empty-articles">
-      没有找到与「{{ q }}」相关的文章
-    </div>
-    <template v-else>
-      <p class="m-0 text-sm text-muted-foreground">
-        共找到 {{ data.total }} 篇与「{{ q }}」相关的文章
-      </p>
-      <ArticleCard
-        v-for="article in data.items"
-        :key="article.id"
-        :article="article"
-        :tags="resolveTags(article.tag_ids)"
-        :keywords="keywords"
+  <template v-else>
+    <form class="mx-auto mt-4 flex max-w-3xl gap-2" role="search" @submit.prevent="submit">
+      <input
+        v-model="keyword"
+        type="search"
+        maxlength="100"
+        placeholder="输入关键词搜索文章…"
+        aria-label="搜索关键词"
+        class="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-primary"
       />
-      <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
-    </template>
-  </section>
+      <button
+        type="submit"
+        class="shrink-0 cursor-pointer rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+      >搜索</button>
+    </form>
+
+    <section class="article-list" aria-label="搜索结果" aria-live="polite">
+      <div v-if="!hasKeyword" class="empty-articles">输入关键词开始搜索</div>
+      <div v-else-if="status === 'pending'" class="empty-articles">搜索中…</div>
+      <div v-else-if="!data || data.items.length === 0" class="empty-articles">
+        没有找到与「{{ q }}」相关的文章
+      </div>
+      <template v-else>
+        <p class="m-0 text-sm text-muted-foreground">
+          共找到 {{ data.total }} 篇与「{{ q }}」相关的文章
+        </p>
+        <ArticleCard
+          v-for="article in data.items"
+          :key="article.id"
+          :article="article"
+          :tags="resolveTags(article.tag_ids)"
+          :keywords="keywords"
+        />
+        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+      </template>
+    </section>
+  </template>
 </template>

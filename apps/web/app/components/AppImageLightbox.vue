@@ -412,6 +412,9 @@ onBeforeUnmount(() => {
     <Transition name="lightbox">
       <div
         v-if="open && current"
+        role="dialog"
+        aria-modal="true"
+        aria-label="图片预览"
         class="fixed inset-0 z-[60] flex items-center justify-center bg-black/90"
       >
         <!-- 顶栏：计数 + 关闭 -->
@@ -473,7 +476,10 @@ onBeforeUnmount(() => {
         </template>
 
         <!-- 底栏：缩放控制 -->
-        <div class="absolute bottom-4 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg bg-black/60 p-1 backdrop-blur">
+        <div
+          class="absolute left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-lg bg-black/60 p-1 backdrop-blur"
+          style="bottom: calc(1rem + env(safe-area-inset-bottom, 0px))"
+        >
           <button
             type="button"
             class="rounded-md p-1.5 text-white transition-colors hover:bg-white/15"
@@ -514,7 +520,7 @@ onBeforeUnmount(() => {
         >{{ caption }}</div>
 
         <!-- 快捷键提示（触屏手势：双指缩放 · 滑动切换 · 下滑关闭 · 双击放大） -->
-        <div class="absolute bottom-4 right-4 z-10 hidden text-xs text-white/40 lg:block">
+        <div class="absolute bottom-4 right-4 z-10 hidden text-xs text-white/60 lg:block">
           滚轮缩放 · 拖拽平移 · ←→ 切换 · ESC 关闭
         </div>
       </div>

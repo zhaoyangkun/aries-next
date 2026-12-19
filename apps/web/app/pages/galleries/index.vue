@@ -7,6 +7,10 @@ const site = await useSite()
 const siteUrl = useSiteUrl()
 
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const failedCovers = ref(new Set<string>())
+function onCoverError(url: string) {
+  failedCovers.value = new Set([...failedCovers.value, url])
+}
 
 const { data, status } = await usePublicApi<PublicGalleryPage>('gallery-list', '/galleries', {
   query: { page },
@@ -36,16 +40,17 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
         v-for="gallery in data.items"
         :key="gallery.slug"
         :to="`/galleries/${gallery.slug}`"
-        class="group overflow-hidden rounded-lg border no-underline transition-colors hover:bg-muted"
+        class="group overflow-hidden rounded-lg border bg-card no-underline shadow-xs transition duration-300 hover:-translate-y-0.5 hover:border-primary hover:shadow-md"
       >
         <img
-          v-if="gallery.cover_url"
+          v-if="gallery.cover_url && !failedCovers.has(gallery.cover_url)"
           :src="thumbUrl(gallery.cover_url, 768)"
           :srcset="thumbSrcset(gallery.cover_url, [480, 768, 1200])"
           sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 330px"
           :alt="gallery.title"
           loading="lazy"
-          class="aspect-[3/2] w-full object-cover transition-transform group-hover:scale-[1.02]"
+          class="aspect-[3/2] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+          @error="onCoverError(gallery.cover_url!)"
         >
         <!-- 未设置封面时用渐变底 + 标题首字占位，保持网格高度一致 -->
         <div

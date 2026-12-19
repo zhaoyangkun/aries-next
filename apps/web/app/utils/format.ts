@@ -16,6 +16,18 @@ export function formatDateShort(iso: string | null | undefined): string {
   return `${date.getFullYear()}-${mm}-${dd}`
 }
 
+/** 日期时间格式（YYYY-MM-DD HH:mm）；手写格式化保证 SSR 与客户端一致。 */
+export function formatDateTime(iso: string | null | undefined): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const mm = String(date.getMonth() + 1).padStart(2, '0')
+  const dd = String(date.getDate()).padStart(2, '0')
+  const hh = String(date.getHours()).padStart(2, '0')
+  const min = String(date.getMinutes()).padStart(2, '0')
+  return `${date.getFullYear()}-${mm}-${dd} ${hh}:${min}`
+}
+
 // 文章卡片左侧日期块：日与年月分行展示（对齐旧版 xue 主题）；手写格式化以保证 SSR 与客户端一致
 export function formatDateParts(
   iso: string | null | undefined,

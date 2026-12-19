@@ -182,7 +182,7 @@ useHead(
     <PasswordChallenge v-if="locked" :slug="article.slug" />
 
     <div v-else class="xl:flex xl:items-start xl:gap-12">
-      <article class="min-w-0 max-w-3xl flex-1">
+      <article class="mx-auto min-w-0 max-w-3xl flex-1 xl:mx-0">
         <header>
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
             <span
@@ -200,14 +200,14 @@ useHead(
             <time v-if="article.published_at" :datetime="article.published_at">
               发布于 {{ formatDate(article.published_at) }}
             </time>
-            <span aria-hidden="true" class="text-border">·</span>
+            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
             <span>{{ article.visit_count }} 次阅读</span>
-            <span aria-hidden="true" class="text-border">·</span>
+            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
             <span>约 {{ reading.minutes }} 分钟</span>
-            <span aria-hidden="true" class="text-border">·</span>
+            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
             <span>{{ reading.count }} 字</span>
             <template v-if="article.comment_count > 0">
-              <span aria-hidden="true" class="text-border">·</span>
+              <span aria-hidden="true" class="text-muted-foreground/50">·</span>
               <span>{{ article.comment_count }} 条评论</span>
             </template>
           </div>
@@ -241,9 +241,9 @@ useHead(
         <!-- AI 导读：后端生成摘要式导读，非空时展示在正文之前 -->
         <div
           v-if="article.ai_brief"
-          class="mt-8 border-l-2 border-primary bg-muted/50 px-4 py-3"
+          class="mt-8 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3"
         >
-          <p class="m-0 text-xs font-medium tracking-wide text-muted-foreground">AI 导读</p>
+          <p class="m-0 text-xs font-medium tracking-wide text-primary">AI 导读</p>
           <p class="m-0 mt-1.5 text-sm leading-relaxed">{{ article.ai_brief }}</p>
         </div>
 
@@ -292,7 +292,7 @@ useHead(
           <NuxtLink
             v-if="article.next"
             :to="`/articles/${article.next.slug}`"
-            class="group block min-w-0 no-underline sm:text-right"
+            class="group block min-w-0 no-underline sm:col-start-2 sm:text-right"
             rel="next"
           >
             <span class="text-xs tracking-wide text-muted-foreground">下一篇 →</span>

@@ -150,7 +150,7 @@ watch(tocOpen, (open) => {
 .app-toolbar {
   position: fixed;
   right: 1.5rem;
-  bottom: 1.5rem;
+  bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: flex;
   flex-direction: column;
@@ -158,13 +158,10 @@ watch(tocOpen, (open) => {
   gap: 0.5rem;
   opacity: 1;
   transform: translateY(0);
+  animation: toolbar-in 0.25s ease;
   transition:
     opacity 0.25s ease,
     transform 0.25s ease;
-}
-
-.app-toolbar {
-  animation: toolbar-in 0.25s ease;
 }
 
 @keyframes toolbar-in {

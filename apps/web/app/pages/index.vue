@@ -42,19 +42,21 @@ useCanonical(computed(() => (page.value > 1 ? `/?page=${page.value}` : '/')))
   <!-- 全屏封面：站点名 + slogan + 下滑箭头（xue 式首页） -->
   <HomeHero />
 
-  <section id="article-list" class="article-list" aria-label="文章列表" aria-live="polite">
+  <section id="article-list" aria-label="文章列表" aria-live="polite">
     <h2 class="list-heading">最新文章</h2>
-    <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-    <div v-else-if="!data || data.items.length === 0" class="empty-articles">暂无已发布文章</div>
-    <template v-else>
-      <ArticleCard
-        v-for="article in data.items"
-        :key="article.id"
-        :article="article"
-        :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
-        :tags="resolveTags(article.tag_ids)"
-      />
-      <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
-    </template>
+    <div class="article-list">
+      <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
+      <div v-else-if="!data || data.items.length === 0" class="empty-articles">暂无已发布文章</div>
+      <template v-else>
+        <ArticleCard
+          v-for="article in data.items"
+          :key="article.id"
+          :article="article"
+          :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
+          :tags="resolveTags(article.tag_ids)"
+        />
+        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+      </template>
+    </div>
   </section>
 </template>

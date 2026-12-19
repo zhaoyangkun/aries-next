@@ -98,8 +98,8 @@ useHead(
           <nav aria-label="主导航">
             <template v-for="(item, index) in navItems" :key="index">
               <!-- 桌面端：含子菜单的节点用 group hover/focus-within 纯 CSS 下拉，不引依赖；
-                   sm 以下整条 nav 被 CSS 隐藏，导航走 AppNavDrawer 抽屉 -->
-              <div v-if="item.children.length > 0" class="nav-group hidden sm:block">
+                   lg 以下整条 nav 被 CSS 隐藏，导航走 AppNavDrawer 抽屉 -->
+              <div v-if="item.children.length > 0" class="nav-group hidden lg:block">
                 <AppNavLink :node="item" />
                 <div class="nav-dropdown">
                   <AppNavLink

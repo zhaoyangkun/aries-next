@@ -110,8 +110,16 @@ async function submit() {
   }
 }
 
+function onContentKeydown(event: KeyboardEvent) {
+  if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+    event.preventDefault()
+    submit()
+  }
+}
+
 const inputClass =
-  'w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground focus:border-primary'
+  'w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary'
+const labelClass = 'mb-1 block text-xs font-medium text-muted-foreground'
 </script>
 
 <template>
@@ -126,21 +134,36 @@ const inputClass =
     </p>
 
     <div class="grid gap-3 sm:grid-cols-3">
-      <input v-model="nickname" :class="inputClass" type="text" placeholder="昵称 *" maxlength="60" aria-label="昵称">
-      <input v-model="email" :class="inputClass" type="email" placeholder="邮箱 *（不会公开）" maxlength="254" aria-label="邮箱">
-      <input v-model="website" :class="inputClass" type="url" placeholder="网址（可选）" maxlength="2048" aria-label="网址">
+      <div>
+        <label :class="labelClass" :for="`comment-nick-${replyTo?.id ?? 'root'}`">昵称 *</label>
+        <input :id="`comment-nick-${replyTo?.id ?? 'root'}`" v-model="nickname" :class="inputClass" type="text" placeholder="怎么称呼你" maxlength="60">
+      </div>
+      <div>
+        <label :class="labelClass" :for="`comment-email-${replyTo?.id ?? 'root'}`">邮箱 *（不公开）</label>
+        <input :id="`comment-email-${replyTo?.id ?? 'root'}`" v-model="email" :class="inputClass" type="email" placeholder="用于头像与回复通知" maxlength="254">
+      </div>
+      <div>
+        <label :class="labelClass" :for="`comment-site-${replyTo?.id ?? 'root'}`">网址（可选）</label>
+        <input :id="`comment-site-${replyTo?.id ?? 'root'}`" v-model="website" :class="inputClass" type="url" placeholder="https://" maxlength="2048">
+      </div>
     </div>
 
-    <textarea
-      v-model="content"
-      :class="[inputClass, 'mt-3 min-h-28 resize-y']"
-      placeholder="写下你的评论… 支持 Markdown"
-      maxlength="2000"
-      aria-label="评论内容"
-    />
+    <div class="mt-3">
+      <label :class="labelClass" :for="`comment-content-${replyTo?.id ?? 'root'}`">评论内容 *</label>
+      <textarea
+        :id="`comment-content-${replyTo?.id ?? 'root'}`"
+        v-model="content"
+        :class="[inputClass, 'min-h-28 resize-y']"
+        placeholder="写下你的评论… 支持 Markdown"
+        maxlength="2000"
+        @keydown="onContentKeydown"
+      />
+    </div>
 
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
-      <span class="text-xs tabular-nums text-muted-foreground">{{ contentLength }}/2000</span>
+      <span class="text-xs tabular-nums text-muted-foreground">
+        支持 Markdown · ⌘/Ctrl+Enter 提交 · {{ contentLength }}/2000
+      </span>
       <button
         type="submit"
         class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"

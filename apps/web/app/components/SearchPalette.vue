@@ -102,6 +102,7 @@ onBeforeUnmount(() => {
         <div
           class="palette-panel"
           role="dialog"
+          aria-modal="true"
           aria-label="站内搜索"
           @click.stop
         >
@@ -267,5 +268,14 @@ onBeforeUnmount(() => {
 .palette-enter-from .palette-panel,
 .palette-leave-to .palette-panel {
   transform: translateY(-12px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .palette-enter-active,
+  .palette-leave-active,
+  .palette-enter-active .palette-panel,
+  .palette-leave-active .palette-panel {
+    transition: none;
+  }
 }
 </style>

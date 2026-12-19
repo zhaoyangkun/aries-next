@@ -2,6 +2,10 @@
 import type { PublicLink } from '~/composables/usePublicApi'
 
 const { data: links, status } = await usePublicApi<PublicLink[]>('link-list', '/links')
+const failedIcons = ref(new Set<string>())
+function onIconError(url: string) {
+  failedIcons.value = new Set([...failedIcons.value, url])
+}
 
 // 按分类分组展示：保持接口返回顺序（sort_order 已排好），未分类固定排最后
 const groups = computed(() => {
@@ -40,22 +44,23 @@ useCanonical('/links')
           :key="link.url"
           :href="link.url"
           target="_blank"
-          rel="noopener"
-          class="flex items-start gap-4 rounded-lg border p-4 no-underline transition-colors hover:bg-muted"
+          rel="noopener noreferrer"
+          class="flex items-center gap-3.5 rounded-lg border bg-card p-4 no-underline shadow-xs transition duration-300 hover:-translate-y-0.5 hover:border-primary hover:shadow-md"
         >
           <img
-            v-if="link.icon_url"
+            v-if="link.icon_url && !failedIcons.has(link.icon_url)"
             :src="link.icon_url"
             :alt="`${link.title} 图标`"
-            width="64"
-            height="64"
+            width="48"
+            height="48"
             loading="lazy"
-            class="h-16 w-16 shrink-0 rounded-md object-cover"
+            class="size-12 shrink-0 rounded-full object-cover"
+            @error="onIconError(link.icon_url!)"
           >
-          <!-- 无图标时用首字符占位，保持卡片高度一致 -->
+          <!-- 无图标或图标加载失败时用首字符占位，保持卡片高度一致 -->
           <span
             v-else
-            class="grid h-16 w-16 shrink-0 place-items-center rounded-md bg-muted text-2xl font-semibold text-muted-foreground"
+            class="grid size-12 shrink-0 place-items-center rounded-full bg-muted text-lg font-semibold text-muted-foreground"
             aria-hidden="true"
           >{{ link.title.charAt(0) }}</span>
           <span class="min-w-0">

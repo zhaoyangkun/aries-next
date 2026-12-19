@@ -4,15 +4,22 @@
 const { open, hide } = useTocDrawer()
 const { items, activeId } = useArticleToc()
 
-// 抽屉打开期间锁定页面滚动
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') hide()
+}
+
+// 抽屉打开期间锁定页面滚动并监听 Escape 关闭
 watch(open, (value) => {
   if (!import.meta.client) return
   document.body.style.overflow = value ? 'hidden' : ''
+  if (value) window.addEventListener('keydown', onKeydown)
+  else window.removeEventListener('keydown', onKeydown)
 })
 
 onBeforeUnmount(() => {
   if (!import.meta.client) return
   document.body.style.overflow = ''
+  window.removeEventListener('keydown', onKeydown)
 })
 
 function jump(id: string) {
@@ -28,6 +35,7 @@ function jump(id: string) {
         <div
           class="toc-sheet-panel"
           role="dialog"
+          aria-modal="true"
           aria-label="文章目录"
           @click.stop
         >
@@ -67,7 +75,7 @@ function jump(id: string) {
   bottom: 0;
   left: 0;
   max-height: 70vh;
-  padding: 0.25rem 0 1.5rem;
+  padding: 0.25rem 0 calc(1.5rem + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   background: var(--card);
   border-top: 1px solid var(--border);
@@ -105,12 +113,16 @@ function jump(id: string) {
   font-size: 0.875rem;
   color: var(--muted-foreground);
   text-decoration: none;
-  transition: color 0.2s ease;
+  border-left: 2px solid transparent;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
 }
 
 .toc-sheet-link.is-active {
   font-weight: 500;
   color: var(--title);
+  border-left-color: var(--primary);
 }
 
 .toc-sheet-empty {

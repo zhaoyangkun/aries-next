@@ -19,10 +19,18 @@ const target = computed(() => (props.node.open_in_new_tab ? '_blank' : undefined
 const rel = computed(() =>
   props.node.open_in_new_tab || isExternal.value ? 'noopener' : undefined,
 )
+const isRoot = computed(() => props.node.href === '/')
 </script>
 
 <template>
   <span v-if="!node.href">{{ node.label }}</span>
   <a v-else-if="!isNuxtRoute" :href="node.href" :target="target" :rel="rel">{{ node.label }}</a>
-  <NuxtLink v-else :to="node.href" :target="target" :rel="rel">{{ node.label }}</NuxtLink>
+  <NuxtLink
+    v-else
+    :to="node.href"
+    :target="target"
+    :rel="rel"
+    :active-class="isRoot ? '' : 'router-link-active'"
+    :exact-active-class="isRoot ? 'router-link-active' : undefined"
+  >{{ node.label }}</NuxtLink>
 </template>

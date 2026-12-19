@@ -25,14 +25,18 @@ useCanonical(computed(() => (page.value > 1 ? `/journals?page=${page.value}` : '
   <div v-else-if="!data || data.items.length === 0" class="empty-articles">暂无日志</div>
 
   <template v-else>
-    <!-- 微博式时间线：左边线 + 卡片，后端已消毒的 HTML 直接渲染 -->
-    <ol class="mt-10 list-none space-y-6 border-l pl-6">
-      <li v-for="journal in data.items" :key="journal.id">
+    <!-- 微博式时间线：左边线 + 圆点锚点 + 卡片，后端已消毒的 HTML 直接渲染 -->
+    <ol class="mt-10 list-none space-y-6 border-l border-border pl-6">
+      <li v-for="journal in data.items" :key="journal.id" class="relative">
+        <span
+          class="absolute -left-[29px] top-6 size-2.5 rounded-full border-2 border-background bg-primary/70"
+          aria-hidden="true"
+        />
         <article class="rounded-lg border bg-card p-5 shadow-xs">
           <time
             class="text-xs tabular-nums text-muted-foreground"
             :datetime="journal.created_at"
-          >{{ formatDate(journal.created_at) }}</time>
+          >{{ formatDateTime(journal.created_at) }}</time>
           <HighlightedContent class="journal-content" :html="journal.content_html" />
         </article>
       </li>
