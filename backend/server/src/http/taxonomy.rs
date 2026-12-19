@@ -5,11 +5,12 @@ use aries_core::{
     auth::{AuditEvent, Permission},
     content::{
         Category, CategoryKind, CategoryUpdate, ContentError, NewCategory, NewTag, Tag, TagUpdate,
+        TaxonomyListQuery,
     },
 };
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     routing::get,
 };
@@ -95,17 +96,61 @@ impl From<Tag> for TagResponse {
     }
 }
 
-/// 文章分类列表；需要 `content:manage` 权限。
+/// 管理端分类与标签分页查询参数（与其它管理端列表端点对齐）。
+#[derive(Debug, Default, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct TaxonomyListParams {
+    /// 页码，从 1 开始，默认 1。
+    #[serde(default = "super::default_page")]
+    page: u32,
+    /// 每页条数，1–100，默认 20。
+    #[serde(default = "super::default_page_size")]
+    page_size: u32,
+    /// 关键词（模糊匹配 name 或 slug）。
+    keyword: Option<String>,
+}
+
+impl From<TaxonomyListParams> for TaxonomyListQuery {
+    /// HTTP 查询参数 → 领域查询对象（边界归一化）。
+    fn from(params: TaxonomyListParams) -> Self {
+        Self {
+            page: params.page.max(1),
+            page_size: params.page_size.clamp(1, 100),
+            keyword: params.keyword,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(title = "CategoryPageResponse", description = "管理端分类分页结果。")]
+pub(crate) struct CategoryPageResponse {
+    pub(crate) items: Vec<CategoryResponse>,
+    pub(crate) total: i64,
+    pub(crate) page: u32,
+    pub(crate) page_size: u32,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(title = "TagPageResponse", description = "管理端标签分页结果。")]
+struct TagPageResponse {
+    items: Vec<TagResponse>,
+    total: i64,
+    page: u32,
+    page_size: u32,
+}
+
+/// 文章分类分页列表；需要 `content:manage` 权限。
 #[utoipa::path(
     get,
     path = "/api/admin/categories",
     tag = "Admin Taxonomy",
     operation_id = "listCategories",
-    summary = "获取文章分类列表",
-    description = "管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），返回可用于 Article Editor 的 Category 列表。",
+    summary = "分页查询文章分类列表",
+    description = "管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），支持 keyword 模糊匹配 name / slug。",
     security(("cookieAuth" = [])),
+    params(TaxonomyListParams),
     responses(
-        (status = 200, description = "分类列表", body = [CategoryResponse]),
+        (status = 200, description = "分类分页列表", body = CategoryPageResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无 content:manage 权限", body = crate::openapi::ErrorResponse),
     )
@@ -113,11 +158,20 @@ impl From<Tag> for TagResponse {
 async fn list_categories(
     State(state): State<AppState>,
     current: CurrentUser,
-) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    Query(params): Query<TaxonomyListParams>,
+) -> Result<Json<CategoryPageResponse>, ApiError> {
     current.require(Permission::ManageContent)?;
     // 管理端分类接口固定 article kind，保持现有行为（link/gallery 分类由各自模块管理）。
-    let categories = state.content.list_categories(CategoryKind::Article).await?;
-    Ok(Json(categories.into_iter().map(Into::into).collect()))
+    let page = state
+        .content
+        .list_categories_page(CategoryKind::Article, params.into())
+        .await?;
+    Ok(Json(CategoryPageResponse {
+        items: page.items.into_iter().map(Into::into).collect(),
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    }))
 }
 
 /// 新建文章分类；slug 缺省时以 name 归一化，冲突返回 409。
@@ -167,17 +221,18 @@ async fn create_category(
     Ok((StatusCode::CREATED, Json(category.into())))
 }
 
-/// 标签列表；需要 `content:manage` 权限。
+/// 标签分页列表；需要 `content:manage` 权限。
 #[utoipa::path(
     get,
     path = "/api/admin/tags",
     tag = "Admin Taxonomy",
     operation_id = "listTags",
-    summary = "获取标签列表",
-    description = "返回可用于 Article Editor 的 Tag 列表。",
+    summary = "分页查询标签列表",
+    description = "支持 keyword 模糊匹配 name / slug。",
     security(("cookieAuth" = [])),
+    params(TaxonomyListParams),
     responses(
-        (status = 200, description = "标签列表", body = [TagResponse]),
+        (status = 200, description = "标签分页列表", body = TagPageResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无 content:manage 权限", body = crate::openapi::ErrorResponse),
     )
@@ -185,10 +240,16 @@ async fn create_category(
 async fn list_tags(
     State(state): State<AppState>,
     current: CurrentUser,
-) -> Result<Json<Vec<TagResponse>>, ApiError> {
+    Query(params): Query<TaxonomyListParams>,
+) -> Result<Json<TagPageResponse>, ApiError> {
     current.require(Permission::ManageContent)?;
-    let tags = state.content.list_tags().await?;
-    Ok(Json(tags.into_iter().map(Into::into).collect()))
+    let page = state.content.list_tags_page(params.into()).await?;
+    Ok(Json(TagPageResponse {
+        items: page.items.into_iter().map(Into::into).collect(),
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    }))
 }
 
 /// 新建标签；slug 缺省时以 name 归一化，冲突返回 409。

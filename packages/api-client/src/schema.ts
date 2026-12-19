@@ -504,8 +504,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 获取文章分类列表
-         * @description 管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），返回可用于 Article Editor 的 Category 列表。
+         * 分页查询文章分类列表
+         * @description 管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），支持 keyword 模糊匹配 name / slug。
          */
         get: operations["listCategories"];
         put?: never;
@@ -697,8 +697,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 查询图库分类列表
-         * @description 返回 kind 为 `gallery` 的分类列表。
+         * 分页查询图库分类列表
+         * @description 返回 kind 为 `gallery` 的分类分页列表，支持 keyword 模糊匹配 name / slug。
          */
         get: operations["listGalleryCategories"];
         put?: never;
@@ -944,7 +944,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 友链分类列表 */
+        /**
+         * 分页查询友链分类列表
+         * @description 返回 kind 为 `link` 的分类分页列表，支持 keyword 模糊匹配 name / slug。
+         */
         get: operations["listLinkCategories"];
         put?: never;
         /**
@@ -1561,8 +1564,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 获取标签列表
-         * @description 返回可用于 Article Editor 的 Tag 列表。
+         * 分页查询标签列表
+         * @description 支持 keyword 模糊匹配 name / slug。
          */
         get: operations["listTags"];
         put?: never;
@@ -2424,6 +2427,19 @@ export interface components {
         BootstrapStatusResponse: {
             /** @description 是否已创建首个 User。 */
             initialized: boolean;
+        };
+        /**
+         * CategoryPageResponse
+         * @description 管理端分类分页结果。
+         */
+        CategoryPageResponse: {
+            items: components["schemas"]["CategoryResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
         };
         /** @description 友链分类创建/更新请求体。 */
         CategoryPayload: {
@@ -3983,6 +3999,19 @@ export interface components {
              * @description 主机已运行秒数。
              */
             uptime_seconds: number;
+        };
+        /**
+         * TagPageResponse
+         * @description 管理端标签分页结果。
+         */
+        TagPageResponse: {
+            items: components["schemas"]["TagResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
         };
         /**
          * TagResponse
@@ -5656,20 +5685,27 @@ export interface operations {
     };
     listCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 页码，从 1 开始，默认 1。 */
+                page?: number;
+                /** @description 每页条数，1–100，默认 20。 */
+                page_size?: number;
+                /** @description 关键词（模糊匹配 name 或 slug）。 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 分类列表 */
+            /** @description 分类分页列表 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryResponse"][];
+                    "application/json": components["schemas"]["CategoryPageResponse"];
                 };
             };
             /** @description 未认证 */
@@ -6394,20 +6430,27 @@ export interface operations {
     };
     listGalleryCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 页码，从 1 开始，默认 1。 */
+                page?: number;
+                /** @description 每页条数，1–100，默认 20。 */
+                page_size?: number;
+                /** @description 关键词（模糊匹配 name 或 slug）。 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 图库分类列表 */
+            /** @description 图库分类分页列表 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryResponse"][];
+                    "application/json": components["schemas"]["CategoryPageResponse"];
                 };
             };
             /** @description 未认证 */
@@ -7587,20 +7630,27 @@ export interface operations {
     };
     listLinkCategories: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 页码，从 1 开始，默认 1。 */
+                page?: number;
+                /** @description 每页条数，1–100，默认 20。 */
+                page_size?: number;
+                /** @description 关键词（模糊匹配 name 或 slug）。 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 友链分类列表 */
+            /** @description 友链分类分页列表 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["CategoryResponse"][];
+                    "application/json": components["schemas"]["CategoryPageResponse"];
                 };
             };
             /** @description 未认证 */
@@ -9966,20 +10016,27 @@ export interface operations {
     };
     listTags: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 页码，从 1 开始，默认 1。 */
+                page?: number;
+                /** @description 每页条数，1–100，默认 20。 */
+                page_size?: number;
+                /** @description 关键词（模糊匹配 name 或 slug）。 */
+                keyword?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 标签列表 */
+            /** @description 标签分页列表 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TagResponse"][];
+                    "application/json": components["schemas"]["TagPageResponse"];
                 };
             };
             /** @description 未认证 */

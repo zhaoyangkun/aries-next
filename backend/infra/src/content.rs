@@ -6,10 +6,11 @@ use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
 use aries_core::content::{
     ArchiveArticle, ArchiveMonth, Article, ArticleListQuery, ArticleNeighbor, ArticleNeighbors,
     ArticlePage, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate, Category,
-    CategoryKind, CategorySummary, CategoryUpdate, ContentError, ContentRepository, MoveDirection,
-    NewArticle, NewCategory, NewTag, PublicArticleQuery, RevisionMetadata, RevisionRestore,
-    SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag, TagSummary, TagUpdate, normalize_slug,
-    validate_draft, validate_publish, validate_taxonomy_name,
+    CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError, ContentRepository,
+    MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery, RevisionMetadata,
+    RevisionRestore, SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag, TagPage, TagSummary,
+    TagUpdate, TaxonomyListQuery, normalize_slug, validate_draft, validate_publish,
+    validate_taxonomy_name,
 };
 use aries_core::search;
 use async_trait::async_trait;
@@ -1152,6 +1153,60 @@ impl ContentRepository for PostgresContentRepository {
             .collect::<Result<Vec<_>, _>>()
     }
 
+    /// 按 kind 分页查询分类，支持 keyword 匹配 name / slug。
+    async fn list_categories_page(
+        &self,
+        kind: CategoryKind,
+        query: TaxonomyListQuery,
+    ) -> Result<CategoryPage, ContentError> {
+        let page = query.page.max(1);
+        let page_size = query.page_size.clamp(1, 100);
+        let offset = i64::from(page - 1) * i64::from(page_size);
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(like_pattern);
+
+        let total = logged_query_scalar::<i64>(
+            "SELECT count(*) FROM categories \
+             WHERE kind = $1 AND deleted_at IS NULL \
+             AND ($2::text IS NULL OR name ILIKE $2 ESCAPE '\\' OR slug::text ILIKE $2 ESCAPE '\\')",
+        )
+        .bind(kind.as_str())
+        .bind(keyword.as_deref())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        let rows = logged_query_as::<CategoryRow>(
+            "SELECT id, parent_id, kind, name, slug::text AS slug, description FROM categories \
+             WHERE kind = $1 AND deleted_at IS NULL \
+             AND ($2::text IS NULL OR name ILIKE $2 ESCAPE '\\' OR slug::text ILIKE $2 ESCAPE '\\') \
+             ORDER BY sort_order, name, id \
+             LIMIT $3 OFFSET $4",
+        )
+        .bind(kind.as_str())
+        .bind(keyword.as_deref())
+        .bind(i64::from(page_size))
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        let items = rows
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(CategoryPage {
+            items,
+            total,
+            page,
+            page_size,
+        })
+    }
+
     /// 新建分类（name/slug 规范化）。
     async fn create_category(&self, mut category: NewCategory) -> Result<Category, ContentError> {
         category.name = validate_taxonomy_name(&category.name)?;
@@ -1248,6 +1303,48 @@ impl ContentRepository for PostgresContentRepository {
         .await
         .map_err(map_sqlx)?;
         Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 分页查询标签，支持 keyword 匹配 name / slug。
+    async fn list_tags_page(&self, query: TaxonomyListQuery) -> Result<TagPage, ContentError> {
+        let page = query.page.max(1);
+        let page_size = query.page_size.clamp(1, 100);
+        let offset = i64::from(page - 1) * i64::from(page_size);
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(like_pattern);
+
+        let total = logged_query_scalar::<i64>(
+            "SELECT count(*) FROM tags \
+             WHERE ($1::text IS NULL OR name::text ILIKE $1 ESCAPE '\\' OR slug::text ILIKE $1 ESCAPE '\\')",
+        )
+        .bind(keyword.as_deref())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        let rows = logged_query_as::<TagRow>(
+            "SELECT id, name::text AS name, slug::text AS slug FROM tags \
+             WHERE ($1::text IS NULL OR name::text ILIKE $1 ESCAPE '\\' OR slug::text ILIKE $1 ESCAPE '\\') \
+             ORDER BY name, id \
+             LIMIT $2 OFFSET $3",
+        )
+        .bind(keyword.as_deref())
+        .bind(i64::from(page_size))
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        Ok(TagPage {
+            items: rows.into_iter().map(Into::into).collect(),
+            total,
+            page,
+            page_size,
+        })
     }
 
     /// 新建标签（name/slug 规范化）。

@@ -1282,18 +1282,39 @@ paths:
     get:
       tags:
       - Admin Taxonomy
-      summary: 获取文章分类列表
-      description: 管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），返回可用于 Article Editor 的 Category 列表。
+      summary: 分页查询文章分类列表
+      description: 管理端分类接口固定 article kind（link / gallery 分类由各自模块管理），支持 keyword 模糊匹配 name / slug。
       operationId: listCategories
+      parameters:
+      - name: page
+        in: query
+        description: 页码，从 1 开始，默认 1。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: query
+        description: 每页条数，1–100，默认 20。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: keyword
+        in: query
+        description: 关键词（模糊匹配 name 或 slug）。
+        required: false
+        schema:
+          type: string
       responses:
         '200':
-          description: 分类列表
+          description: 分类分页列表
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CategoryResponse'
+                $ref: '#/components/schemas/CategoryPageResponse'
         '401':
           description: 未认证
           content:
@@ -1943,18 +1964,39 @@ paths:
     get:
       tags:
       - Admin Galleries
-      summary: 查询图库分类列表
-      description: 返回 kind 为 `gallery` 的分类列表。
+      summary: 分页查询图库分类列表
+      description: 返回 kind 为 `gallery` 的分类分页列表，支持 keyword 模糊匹配 name / slug。
       operationId: listGalleryCategories
+      parameters:
+      - name: page
+        in: query
+        description: 页码，从 1 开始，默认 1。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: query
+        description: 每页条数，1–100，默认 20。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: keyword
+        in: query
+        description: 关键词（模糊匹配 name 或 slug）。
+        required: false
+        schema:
+          type: string
       responses:
         '200':
-          description: 图库分类列表
+          description: 图库分类分页列表
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CategoryResponse'
+                $ref: '#/components/schemas/CategoryPageResponse'
         '401':
           description: 未认证
           content:
@@ -2964,17 +3006,39 @@ paths:
     get:
       tags:
       - Admin Links
-      summary: 友链分类列表
+      summary: 分页查询友链分类列表
+      description: 返回 kind 为 `link` 的分类分页列表，支持 keyword 模糊匹配 name / slug。
       operationId: listLinkCategories
+      parameters:
+      - name: page
+        in: query
+        description: 页码，从 1 开始，默认 1。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: query
+        description: 每页条数，1–100，默认 20。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: keyword
+        in: query
+        description: 关键词（模糊匹配 name 或 slug）。
+        required: false
+        schema:
+          type: string
       responses:
         '200':
-          description: 友链分类列表
+          description: 友链分类分页列表
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/CategoryResponse'
+                $ref: '#/components/schemas/CategoryPageResponse'
         '401':
           description: 未认证
           content:
@@ -5014,18 +5078,39 @@ paths:
     get:
       tags:
       - Admin Taxonomy
-      summary: 获取标签列表
-      description: 返回可用于 Article Editor 的 Tag 列表。
+      summary: 分页查询标签列表
+      description: 支持 keyword 模糊匹配 name / slug。
       operationId: listTags
+      parameters:
+      - name: page
+        in: query
+        description: 页码，从 1 开始，默认 1。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: query
+        description: 每页条数，1–100，默认 20。
+        required: false
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: keyword
+        in: query
+        description: 关键词（模糊匹配 name 或 slug）。
+        required: false
+        schema:
+          type: string
       responses:
         '200':
-          description: 标签列表
+          description: 标签分页列表
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TagResponse'
+                $ref: '#/components/schemas/TagPageResponse'
         '401':
           description: 未认证
           content:
@@ -6530,6 +6615,31 @@ components:
         initialized:
           type: boolean
           description: 是否已创建首个 User。
+    CategoryPageResponse:
+      type: object
+      title: CategoryPageResponse
+      description: 管理端分类分页结果。
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CategoryResponse'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        page_size:
+          type: integer
+          format: int32
+          minimum: 0
+        total:
+          type: integer
+          format: int64
     CategoryPayload:
       type: object
       description: 友链分类创建/更新请求体。
@@ -9381,6 +9491,31 @@ components:
           format: int64
           description: 主机已运行秒数。
           minimum: 0
+    TagPageResponse:
+      type: object
+      title: TagPageResponse
+      description: 管理端标签分页结果。
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TagResponse'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        page_size:
+          type: integer
+          format: int32
+          minimum: 0
+        total:
+          type: integer
+          format: int64
     TagResponse:
       type: object
       title: TagResponse

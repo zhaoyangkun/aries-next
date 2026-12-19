@@ -1034,7 +1034,7 @@ async fn gallery_category_crud_and_reference_protection() -> anyhow::Result<()> 
             .await?;
         ensure!(empty.status == StatusCode::OK, "{}", empty.body);
         ensure!(
-            empty.body.as_array().is_some_and(Vec::is_empty),
+            empty.body["total"] == 0 && empty.body["items"].as_array().is_some_and(Vec::is_empty),
             "{}",
             empty.body
         );
@@ -1101,8 +1101,7 @@ async fn gallery_category_crud_and_reference_protection() -> anyhow::Result<()> 
         let gallery_categories = app
             .admin_get("/api/admin/galleries/categories", &owner_cookie)
             .await?;
-        let ids: Vec<i64> = gallery_categories
-            .body
+        let ids: Vec<i64> = gallery_categories.body["items"]
             .as_array()
             .context("missing categories")?
             .iter()
@@ -1225,8 +1224,7 @@ async fn gallery_category_crud_and_reference_protection() -> anyhow::Result<()> 
         let after_delete = app
             .admin_get("/api/admin/galleries/categories", &owner_cookie)
             .await?;
-        let remaining_ids: Vec<i64> = after_delete
-            .body
+        let remaining_ids: Vec<i64> = after_delete.body["items"]
             .as_array()
             .context("missing categories")?
             .iter()

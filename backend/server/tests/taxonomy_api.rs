@@ -188,10 +188,27 @@ async fn category_crud_conflict_and_validation() -> anyhow::Result<()> {
         );
         ensure!(bad_slug.body["error"]["code"] == "INVALID_ARTICLE_SLUG");
 
-        // 列表包含两个已创建分类。
+        // 列表包含两个已创建分类，并支持分页与关键词筛选。
         let list = app.admin_get("/api/admin/categories", &cookie).await?;
         ensure!(list.status == StatusCode::OK, "{}", list.body);
-        ensure!(list.body.as_array().map(Vec::len) == Some(2));
+        ensure!(list.body["total"] == 2, "{}", list.body);
+        ensure!(list.body["page"] == 1, "{}", list.body);
+        ensure!(list.body["page_size"] == 20, "{}", list.body);
+        ensure!(list.body["items"].as_array().map(Vec::len) == Some(2));
+
+        let paged = app
+            .admin_get("/api/admin/categories?page=2&page_size=1", &cookie)
+            .await?;
+        ensure!(paged.status == StatusCode::OK, "{}", paged.body);
+        ensure!(paged.body["total"] == 2, "{}", paged.body);
+        ensure!(paged.body["items"].as_array().map(Vec::len) == Some(1));
+
+        let filtered = app
+            .admin_get("/api/admin/categories?keyword=no-slug", &cookie)
+            .await?;
+        ensure!(filtered.status == StatusCode::OK, "{}", filtered.body);
+        ensure!(filtered.body["total"] == 1, "{}", filtered.body);
+        ensure!(filtered.body["items"][0]["slug"] == "no-slug");
 
         // 正常更新。
         let updated = app
@@ -320,10 +337,26 @@ async fn tag_crud_conflict_and_validation() -> anyhow::Result<()> {
         );
         ensure!(bad_name.body["error"]["code"] == "INVALID_TAXONOMY_NAME");
 
-        // 列表包含已创建标签。
+        // 列表包含已创建标签，并支持关键词筛选。
         let list = app.admin_get("/api/admin/tags", &cookie).await?;
         ensure!(list.status == StatusCode::OK, "{}", list.body);
-        ensure!(list.body.as_array().map(Vec::len) == Some(1));
+        ensure!(list.body["total"] == 1, "{}", list.body);
+        ensure!(list.body["items"].as_array().map(Vec::len) == Some(1));
+
+        let missing_filter = app
+            .admin_get("/api/admin/tags?keyword=does-not-exist", &cookie)
+            .await?;
+        ensure!(
+            missing_filter.status == StatusCode::OK,
+            "{}",
+            missing_filter.body
+        );
+        ensure!(missing_filter.body["total"] == 0, "{}", missing_filter.body);
+        ensure!(
+            missing_filter.body["items"]
+                .as_array()
+                .is_some_and(Vec::is_empty)
+        );
 
         // 正常更新。
         let updated = app
@@ -510,7 +543,9 @@ async fn category_kind_isolation() -> anyhow::Result<()> {
         // 管理端分类列表固定 article kind，不回 link/gallery 分类。
         let list = app.admin_get("/api/admin/categories", &cookie).await?;
         ensure!(list.status == StatusCode::OK, "{}", list.body);
-        let categories = list.body.as_array().context("missing categories")?;
+        let categories = list.body["items"]
+            .as_array()
+            .context("missing categories")?;
         ensure!(categories.len() == 1, "{}", list.body);
         ensure!(categories[0]["id"] == article_category_id);
         ensure!(categories[0]["kind"] == "article");
@@ -544,7 +579,9 @@ async fn category_kind_isolation() -> anyhow::Result<()> {
         let link_categories = app
             .admin_get("/api/admin/links/categories", &cookie)
             .await?;
-        let links = link_categories.body.as_array().context("missing links")?;
+        let links = link_categories.body["items"]
+            .as_array()
+            .context("missing links")?;
         ensure!(links.len() == 1, "{}", link_categories.body);
         ensure!(links[0]["name"] == "Shared Link");
         ensure!(links[0]["slug"] == "shared-kind");

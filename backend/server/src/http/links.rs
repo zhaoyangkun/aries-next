@@ -23,7 +23,7 @@ use super::{
     auth::CurrentUser,
     error::ApiError,
     extract::ApiJson,
-    taxonomy::{CategoryResponse, map_taxonomy_error},
+    taxonomy::{CategoryPageResponse, CategoryResponse, TaxonomyListParams, map_taxonomy_error},
 };
 
 /// 注册友链与友链分类管理路由（挂载在 `/api/admin` 下）。
@@ -336,16 +336,18 @@ pub(crate) async fn delete_link(
 // Link Categories（kind = link）
 // ============================================================
 
-/// 返回 kind 为 `link` 的友链分类列表。
+/// 分页返回 kind 为 `link` 的友链分类列表。
 #[utoipa::path(
     get,
     path = "/api/admin/links/categories",
     tag = "Admin Links",
     operation_id = "listLinkCategories",
-    summary = "友链分类列表",
+    summary = "分页查询友链分类列表",
+    description = "返回 kind 为 `link` 的分类分页列表，支持 keyword 模糊匹配 name / slug。",
     security(("cookieAuth" = [])),
+    params(TaxonomyListParams),
     responses(
-        (status = 200, description = "友链分类列表", body = Vec<super::taxonomy::CategoryResponse>),
+        (status = 200, description = "友链分类分页列表", body = CategoryPageResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无内容管理权限", body = crate::openapi::ErrorResponse),
     )
@@ -353,10 +355,19 @@ pub(crate) async fn delete_link(
 pub(crate) async fn list_link_categories(
     State(state): State<AppState>,
     current: CurrentUser,
-) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    Query(params): Query<TaxonomyListParams>,
+) -> Result<Json<CategoryPageResponse>, ApiError> {
     current.require(Permission::ManageContent)?;
-    let categories = state.content.list_categories(CategoryKind::Link).await?;
-    Ok(Json(categories.into_iter().map(Into::into).collect()))
+    let page = state
+        .content
+        .list_categories_page(CategoryKind::Link, params.into())
+        .await?;
+    Ok(Json(CategoryPageResponse {
+        items: page.items.into_iter().map(Into::into).collect(),
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    }))
 }
 
 /// 创建友链分类。

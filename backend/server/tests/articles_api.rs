@@ -8,9 +8,9 @@ use aries_core::{
     },
     content::{
         Article, ArticleListQuery, ArticlePage, ArticleRevision, ArticleSort, ArticleStatus,
-        ArticleUpdate, Category, CategoryKind, CategoryUpdate, ContentError, ContentRepository,
-        MoveDirection, NewArticle, NewCategory, NewTag, RevisionMetadata, RevisionRestore,
-        SortOrder, Tag, TagUpdate,
+        ArticleUpdate, Category, CategoryKind, CategoryPage, CategoryUpdate, ContentError,
+        ContentRepository, MoveDirection, NewArticle, NewCategory, NewTag, RevisionMetadata,
+        RevisionRestore, SortOrder, Tag, TagPage, TagUpdate, TaxonomyListQuery,
     },
 };
 use aries_infra::ComrakMarkdownRenderer;
@@ -656,6 +656,46 @@ impl ContentRepository for MockContentRepository {
         Ok(self.categories.lock().unwrap().clone())
     }
 
+    async fn list_categories_page(
+        &self,
+        _kind: CategoryKind,
+        query: TaxonomyListQuery,
+    ) -> Result<CategoryPage, ContentError> {
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty());
+        let all: Vec<Category> = self
+            .categories
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|cat| {
+                keyword.as_ref().is_none_or(|kw| {
+                    cat.name.to_ascii_lowercase().contains(kw)
+                        || cat.slug.to_ascii_lowercase().contains(kw)
+                })
+            })
+            .cloned()
+            .collect();
+        let page = query.page.max(1);
+        let page_size = query.page_size.clamp(1, 100);
+        let start = ((page - 1) * page_size) as usize;
+        let items = all
+            .iter()
+            .skip(start)
+            .take(page_size as usize)
+            .cloned()
+            .collect();
+        Ok(CategoryPage {
+            items,
+            total: all.len() as i64,
+            page,
+            page_size,
+        })
+    }
+
     async fn create_category(&self, category: NewCategory) -> Result<Category, ContentError> {
         let mut categories = self.categories.lock().unwrap();
         let category = Category {
@@ -714,6 +754,42 @@ impl ContentRepository for MockContentRepository {
 
     async fn list_tags(&self) -> Result<Vec<Tag>, ContentError> {
         Ok(self.tags.lock().unwrap().clone())
+    }
+
+    async fn list_tags_page(&self, query: TaxonomyListQuery) -> Result<TagPage, ContentError> {
+        let keyword = query
+            .keyword
+            .as_deref()
+            .map(|value| value.trim().to_ascii_lowercase())
+            .filter(|value| !value.is_empty());
+        let all: Vec<Tag> = self
+            .tags
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|tag| {
+                keyword.as_ref().is_none_or(|kw| {
+                    tag.name.to_ascii_lowercase().contains(kw)
+                        || tag.slug.to_ascii_lowercase().contains(kw)
+                })
+            })
+            .cloned()
+            .collect();
+        let page = query.page.max(1);
+        let page_size = query.page_size.clamp(1, 100);
+        let start = ((page - 1) * page_size) as usize;
+        let items = all
+            .iter()
+            .skip(start)
+            .take(page_size as usize)
+            .cloned()
+            .collect();
+        Ok(TagPage {
+            items,
+            total: all.len() as i64,
+            page,
+            page_size,
+        })
     }
 
     async fn create_tag(&self, tag: NewTag) -> Result<Tag, ContentError> {

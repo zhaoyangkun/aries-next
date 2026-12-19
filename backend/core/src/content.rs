@@ -197,6 +197,32 @@ pub enum MoveDirection {
     Bottom,
 }
 
+/// 分页标签列表。
+#[derive(Debug, Clone)]
+pub struct TagPage {
+    pub items: Vec<Tag>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+/// 分页分类列表。
+#[derive(Debug, Clone)]
+pub struct CategoryPage {
+    pub items: Vec<Category>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
+/// 管理端分类与标签分页查询参数。
+#[derive(Debug, Clone, Default)]
+pub struct TaxonomyListQuery {
+    pub page: u32,
+    pub page_size: u32,
+    pub keyword: Option<String>,
+}
+
 /// 管理端文章列表查询参数。
 #[derive(Debug, Clone, Default)]
 pub struct ArticleListQuery {
@@ -625,8 +651,14 @@ pub trait ContentRepository: Send + Sync {
     /// 归档聚合：Published 文章按 year/month 分组，组内按发布时间倒序。
     async fn list_public_archives(&self) -> Result<Vec<ArchiveMonth>, ContentError>;
 
-    /// 管理端分类列表（按 kind 过滤）。
+    /// 管理端分类列表（按 kind 过滤，全量，供内部与公开端投影复用）。
     async fn list_categories(&self, kind: CategoryKind) -> Result<Vec<Category>, ContentError>;
+    /// 管理端分类分页列表（支持关键词匹配 name / slug）。
+    async fn list_categories_page(
+        &self,
+        kind: CategoryKind,
+        query: TaxonomyListQuery,
+    ) -> Result<CategoryPage, ContentError>;
     /// 创建分类；同 kind 内 slug 冲突返回 `Conflict`。
     async fn create_category(&self, category: NewCategory) -> Result<Category, ContentError>;
     /// 更新分类 name/slug。
@@ -642,8 +674,10 @@ pub trait ContentRepository: Send + Sync {
         category_id: i64,
         kind: CategoryKind,
     ) -> Result<(), ContentError>;
-    /// 管理端标签列表。
+    /// 管理端标签列表（全量，供内部与公开端投影复用）。
     async fn list_tags(&self) -> Result<Vec<Tag>, ContentError>;
+    /// 管理端标签分页列表（支持关键词匹配 name / slug）。
+    async fn list_tags_page(&self, query: TaxonomyListQuery) -> Result<TagPage, ContentError>;
     /// 创建标签；slug 冲突返回 `Conflict`。
     async fn create_tag(&self, tag: NewTag) -> Result<Tag, ContentError>;
     /// 更新标签 name/slug。

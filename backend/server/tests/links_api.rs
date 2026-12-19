@@ -78,7 +78,10 @@ async fn link_crud_url_validation_and_category_reference() -> anyhow::Result<()>
             .admin_get("/api/admin/links/categories", &owner_cookie)
             .await?;
         ensure!(categories.status == StatusCode::OK, "{}", categories.body);
-        ensure!(categories.body.as_array().map(Vec::len) == Some(1));
+        ensure!(
+            categories.body["total"] == 1
+                && categories.body["items"].as_array().map(Vec::len) == Some(1)
+        );
 
         // 创建友链。
         let created = app
@@ -885,8 +888,7 @@ async fn link_category_crud_validation_and_kind_isolation() -> anyhow::Result<()
         let link_categories = app
             .admin_get("/api/admin/links/categories", &owner_cookie)
             .await?;
-        let link_category_list = link_categories
-            .body
+        let link_category_list = link_categories.body["items"]
             .as_array()
             .context("missing categories")?;
         ensure!(link_category_list.iter().all(|item| item["kind"] == "link"));
@@ -898,8 +900,7 @@ async fn link_category_crud_validation_and_kind_isolation() -> anyhow::Result<()
         let article_categories = app
             .admin_get("/api/admin/categories", &owner_cookie)
             .await?;
-        let article_category_list = article_categories
-            .body
+        let article_category_list = article_categories.body["items"]
             .as_array()
             .context("missing categories")?;
         ensure!(
@@ -927,7 +928,7 @@ async fn link_category_crud_validation_and_kind_isolation() -> anyhow::Result<()
         let article_after = app
             .admin_get("/api/admin/categories", &owner_cookie)
             .await?;
-        ensure!(article_after.body.as_array().is_some_and(|items| {
+        ensure!(article_after.body["items"].as_array().is_some_and(|items| {
             items.iter().any(|item| {
                 item["id"].as_i64() == Some(article_category_id) && item["name"] == "Article Shared"
             })

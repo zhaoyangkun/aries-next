@@ -10,8 +10,9 @@ use aries_core::auth::{
 };
 use aries_core::content::{
     Article, ArticleListQuery, ArticlePage, ArticleRevision, ArticleStatus, ArticleUpdate,
-    Category, CategoryKind, CategoryUpdate, ContentError, ContentRepository, MarkdownRenderer,
-    MoveDirection, NewArticle, NewCategory, NewTag, RevisionRestore, Tag, TagUpdate,
+    Category, CategoryKind, CategoryPage, CategoryUpdate, ContentError, ContentRepository,
+    MarkdownRenderer, MoveDirection, NewArticle, NewCategory, NewTag, RevisionRestore, Tag,
+    TagPage, TagUpdate, TaxonomyListQuery,
 };
 use aries_server::{build_app, config::ServerConfig, rate_limit::RateLimiter, state::AppState};
 use async_trait::async_trait;
@@ -422,11 +423,23 @@ impl ContentRepository for UnusedContentRepository {
         Err(ContentError::StoreUnavailable)
     }
 
+    async fn list_categories_page(
+        &self,
+        _kind: CategoryKind,
+        _query: TaxonomyListQuery,
+    ) -> Result<CategoryPage, ContentError> {
+        Err(ContentError::StoreUnavailable)
+    }
+
     async fn create_category(&self, _category: NewCategory) -> Result<Category, ContentError> {
         Err(ContentError::StoreUnavailable)
     }
 
     async fn list_tags(&self) -> Result<Vec<Tag>, ContentError> {
+        Err(ContentError::StoreUnavailable)
+    }
+
+    async fn list_tags_page(&self, _query: TaxonomyListQuery) -> Result<TagPage, ContentError> {
         Err(ContentError::StoreUnavailable)
     }
 

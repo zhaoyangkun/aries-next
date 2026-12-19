@@ -742,8 +742,7 @@ async fn markdown_import_preview_conflict_and_commit_strategies() -> anyhow::Res
     // rename 提交的文章带标签：brand-new-tag 应被自动创建。
     let tags_after = app.admin_get("/api/admin/tags", &cookie).await?;
     ensure!(
-        tags_after
-            .body
+        tags_after.body["items"]
             .as_array()
             .is_some_and(|tags| tags.iter().any(|tag| tag["name"] == "brand-new-tag"))
     );

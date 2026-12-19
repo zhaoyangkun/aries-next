@@ -26,7 +26,7 @@ use super::{
     auth::CurrentUser,
     error::ApiError,
     extract::ApiJson,
-    taxonomy::{CategoryResponse, map_taxonomy_error},
+    taxonomy::{CategoryPageResponse, CategoryResponse, TaxonomyListParams, map_taxonomy_error},
 };
 
 /// 注册图库、图库条目与图库分类路由（挂载在 `/api/admin` 下）。
@@ -620,17 +620,18 @@ pub(crate) async fn reorder_gallery_items(
 // Gallery Categories（kind = gallery）
 // ============================================================
 
-/// 查询图库分类列表。
+/// 分页查询图库分类列表。
 #[utoipa::path(
     get,
     path = "/api/admin/galleries/categories",
     tag = "Admin Galleries",
     operation_id = "listGalleryCategories",
-    summary = "查询图库分类列表",
-    description = "返回 kind 为 `gallery` 的分类列表。",
+    summary = "分页查询图库分类列表",
+    description = "返回 kind 为 `gallery` 的分类分页列表，支持 keyword 模糊匹配 name / slug。",
     security(("cookieAuth" = [])),
+    params(TaxonomyListParams),
     responses(
-        (status = 200, description = "图库分类列表", body = Vec<CategoryResponse>),
+        (status = 200, description = "图库分类分页列表", body = CategoryPageResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无内容管理权限", body = crate::openapi::ErrorResponse),
     )
@@ -638,10 +639,19 @@ pub(crate) async fn reorder_gallery_items(
 pub(crate) async fn list_gallery_categories(
     State(state): State<AppState>,
     current: CurrentUser,
-) -> Result<Json<Vec<CategoryResponse>>, ApiError> {
+    Query(params): Query<TaxonomyListParams>,
+) -> Result<Json<CategoryPageResponse>, ApiError> {
     current.require(Permission::ManageContent)?;
-    let categories = state.content.list_categories(CategoryKind::Gallery).await?;
-    Ok(Json(categories.into_iter().map(Into::into).collect()))
+    let page = state
+        .content
+        .list_categories_page(CategoryKind::Gallery, params.into())
+        .await?;
+    Ok(Json(CategoryPageResponse {
+        items: page.items.into_iter().map(Into::into).collect(),
+        total: page.total,
+        page: page.page,
+        page_size: page.page_size,
+    }))
 }
 
 /// 创建图库分类。
