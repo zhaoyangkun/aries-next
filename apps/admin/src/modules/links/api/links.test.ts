@@ -64,17 +64,20 @@ describe('linksApi', () => {
 
   it('manages link categories', async () => {
     const category = { id: 2, parent_id: null, kind: 'link', name: '技术', slug: 'tech', description: '' }
-    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: [category] })
+    const page = { items: [category], total: 1, page: 1, page_size: 20 }
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: page })
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: category })
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: category })
     const del = vi.spyOn(api, 'delete').mockResolvedValue({ data: undefined })
 
-    await expect(linksApi.listCategories()).resolves.toEqual([category])
+    await expect(linksApi.listCategories({ page: 1, page_size: 20 })).resolves.toEqual(page)
+    await expect(linksApi.listAllCategories()).resolves.toEqual([category])
     await linksApi.createCategory({ name: '技术' })
     await linksApi.updateCategory(2, { name: '技术圈', slug: 'tech' })
     await linksApi.removeCategory(2)
 
-    expect(get).toHaveBeenCalledWith('/api/admin/links/categories')
+    expect(get).toHaveBeenNthCalledWith(1, '/api/admin/links/categories', { params: { page: 1, page_size: 20 } })
+    expect(get).toHaveBeenNthCalledWith(2, '/api/admin/links/categories', { params: { page: 1, page_size: 100 } })
     expect(post).toHaveBeenCalledWith('/api/admin/links/categories', { name: '技术' })
     expect(put).toHaveBeenCalledWith('/api/admin/links/categories/2', { name: '技术圈', slug: 'tech' })
     expect(del).toHaveBeenCalledWith('/api/admin/links/categories/2')

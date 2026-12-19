@@ -96,17 +96,20 @@ describe('galleriesApi', () => {
 
   it('manages gallery categories', async () => {
     const category = { id: 2, parent_id: null, kind: 'gallery', name: '摄影', slug: 'photo', description: '' }
-    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: [category] })
+    const page = { items: [category], total: 1, page: 1, page_size: 20 }
+    const get = vi.spyOn(api, 'get').mockResolvedValue({ data: page })
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: category })
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: category })
     const del = vi.spyOn(api, 'delete').mockResolvedValue({ data: undefined })
 
-    await expect(galleriesApi.listCategories()).resolves.toEqual([category])
+    await expect(galleriesApi.listCategories({ page: 1, page_size: 20 })).resolves.toEqual(page)
+    await expect(galleriesApi.listAllCategories()).resolves.toEqual([category])
     await galleriesApi.createCategory({ name: '摄影' })
     await galleriesApi.updateCategory(2, { name: '摄影集', slug: 'photo' })
     await galleriesApi.removeCategory(2)
 
-    expect(get).toHaveBeenCalledWith('/api/admin/galleries/categories')
+    expect(get).toHaveBeenNthCalledWith(1, '/api/admin/galleries/categories', { params: { page: 1, page_size: 20 } })
+    expect(get).toHaveBeenNthCalledWith(2, '/api/admin/galleries/categories', { params: { page: 1, page_size: 100 } })
     expect(post).toHaveBeenCalledWith('/api/admin/galleries/categories', { name: '摄影' })
     expect(put).toHaveBeenCalledWith('/api/admin/galleries/categories/2', { name: '摄影集', slug: 'photo' })
     expect(del).toHaveBeenCalledWith('/api/admin/galleries/categories/2')

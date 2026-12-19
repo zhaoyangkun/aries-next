@@ -1,32 +1,43 @@
 <script setup lang="ts">
 /** 分类管理页：文章分类的增删改。 */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { ColumnDef } from '@tanstack/vue-table'
 import {
   EllipsisIcon,
   FolderTreeIcon,
   PencilIcon,
   PlusIcon,
+  SearchIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table'
+import { useDebouncedWatch } from '@/composables/use-debounced-watch'
 import { articlesApi, type ArticleCategory } from '@/modules/articles/api/articles'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 import { BasicPage } from '@/components/global-layout'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
-import AppEmptyState from '@/shared/components/AppEmptyState.vue'
+import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+
+const categoryColumns: ColumnDef<ArticleCategory, unknown>[] = [
+  { id: 'name', header: '名称', meta: { cellClass: 'font-medium', skeletonClass: 'h-4 w-32' } },
+  { id: 'slug', header: 'Slug', meta: { headerClass: 'w-48', skeletonClass: 'h-5 w-24 rounded-full' } },
+  { id: 'description', header: '描述', meta: { cellClass: 'max-w-xs text-muted-foreground', skeletonClass: 'h-4 w-48' } },
+  { id: 'actions', header: '操作', meta: { headerClass: 'w-16 text-right', cellClass: 'text-right', skeletonClass: 'ml-auto size-7 rounded-md' } },
+]
 
 const categories = ref<ArticleCategory[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(20)
+const keyword = ref('')
+const hasActiveFilter = computed(() => keyword.value.trim().length > 0)
 const loading = ref(true)
 const error = ref('')
 
@@ -47,7 +58,13 @@ async function loadCategories() {
   loading.value = true
   error.value = ''
   try {
-    categories.value = await articlesApi.listCategories()
+    const result = await articlesApi.listCategories({
+      page: page.value,
+      page_size: pageSize.value,
+      keyword: keyword.value.trim() || undefined,
+    })
+    categories.value = result.items
+    total.value = result.total
   }
   catch (e) {
     error.value = getApiError(e, '加载分类失败')
@@ -120,6 +137,10 @@ async function handleDelete() {
     deleteConfirmOpen.value = false
     pendingDelete.value = null
     toast.success('分类已删除')
+    if (categories.value.length === 1 && page.value > 1) {
+      page.value -= 1
+      return
+    }
     await loadCategories()
   }
   catch (e) {
@@ -129,6 +150,19 @@ async function handleDelete() {
     deleting.value = false
   }
 }
+
+useDebouncedWatch(keyword, () => {
+  if (page.value !== 1) page.value = 1
+  else loadCategories()
+}, 250)
+
+watch([page, pageSize], ([_currentPage, currentSize], [_previousPage, previousSize]) => {
+  if (currentSize !== previousSize && page.value !== 1) {
+    page.value = 1
+    return
+  }
+  loadCategories()
+})
 
 onMounted(loadCategories)
 </script>
@@ -142,73 +176,87 @@ onMounted(loadCategories)
       </Button>
     </template>
 
-    <Card>
-      <CardHeader v-if="error" class="px-6 py-4">
-        <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {{ error }}
+    <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader class="gap-3 border-b p-3 sm:p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative w-full sm:w-72">
+            <SearchIcon class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              v-model="keyword"
+              type="search"
+              placeholder="搜索分类名称或 Slug…"
+              aria-label="搜索分类"
+              class="h-9 pl-8"
+            />
+          </div>
+          <Button v-if="hasActiveFilter" variant="ghost" size="sm" @click="keyword = ''">
+            清除筛选
+          </Button>
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-10 w-full" />
-        </div>
-
-        <AppEmptyState
-          v-else-if="categories.length === 0"
-          :icon="FolderTreeIcon"
-          title="暂无分类"
-          description="点击「新增分类」创建第一个分类。"
-        />
-
-        <Table v-else>
-          <TableHeader>
-            <TableRow>
-              <TableHead>名称</TableHead>
-              <TableHead>Slug</TableHead>
-              <TableHead>描述</TableHead>
-              <TableHead class="w-16 text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="category in categories" :key="category.id">
-              <TableCell class="font-medium">
-                <div class="flex items-center gap-2">
-                  <FolderTreeIcon class="size-4 text-muted-foreground" />
-                  {{ category.name }}
-                </div>
-              </TableCell>
-              <TableCell>
-                <Badge variant="outline">{{ category.slug }}</Badge>
-              </TableCell>
-              <TableCell class="max-w-xs truncate text-muted-foreground">
-                {{ category.description || '—' }}
-              </TableCell>
-              <TableCell class="text-right">
-                <DropdownMenu>
-                  <DropdownMenuTrigger as-child>
-                    <Button variant="ghost" size="icon" class="size-8">
-                      <EllipsisIcon class="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem @click="openEdit(category)">
-                      <PencilIcon class="size-4" />
-                      编辑
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      class="text-destructive focus:text-destructive"
-                      @click="confirmDelete(category)"
-                    >
-                      <Trash2Icon class="size-4" />
-                      删除
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
+        <AppDataTable
+          :data="categories"
+          :columns="categoryColumns"
+          :loading="loading"
+          :error="error"
+          :row-key="(category: ArticleCategory) => category.id"
+          :empty-icon="FolderTreeIcon"
+          :empty-title="hasActiveFilter ? '没有匹配的分类' : '暂无分类'"
+          :empty-description="hasActiveFilter ? '尝试更换关键词或清除筛选条件。' : '点击「新增分类」创建第一个分类。'"
+          @retry="loadCategories"
+        >
+          <template #cell-name="{ row }">
+            <div class="flex items-center gap-2">
+              <FolderTreeIcon class="size-4 text-muted-foreground" />
+              <span>{{ row.name }}</span>
+            </div>
+          </template>
+          <template #cell-slug="{ row }">
+            <Badge variant="outline">{{ row.slug }}</Badge>
+          </template>
+          <template #cell-description="{ row }">
+            <span class="block truncate">{{ row.description || '—' }}</span>
+          </template>
+          <template #cell-actions="{ row }">
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon-sm" :aria-label="`操作分类：${row.name}`">
+                  <EllipsisIcon class="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem @click="openEdit(row)">
+                  <PencilIcon class="size-4" />
+                  编辑
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  class="text-destructive focus:text-destructive"
+                  @click="confirmDelete(row)"
+                >
+                  <Trash2Icon class="size-4" />
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </template>
+          <template v-if="!hasActiveFilter" #empty-actions>
+            <Button variant="outline" @click="openCreate">
+              <PlusIcon class="size-4" />
+              新增分类
+            </Button>
+          </template>
+        </AppDataTable>
       </CardContent>
+      <CardFooter class="h-auto border-t px-4 py-3">
+        <AppDataTablePagination
+          v-model:page="page"
+          v-model:page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit="个分类"
+        />
+      </CardFooter>
     </Card>
 
     <!-- 创建/编辑 Dialog -->

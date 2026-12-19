@@ -1,32 +1,42 @@
 <script setup lang="ts">
 /** 标签管理页：文章标签的增删改。 */
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { ColumnDef } from '@tanstack/vue-table'
 import {
   EllipsisIcon,
   PencilIcon,
   PlusIcon,
+  SearchIcon,
   TagIcon,
   Trash2Icon,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
-} from '@/components/ui/table'
+import { useDebouncedWatch } from '@/composables/use-debounced-watch'
 import { articlesApi, type ArticleTag } from '@/modules/articles/api/articles'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 import { BasicPage } from '@/components/global-layout'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
-import AppEmptyState from '@/shared/components/AppEmptyState.vue'
+import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+
+const tagColumns: ColumnDef<ArticleTag, unknown>[] = [
+  { id: 'name', header: '名称', meta: { cellClass: 'font-medium', skeletonClass: 'h-4 w-28' } },
+  { id: 'slug', header: 'Slug', meta: { headerClass: 'w-56', skeletonClass: 'h-5 w-24 rounded-full' } },
+  { id: 'actions', header: '操作', meta: { headerClass: 'w-16 text-right', cellClass: 'text-right', skeletonClass: 'ml-auto size-7 rounded-md' } },
+]
 
 const tags = ref<ArticleTag[]>([])
+const total = ref(0)
+const page = ref(1)
+const pageSize = ref(20)
+const keyword = ref('')
+const hasActiveFilter = computed(() => keyword.value.trim().length > 0)
 const loading = ref(true)
 const error = ref('')
 
@@ -47,7 +57,13 @@ async function loadTags() {
   loading.value = true
   error.value = ''
   try {
-    tags.value = await articlesApi.listTags()
+    const result = await articlesApi.listTags({
+      page: page.value,
+      page_size: pageSize.value,
+      keyword: keyword.value.trim() || undefined,
+    })
+    tags.value = result.items
+    total.value = result.total
   }
   catch (e) {
     error.value = getApiError(e, '加载标签失败')
@@ -120,6 +136,10 @@ async function handleDelete() {
     deleteConfirmOpen.value = false
     pendingDelete.value = null
     toast.success('标签已删除')
+    if (tags.value.length === 1 && page.value > 1) {
+      page.value -= 1
+      return
+    }
     await loadTags()
   }
   catch (e) {
@@ -129,6 +149,19 @@ async function handleDelete() {
     deleting.value = false
   }
 }
+
+useDebouncedWatch(keyword, () => {
+  if (page.value !== 1) page.value = 1
+  else loadTags()
+}, 250)
+
+watch([page, pageSize], ([_currentPage, currentSize], [_previousPage, previousSize]) => {
+  if (currentSize !== previousSize && page.value !== 1) {
+    page.value = 1
+    return
+  }
+  loadTags()
+})
 
 onMounted(loadTags)
 </script>
@@ -142,69 +175,84 @@ onMounted(loadTags)
       </Button>
     </template>
 
-    <Card>
-      <CardHeader v-if="error" class="px-6 py-4">
-        <div class="rounded-md bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {{ error }}
+    <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader class="gap-3 border-b p-3 sm:p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative w-full sm:w-72">
+            <SearchIcon class="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              v-model="keyword"
+              type="search"
+              placeholder="搜索标签名称或 Slug…"
+              aria-label="搜索标签"
+              class="h-9 pl-8"
+            />
+          </div>
+          <Button v-if="hasActiveFilter" variant="ghost" size="sm" @click="keyword = ''">
+            清除筛选
+          </Button>
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-10 w-full" />
-        </div>
-
-        <AppEmptyState
-          v-else-if="tags.length === 0"
-          :icon="TagIcon"
-          title="暂无标签"
-          description="点击「新增标签」创建第一个标签。"
-        />
-
-        <Table v-else>
-          <TableHeader>
-            <TableRow>
-              <TableHead>名称</TableHead>
-              <TableHead>Slug</TableHead>
-              <TableHead class="w-16 text-right">操作</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            <TableRow v-for="tag in tags" :key="tag.id">
-              <TableCell class="font-medium">
-                <div class="flex items-center gap-2">
-                  <TagIcon class="size-4 text-muted-foreground" />
-                  {{ tag.name }}
-                </div>
-              </TableCell>
-              <TableCell>
-                <Badge variant="outline">{{ tag.slug }}</Badge>
-              </TableCell>
-              <TableCell class="text-right">
-                <DropdownMenu>
-                  <DropdownMenuTrigger as-child>
-                    <Button variant="ghost" size="icon" class="size-8">
-                      <EllipsisIcon class="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem @click="openEdit(tag)">
-                      <PencilIcon class="size-4" />
-                      编辑
-                    </DropdownMenuItem>
-                    <DropdownMenuItem
-                      class="text-destructive focus:text-destructive"
-                      @click="confirmDelete(tag)"
-                    >
-                      <Trash2Icon class="size-4" />
-                      删除
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </TableCell>
-            </TableRow>
-          </TableBody>
-        </Table>
+        <AppDataTable
+          :data="tags"
+          :columns="tagColumns"
+          :loading="loading"
+          :error="error"
+          :row-key="(tag: ArticleTag) => tag.id"
+          :empty-icon="TagIcon"
+          :empty-title="hasActiveFilter ? '没有匹配的标签' : '暂无标签'"
+          :empty-description="hasActiveFilter ? '尝试更换关键词或清除筛选条件。' : '点击「新增标签」创建第一个标签。'"
+          @retry="loadTags"
+        >
+          <template #cell-name="{ row }">
+            <div class="flex items-center gap-2">
+              <TagIcon class="size-4 text-muted-foreground" />
+              <span>{{ row.name }}</span>
+            </div>
+          </template>
+          <template #cell-slug="{ row }">
+            <Badge variant="outline">{{ row.slug }}</Badge>
+          </template>
+          <template #cell-actions="{ row }">
+            <DropdownMenu>
+              <DropdownMenuTrigger as-child>
+                <Button variant="ghost" size="icon-sm" :aria-label="`操作标签：${row.name}`">
+                  <EllipsisIcon class="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem @click="openEdit(row)">
+                  <PencilIcon class="size-4" />
+                  编辑
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  class="text-destructive focus:text-destructive"
+                  @click="confirmDelete(row)"
+                >
+                  <Trash2Icon class="size-4" />
+                  删除
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </template>
+          <template v-if="!hasActiveFilter" #empty-actions>
+            <Button variant="outline" @click="openCreate">
+              <PlusIcon class="size-4" />
+              新增标签
+            </Button>
+          </template>
+        </AppDataTable>
       </CardContent>
+      <CardFooter class="h-auto border-t px-4 py-3">
+        <AppDataTablePagination
+          v-model:page="page"
+          v-model:page-size="pageSize"
+          :total="total"
+          :loading="loading"
+          unit="个标签"
+        />
+      </CardFooter>
     </Card>
 
     <!-- 创建/编辑 Dialog -->

@@ -127,10 +127,28 @@ export const galleriesApi = {
     await api.put(`/api/admin/galleries/${galleryId}/items/order`, { item_ids: itemIds })
   },
 
-  /** 图库分类列表（复用 categories 表 kind=gallery）。 */
-  async listCategories() {
-    const { data } = await api.get<GalleryCategory[]>('/api/admin/galleries/categories')
+  /** 分页查询图库分类列表（复用 categories 表 kind=gallery）。 */
+  async listCategories(params: { page?: number, page_size?: number, keyword?: string } = {}) {
+    const { data } = await api.get<{
+      items: GalleryCategory[]
+      total: number
+      page: number
+      page_size: number
+    }>('/api/admin/galleries/categories', { params })
     return data
+  },
+
+  /** 拉取全部图库分类（供筛选与表单下拉使用，自动翻页避免截断）。 */
+  async listAllCategories() {
+    const items: GalleryCategory[] = []
+    let page = 1
+    while (true) {
+      const result = await galleriesApi.listCategories({ page, page_size: 100 })
+      items.push(...result.items)
+      if (items.length >= result.total || result.items.length === 0) break
+      page += 1
+    }
+    return items
   },
 
   /** 新建图库分类。 */

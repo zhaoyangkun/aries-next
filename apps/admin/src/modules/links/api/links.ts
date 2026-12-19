@@ -78,10 +78,28 @@ export const linksApi = {
     await api.delete(`/api/admin/links/${linkId}`)
   },
 
-  /** 友链分类列表（复用 categories 表 kind=link）。 */
-  async listCategories() {
-    const { data } = await api.get<LinkCategory[]>('/api/admin/links/categories')
+  /** 分页查询友链分类列表（复用 categories 表 kind=link）。 */
+  async listCategories(params: { page?: number, page_size?: number, keyword?: string } = {}) {
+    const { data } = await api.get<{
+      items: LinkCategory[]
+      total: number
+      page: number
+      page_size: number
+    }>('/api/admin/links/categories', { params })
     return data
+  },
+
+  /** 拉取全部友链分类（供筛选与表单下拉使用，自动翻页避免截断）。 */
+  async listAllCategories() {
+    const items: LinkCategory[] = []
+    let page = 1
+    while (true) {
+      const result = await linksApi.listCategories({ page, page_size: 100 })
+      items.push(...result.items)
+      if (items.length >= result.total || result.items.length === 0) break
+      page += 1
+    }
+    return items
   },
 
   /** 新建友链分类。 */

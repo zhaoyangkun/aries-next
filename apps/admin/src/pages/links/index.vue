@@ -84,7 +84,7 @@ const statusMeta: Record<LinkStatus, { label: string, variant: 'default' | 'seco
 
 async function loadCategories() {
   try {
-    categories.value = await linksApi.listCategories()
+    categories.value = await linksApi.listAllCategories()
   }
   catch (e) {
     toast.error(getApiError(e, '分类加载失败'))

@@ -124,7 +124,7 @@ const reorderColumn: ColumnDef<AdminArticle, unknown> = {
   id: 'reorder',
   header: '排序',
   enableHiding: false,
-  meta: { headerClass: 'w-32', cellClass: 'w-32' },
+  meta: { headerClass: 'w-32', cellClass: 'w-32', skeletonClass: 'h-5 w-24' },
 }
 
 const articleColumns = computed<ColumnDef<AdminArticle, unknown>[]>(() =>
@@ -139,14 +139,14 @@ const staticArticleColumns: ColumnDef<AdminArticle, unknown>[] = [
     accessorKey: 'title',
     header: '标题',
     enableHiding: false,
-    meta: { sortable: true, toggleLabel: '标题' },
+    meta: { sortable: true, toggleLabel: '标题', skeletonClass: 'h-5 w-3/4 max-w-72' },
   },
   {
     id: 'status',
     accessorKey: 'status',
     header: '状态',
     enableHiding: false,
-    meta: { headerClass: 'w-28', toggleLabel: '状态' },
+    meta: { headerClass: 'w-28', toggleLabel: '状态', skeletonClass: 'h-5 w-14 rounded-full' },
   },
   {
     id: 'author',
@@ -156,6 +156,7 @@ const staticArticleColumns: ColumnDef<AdminArticle, unknown>[] = [
       headerClass: 'hidden w-28 md:table-cell',
       cellClass: 'hidden text-muted-foreground md:table-cell',
       toggleLabel: '作者',
+      skeletonClass: 'h-4 w-16',
     },
   },
   {
@@ -167,9 +168,10 @@ const staticArticleColumns: ColumnDef<AdminArticle, unknown>[] = [
       headerClass: 'w-32 text-right sm:w-40',
       cellClass: 'text-right text-xs text-muted-foreground sm:text-sm',
       toggleLabel: '更新时间',
+      skeletonClass: 'ml-auto h-4 w-28',
     },
   },
-  { id: 'actions', header: '操作', enableHiding: false, meta: { headerClass: 'w-12' } },
+  { id: 'actions', header: '操作', enableHiding: false, meta: { headerClass: 'w-14 text-right', cellClass: 'text-right', skeletonClass: 'ml-auto size-7 rounded-md' } },
 ]
 
 // 行选择以文章 ID 为键，翻页不丢；批量操作复用单条接口逐个执行。
@@ -406,8 +408,8 @@ function handleRowDragEnd() {
 
 async function loadTaxonomy() {  try {
     const [loadedCategories, loadedTags] = await Promise.all([
-      articlesApi.listCategories(),
-      articlesApi.listTags(),
+      articlesApi.listAllCategories(),
+      articlesApi.listAllTags(),
     ])
     categories.value = loadedCategories
     tags.value = loadedTags
@@ -602,6 +604,7 @@ function authorText(article: AdminArticle) {
         </CardHeader>
         <CardContent class="p-0">
           <AppDataTable ref="tableRef" v-model:selection="selection" :data="articles" :columns="articleColumns"
+            storage-key="articles"
             :loading="loading" :error="error" :sort-field="sort" :sort-order="order" selectable clickable
             :row-key="(article: AdminArticle) => article.id" :empty-icon="FileTextIcon"
             :row-draggable="reorderMode" :row-class="reorderMode ? reorderRowClass : undefined"
@@ -610,7 +613,7 @@ function authorText(article: AdminArticle) {
             @update:sort="handleSort" @row-click="openEditEditor" @retry="loadArticles"
             @row-dragstart="handleRowDragStart" @row-dragover="handleRowDragOver"
             @row-drop="handleRowDrop" @row-dragend="handleRowDragEnd">
-            <template #cell-reorder="{ row }">
+            <template #cell-reorder="{ row, index }">
               <div class="flex h-full items-center gap-0.5">
                 <button
                   type="button"
@@ -624,7 +627,7 @@ function authorText(article: AdminArticle) {
                 <button
                   type="button"
                   class="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-                  :disabled="(articles.indexOf(row) === 0 && page === 1) || reordering"
+                  :disabled="(index === 0 && page === 1) || reordering"
                   :aria-label="`将《${row.title}》移到最前`"
                   @click.stop="moveToGroupEdge(row, 'top')"
                 >
@@ -633,25 +636,25 @@ function authorText(article: AdminArticle) {
                 <button
                   type="button"
                   class="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-                  :disabled="(articles.indexOf(row) === 0 && page === 1) || reordering"
+                  :disabled="(index === 0 && page === 1) || reordering"
                   :aria-label="`上移《${row.title}》`"
-                  @click.stop="moveBy(articles.indexOf(row), -1)"
+                  @click.stop="moveBy(index, -1)"
                 >
                   <ArrowUpIcon class="size-3.5" />
                 </button>
                 <button
                   type="button"
                   class="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-                  :disabled="(articles.indexOf(row) === articles.length - 1 && !hasNextPage) || reordering"
+                  :disabled="(index === articles.length - 1 && !hasNextPage) || reordering"
                   :aria-label="`下移《${row.title}》`"
-                  @click.stop="moveBy(articles.indexOf(row), 1)"
+                  @click.stop="moveBy(index, 1)"
                 >
                   <ArrowDownIcon class="size-3.5" />
                 </button>
                 <button
                   type="button"
                   class="text-muted-foreground transition-colors hover:text-foreground disabled:opacity-30"
-                  :disabled="(articles.indexOf(row) === articles.length - 1 && !hasNextPage) || reordering"
+                  :disabled="(index === articles.length - 1 && !hasNextPage) || reordering"
                   :aria-label="`将《${row.title}》移到最后`"
                   @click.stop="moveToGroupEdge(row, 'bottom')"
                 >

@@ -610,8 +610,8 @@ async function loadTaxonomy() {
   taxonomyError.value = ''
   try {
     const [loadedCategories, loadedTags] = await Promise.all([
-      articlesApi.listCategories(),
-      articlesApi.listTags(),
+      articlesApi.listAllCategories(),
+      articlesApi.listAllTags(),
     ])
     categories.value = loadedCategories
     tags.value = loadedTags

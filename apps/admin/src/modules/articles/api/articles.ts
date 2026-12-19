@@ -136,10 +136,28 @@ export const articlesApi = {
     return data
   },
 
-  /** 全部分类（不分页，供筛选下拉与编辑器选择）。 */
-  async listCategories() {
-    const { data } = await api.get<ArticleCategory[]>('/api/admin/categories')
+  /** 分页查询文章分类（支持 keyword 匹配 name / slug）。 */
+  async listCategories(params: { page?: number; page_size?: number; keyword?: string } = {}) {
+    const { data } = await api.get<{
+      items: ArticleCategory[]
+      total: number
+      page: number
+      page_size: number
+    }>('/api/admin/categories', { params })
     return data
+  },
+
+  /** 拉取全部文章分类（供筛选下拉、编辑器与导航目标选择器使用，自动翻页避免超过单页上限时截断）。 */
+  async listAllCategories() {
+    const items: ArticleCategory[] = []
+    let page = 1
+    while (true) {
+      const result = await articlesApi.listCategories({ page, page_size: 100 })
+      items.push(...result.items)
+      if (items.length >= result.total || result.items.length === 0) break
+      page += 1
+    }
+    return items
   },
 
   /** 新建分类。 */
@@ -162,10 +180,28 @@ export const articlesApi = {
     await api.delete(`/api/admin/categories/${categoryId}`)
   },
 
-  /** 全部标签（不分页）。 */
-  async listTags() {
-    const { data } = await api.get<ArticleTag[]>('/api/admin/tags')
+  /** 分页查询标签（支持 keyword 匹配 name / slug）。 */
+  async listTags(params: { page?: number; page_size?: number; keyword?: string } = {}) {
+    const { data } = await api.get<{
+      items: ArticleTag[]
+      total: number
+      page: number
+      page_size: number
+    }>('/api/admin/tags', { params })
     return data
+  },
+
+  /** 拉取全部标签（供筛选下拉与编辑器选择，自动翻页避免截断）。 */
+  async listAllTags() {
+    const items: ArticleTag[] = []
+    let page = 1
+    while (true) {
+      const result = await articlesApi.listTags({ page, page_size: 100 })
+      items.push(...result.items)
+      if (items.length >= result.total || result.items.length === 0) break
+      page += 1
+    }
+    return items
   },
 
   /** 新建标签。 */

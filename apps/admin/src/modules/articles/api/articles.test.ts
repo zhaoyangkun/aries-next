@@ -125,9 +125,13 @@ describe('articlesApi', () => {
 
   it('loads and creates article taxonomy through the server API', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValueOnce({
-      data: [{ id: 1, parent_id: null, name: 'Rust', slug: 'rust', description: '' }],
+      data: { items: [{ id: 1, parent_id: null, name: 'Rust', slug: 'rust', description: '' }], total: 1, page: 1, page_size: 20 },
     }).mockResolvedValueOnce({
-      data: [{ id: 2, name: 'Vue 3', slug: 'vue-3' }],
+      data: { items: [{ id: 2, name: 'Vue 3', slug: 'vue-3' }], total: 1, page: 1, page_size: 20 },
+    }).mockResolvedValueOnce({
+      data: { items: [{ id: 1, parent_id: null, name: 'Rust', slug: 'rust', description: '' }], total: 1, page: 1, page_size: 100 },
+    }).mockResolvedValueOnce({
+      data: { items: [{ id: 2, name: 'Vue 3', slug: 'vue-3' }], total: 1, page: 1, page_size: 100 },
     })
     const post = vi.spyOn(api, 'post').mockResolvedValueOnce({
       data: { id: 3, parent_id: null, name: 'AI', slug: 'ai', description: '' },
@@ -135,12 +139,16 @@ describe('articlesApi', () => {
       data: { id: 4, name: 'LLM', slug: 'llm' },
     })
 
-    await expect(articlesApi.listCategories()).resolves.toHaveLength(1)
-    await expect(articlesApi.listTags()).resolves.toHaveLength(1)
+    await expect(articlesApi.listCategories({ page: 1, page_size: 20 })).resolves.toMatchObject({ total: 1, items: [{ name: 'Rust' }] })
+    await expect(articlesApi.listTags({ page: 1, page_size: 20 })).resolves.toMatchObject({ total: 1, items: [{ name: 'Vue 3' }] })
+    await expect(articlesApi.listAllCategories()).resolves.toHaveLength(1)
+    await expect(articlesApi.listAllTags()).resolves.toHaveLength(1)
     await expect(articlesApi.createCategory('AI')).resolves.toMatchObject({ name: 'AI' })
     await expect(articlesApi.createTag('LLM')).resolves.toMatchObject({ name: 'LLM' })
-    expect(get).toHaveBeenNthCalledWith(1, '/api/admin/categories')
-    expect(get).toHaveBeenNthCalledWith(2, '/api/admin/tags')
+    expect(get).toHaveBeenNthCalledWith(1, '/api/admin/categories', { params: { page: 1, page_size: 20 } })
+    expect(get).toHaveBeenNthCalledWith(2, '/api/admin/tags', { params: { page: 1, page_size: 20 } })
+    expect(get).toHaveBeenNthCalledWith(3, '/api/admin/categories', { params: { page: 1, page_size: 100 } })
+    expect(get).toHaveBeenNthCalledWith(4, '/api/admin/tags', { params: { page: 1, page_size: 100 } })
     expect(post).toHaveBeenNthCalledWith(1, '/api/admin/categories', { name: 'AI' })
     expect(post).toHaveBeenNthCalledWith(2, '/api/admin/tags', { name: 'LLM' })
   })

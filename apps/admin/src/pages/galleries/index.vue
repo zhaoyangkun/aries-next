@@ -108,7 +108,7 @@ const statusMeta: Record<GalleryStatus, { label: string, variant: 'default' | 's
 
 async function loadCategories() {
   try {
-    categories.value = await galleriesApi.listCategories()
+    categories.value = await galleriesApi.listAllCategories()
   }
   catch (e) {
     toast.error(getApiError(e, '分类加载失败'))

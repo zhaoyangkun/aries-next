@@ -70,15 +70,15 @@ onMounted(async () => {
   }
 
   try {
-    const [articlesPage, mediaPage, tagList, dash] = await Promise.all([
+    const [articlesPage, mediaPage, tagsPage, dash] = await Promise.all([
       articlesApi.list({ page: 1, page_size: 5, sort: 'updated_at', order: 'desc' }),
       mediaApi.list({ page: 1, page_size: 1 }),
-      articlesApi.listTags(),
+      articlesApi.listTags({ page: 1, page_size: 1 }),
       dashboardApi.get(),
     ])
     articleTotal.value = articlesPage.total
     mediaTotal.value = mediaPage.total
-    tagTotal.value = tagList.length
+    tagTotal.value = tagsPage.total
     recentArticles.value = articlesPage.items
     dashboard.value = dash
   }

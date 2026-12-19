@@ -137,7 +137,7 @@ async function ensureTargetsLoaded() {
     const [articles, pageResult, categories] = await Promise.all([
       articlesApi.list({ page: 1, page_size: 100 }),
       pagesApi.list({ page: 1, page_size: 100 }),
-      articlesApi.listCategories(),
+      articlesApi.listAllCategories(),
     ])
     targetArticles.value = articles.items
     targetPages.value = pageResult.items
