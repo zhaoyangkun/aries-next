@@ -1595,3 +1595,114 @@ async fn db_log_writer_redacts_sensitive_fields_before_persist() -> anyhow::Resu
     scenario?;
     cleanup_result
 }
+
+#[tokio::test]
+async fn logs_api_supports_exact_levels_status_slow_export_and_filtered_stats() -> anyhow::Result<()>
+{
+    let Some(app) = common::maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = async {
+        let owner_cookie = app.bootstrap_owner().await?;
+
+        insert_log_with_fields(
+            &app,
+            "2026-09-05T10:05:00Z",
+            "ERROR",
+            "aries_server::http::articles",
+            "request completed",
+            Some("req-500"),
+            serde_json::json!({ "status": 500, "latency_ms": 120 }),
+        )
+        .await?;
+        insert_log_with_fields(
+            &app,
+            "2026-09-05T10:10:00Z",
+            "WARN",
+            "aries_server::http::articles",
+            "slow request",
+            Some("req-slow"),
+            serde_json::json!({ "status": 200, "latency_ms": 1500 }),
+        )
+        .await?;
+        insert_log_with_fields(
+            &app,
+            "2026-09-05T10:15:00Z",
+            "INFO",
+            "aries_server::worker",
+            "job done",
+            None,
+            serde_json::json!({ "status": 200 }),
+        )
+        .await?;
+
+        // 精确级别多选：仅 WARN（不含 ERROR）。
+        let warn_only = app
+            .admin_get("/api/admin/logs?levels=WARN", &owner_cookie)
+            .await?;
+        ensure!(warn_only.status == StatusCode::OK, "{}", warn_only.body);
+        ensure!(warn_only.body["total"].as_i64() == Some(1), "{}", warn_only.body);
+        ensure!(warn_only.body["items"][0]["level"] == "WARN");
+
+        // HTTP 状态码过滤：5xx。
+        let status_5xx = app
+            .admin_get("/api/admin/logs?http_status=5xx", &owner_cookie)
+            .await?;
+        ensure!(status_5xx.body["total"].as_i64() == Some(1), "{}", status_5xx.body);
+        ensure!(status_5xx.body["items"][0]["request_id"] == "req-500");
+
+        // 慢请求筛选：slow_only=true。
+        let slow = app
+            .admin_get("/api/admin/logs?slow_only=true", &owner_cookie)
+            .await?;
+        ensure!(slow.body["total"].as_i64() == Some(1), "{}", slow.body);
+        ensure!(slow.body["items"][0]["request_id"] == "req-slow");
+
+        // 模块前缀筛选：aries_server::http。
+        let prefix = app
+            .admin_get(
+                "/api/admin/logs?target_prefix=aries_server::http",
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(prefix.body["total"].as_i64() == Some(2), "{}", prefix.body);
+
+        // 联动筛选 + 连续补零分桶统计。
+        let stats = app
+            .admin_get(
+                "/api/admin/logs/stats?start=2026-09-05T10:00:00Z&end=2026-09-05T10:30:00Z&levels=ERROR",
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(stats.status == StatusCode::OK, "{}", stats.body);
+        ensure!(stats.body["bucket_seconds"].as_u64() == Some(60));
+        let buckets = stats.body["buckets"].as_array().context("missing buckets")?;
+        // 30 分钟按 1 分钟分桶，连续补零应有 30 个桶。
+        ensure!(buckets.len() == 30, "expected 30 zero-filled buckets, got {}", buckets.len());
+        // 分面 level_counts 忽略 levels 筛选本身，仍能看到该时间窗内 WARN/INFO 的数量。
+        ensure!(stats.body["level_counts"]["ERROR"].as_i64() == Some(1));
+        ensure!(stats.body["level_counts"]["WARN"].as_i64() == Some(1));
+        ensure!(stats.body["level_counts"]["INFO"].as_i64() == Some(1));
+
+        // 导出 CSV / JSONL。
+        let (status, headers, bytes) = app
+            .admin_get_streaming("/api/admin/logs/export?format=csv&levels=ERROR,WARN", &owner_cookie)
+            .await?;
+        ensure!(status == StatusCode::OK, "{status}");
+        ensure!(
+            headers
+                .get(header::CONTENT_DISPOSITION)
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|v| v.contains(".csv"))
+        );
+        let body = String::from_utf8(bytes.collect().await?.to_bytes().to_vec())?;
+        ensure!(body.starts_with("id,ts,level,target,request_id,span_name,message,fields\n"));
+        ensure!(body.contains("req-500") && body.contains("req-slow") && !body.contains("job done"));
+        Ok(())
+    }
+    .await;
+
+    let cleanup_result = app.cleanup().await;
+    scenario?;
+    cleanup_result
+}

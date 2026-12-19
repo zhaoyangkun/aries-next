@@ -132,6 +132,7 @@ use utoipa::{Modify, OpenApi};
         crate::http::logs::list_logs,
         crate::http::logs::list_log_stats,
         crate::http::logs::list_log_targets,
+        crate::http::logs::export_logs,
         crate::http::logs::get_sql_logging,
         crate::http::logs::set_sql_logging,
         crate::http::logs::get_filter_override,

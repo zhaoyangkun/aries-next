@@ -32,13 +32,22 @@ impl LogLevelCounts {
     /// 按级别字符串累加一条 GROUP BY 结果；未知级别忽略。
     pub fn accumulate(&mut self, level: &str, count: i64) {
         match level {
-            "ERROR" => self.error = count,
-            "WARN" => self.warn = count,
-            "INFO" => self.info = count,
-            "DEBUG" => self.debug = count,
-            "TRACE" => self.trace = count,
+            "ERROR" => self.error += count,
+            "WARN" => self.warn += count,
+            "INFO" => self.info += count,
+            "DEBUG" => self.debug += count,
+            "TRACE" => self.trace += count,
             _ => {}
         }
+    }
+
+    /// 合并另一份级别计数（用于把各分桶计数汇总为窗口总计）。
+    pub fn merge(&mut self, other: &Self) {
+        self.error += other.error;
+        self.warn += other.warn;
+        self.info += other.info;
+        self.debug += other.debug;
+        self.trace += other.trace;
     }
 }
 
@@ -49,16 +58,46 @@ pub struct LogStatsBucket {
     pub counts: LogLevelCounts,
 }
 
+/// 统计分桶查询结果：连续补零分桶序列 + 桶宽（秒） + 当前筛选窗口下的各级别分面总计。
+#[derive(Debug, Clone)]
+pub struct LogStatsResult {
+    /// 每个分桶跨越的秒数（前端用于渲染时间范围与点击下钻区间）。
+    pub bucket_seconds: u64,
+    /// 按时间升序排列的连续分桶（无日志的时段补零）。
+    pub buckets: Vec<LogStatsBucket>,
+    /// 当前筛选条件下（忽略级别筛选本身，作为分面计数）各级别总条数。
+    pub level_counts: LogLevelCounts,
+}
+
+/// HTTP 状态码过滤条件：按状态码段（如 `5xx` → `500..=599`）或精确状态码（如 `404`）筛选。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HttpStatusFilter {
+    /// 状态码区间 `[min, max]`（闭区间，如 5xx 为 `(500, 599)`）。
+    Range(u16, u16),
+    /// 精确状态码（如 `404`）。
+    Exact(u16),
+}
+
 /// 列表查询过滤条件：`keyword` 为已转义并加 `%` 通配的 ILIKE 模式；
-/// `target` 与 `exclude_target` 互斥（由调用方校验）。
+/// `target` 与 `exclude_targets` 互斥（由调用方校验）。
 #[derive(Debug, Clone, Default)]
 pub struct LogFilter {
-    /// 最低级别集合（如 `["WARN", "ERROR"]`）；None 表示全部。
+    /// 级别集合（支持最低级别展开或前端多选精确级别）；None 表示全部。
     pub levels: Option<Vec<String>>,
+    /// 精确匹配单一 target。
     pub target: Option<String>,
-    pub exclude_target: Option<String>,
+    /// 按模块前缀匹配（命中 `target = prefix` 或 `target LIKE prefix || '::%'`）。
+    pub target_prefix: Option<String>,
+    /// 精确排除的 target 集合（如 `["sqlx::query"]`）。
+    pub exclude_targets: Vec<String>,
+    /// 模糊关键词（已转义并包裹 `%`）。
     pub keyword: Option<String>,
+    /// 请求链路 ID 精确匹配。
     pub request_id: Option<String>,
+    /// 仅匹配慢请求（`slow request`）或慢 SQL（`sqlx::query` 且 WARN/ERROR）。
+    pub slow_only: bool,
+    /// 按 HTTP 响应状态码过滤（`fields->>'status'`）。
+    pub http_status: Option<HttpStatusFilter>,
     /// 时间范围左闭右开。
     pub start: Option<OffsetDateTime>,
     pub end: Option<OffsetDateTime>,
@@ -110,8 +149,17 @@ pub trait LogRepository: Send + Sync {
     /// 最近 24h 各级别条数（一次 GROUP BY 聚合）。
     async fn level_counts_24h(&self) -> Result<LogLevelCounts, LogError>;
 
-    /// 分桶统计：`hours` 为窗口（小时），≤48 按小时分桶、>48 按天分桶。
-    async fn stats(&self, hours: u32) -> Result<Vec<LogStatsBucket>, LogError>;
+    /// 分桶统计：按 `filter` 与 `hours` 生成连续补零分桶及分面级别计数。
+    /// 若 `filter.start` 与 `filter.end` 均提供，则按其跨度自适应桶宽；否则以 `hours` 回溯。
+    async fn stats(&self, filter: &LogFilter, hours: u32) -> Result<LogStatsResult, LogError>;
+
+    /// 导出查询：按 `filter` 过滤并按 `order_asc` 排序，最多返回 `limit` 条（跳过 COUNT）。
+    async fn list_for_export(
+        &self,
+        filter: &LogFilter,
+        order_asc: bool,
+        limit: u32,
+    ) -> Result<Vec<LogEntry>, LogError>;
 
     /// 出现过的 target 去重列表（上限 200）。
     async fn list_targets(&self) -> Result<Vec<String>, LogError>;

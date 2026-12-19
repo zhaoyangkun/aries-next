@@ -424,3 +424,72 @@ async fn metrics_stream_pushes_snapshot_events_via_sse() -> anyhow::Result<()> {
     scenario?;
     cleanup_result
 }
+
+#[tokio::test]
+async fn system_api_exposes_grouped_processes_pg_pool_and_minutes_history() -> anyhow::Result<()> {
+    let Some(app) = common::maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = async {
+        let owner_cookie = app.bootstrap_owner().await?;
+
+        // 增强后的快照字段：HTTP 统计、PG 连接明细/池状态、网卡虚拟标记。
+        let metrics = app
+            .admin_get("/api/admin/system/metrics", &owner_cookie)
+            .await?;
+        ensure!(metrics.status == StatusCode::OK, "{}", metrics.body);
+        ensure!(metrics.body["server"]["cpu_percent"].is_f64());
+        ensure!(metrics.body["server"]["http_rps"].is_f64());
+        ensure!(metrics.body["server"]["http_requests_1m"].is_u64());
+        ensure!(
+            metrics.body["pg"]["total_connections"]
+                .as_i64()
+                .unwrap_or(0)
+                >= 1
+        );
+        ensure!(metrics.body["pg"]["max_connections"].as_i64().unwrap_or(0) >= 1);
+        ensure!(metrics.body["pg"]["pool_size"].is_u64());
+
+        // 服务端全量聚合进程组：grouped=true 返回 groups 及子实例。
+        let grouped = app
+            .admin_get(
+                "/api/admin/system/processes?grouped=true&limit=20",
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(grouped.status == StatusCode::OK, "{}", grouped.body);
+        ensure!(grouped.body["total_processes"].as_u64().unwrap_or(0) > 0);
+        let groups = grouped.body["groups"].as_array().context("groups")?;
+        ensure!(!groups.is_empty(), "groups must not be empty");
+        ensure!(
+            groups[0]["instances"]
+                .as_array()
+                .is_some_and(|v| !v.is_empty())
+        );
+
+        // 按分钟查询历史：minutes=10。
+        let snapshot = app.state.metrics.collect().await;
+        app.state
+            .metrics_history
+            .push(aries_server::metrics::sample_point(&snapshot));
+        let history = app
+            .admin_get(
+                "/api/admin/system/metrics/history?minutes=10",
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(history.status == StatusCode::OK, "{}", history.body);
+        ensure!(history.body["minutes"].as_u64() == Some(10));
+        ensure!(
+            history.body["buckets"]
+                .as_array()
+                .is_some_and(|b| b.len() == 1)
+        );
+        Ok(())
+    }
+    .await;
+
+    let cleanup_result = app.cleanup().await;
+    scenario?;
+    cleanup_result
+}

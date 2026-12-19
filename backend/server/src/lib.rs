@@ -76,6 +76,7 @@ pub fn build_app(state: AppState) -> anyhow::Result<Router> {
     // 参数日志中间件在 TraceLayer 内侧，事件落在请求 Span 之内以关联 request_id。
     // 安全响应头放在最外层，保证超时 / CORS 等产生的错误响应也携带安全头。
     let slow_request_ms = state.config.slow_request_ms;
+    let http_metrics = state.metrics.clone();
     let trace_layer = TraceLayer::new_for_http()
         .make_span_with(|request: &axum::extract::Request| {
             let request_id = request
@@ -86,10 +87,10 @@ pub fn build_app(state: AppState) -> anyhow::Result<Router> {
                 .to_owned();
             let query = request.uri().query().unwrap_or("");
             let path = request.uri().path();
-            // 运行日志查询接口自身的请求 Span 命名为 quiet_internal：
-            // 其产生的 SQL 日志与 on_response "request completed" 事件
-            // 都不落 server_logs，避免"查日志本身写日志"的噪音与膨胀。
-            if path.starts_with("/api/admin/logs") {
+            // 运行日志与系统监控自身的轮询/流请求 Span 命名为 quiet_internal：
+            // 其 INFO/DEBUG 事件不落 server_logs（WARN/ERROR 仍照常放行），
+            // 避免"查日志/看监控本身刷爆日志"且不干扰业务 HTTP QPS 统计。
+            if path.starts_with("/api/admin/logs") || path.starts_with("/api/admin/system") {
                 tracing::info_span!(
                     QUIET_INTERNAL_SPAN,
                     method = %request.method(),
@@ -123,6 +124,12 @@ pub fn build_app(state: AppState) -> anyhow::Result<Router> {
                 let is_health = span
                     .metadata()
                     .is_some_and(|meta| *meta.level() == tracing::Level::DEBUG);
+                let is_quiet = span
+                    .metadata()
+                    .is_some_and(|meta| meta.name() == QUIET_INTERNAL_SPAN);
+                if !is_health && !is_quiet {
+                    http_metrics.record_http_request(status, latency_ms as u64);
+                }
                 if is_health {
                     tracing::debug!(status, latency_ms, "request completed");
                 } else if response.status().is_server_error() {

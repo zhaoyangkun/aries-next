@@ -1016,9 +1016,29 @@ export interface paths {
         };
         /**
          * 运行日志查询
-         * @description 数据来自 `server_logs` 表（tracing 事件批量落库）。`start`/`end` 按 `ts` 左闭右开过滤，格式 RFC 3339，非法值返回 400 `INVALID_DATE_RANGE`；`target` 与 `exclude_target` 互斥，同用返回 400 `INVALID_FILTER`。默认 OFFSET 分页（`page`/`page_size`）；携带 `cursor`（上一页响应的 `next_cursor`，格式 `<ts unix 纳秒>_<id>`）进入 keyset 分页：仅支持 desc 排序，忽略 `page`，避免深翻页 OFFSET 扫描，`total` 与 `level_counts` 照常返回；游标非法或与 `order=asc` 同用返回 400 `INVALID_CURSOR`。提供 `around_id` 时进入上下文模式：以锚点行的 `ts` 为中心前后各取 `context` 条，忽略分页/时间范围/排序参数，锚点不存在返回 404 `LOG_ENTRY_NOT_FOUND`。仅 Owner（`ManageSettings`）可访问。
+         * @description 数据来自 `server_logs` 表（tracing 事件批量落库）。支持精确多选 `levels`（如 `ERROR,WARN`）或最低级别 `level`、`target`/`target_prefix`/`exclude_target`、`slow_only`、`http_status`（如 `5xx`/`404`）等组合筛选。`start`/`end` 按 `ts` 左闭右开过滤，格式 RFC 3339，非法值返回 400 `INVALID_DATE_RANGE`；`target` 与 `exclude_target` 互斥，同用返回 400 `INVALID_FILTER`。默认 OFFSET 分页（`page`/`page_size`）；携带 `cursor` 进入 keyset 分页（仅 desc）。提供 `around_id` 时进入上下文模式：以锚点行的 `ts` 为中心前后各取 `context` 条。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["listLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出运行日志
+         * @description 按当前筛选条件导出最多 5000 条运行日志，支持 `jsonl`（默认）、`csv` 与 `text` 三种格式，响应携带 `Content-Disposition: attachment` 供浏览器直接下载。仅 Owner（`ManageSettings`）可访问。
+         */
+        get: operations["exportLogs"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1084,7 +1104,7 @@ export interface paths {
         };
         /**
          * 运行日志分桶统计
-         * @description 趋势图数据：`hours` 默认 24、范围 1–168；≤48 小时按小时分桶，>48 小时按天分桶（`date_trunc`）；桶按时间升序，五个级别键恒在（无数据为 0）。仅 Owner（`ManageSettings`）可访问。
+         * @description 趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长（1m–1d），否则以 `hours`（1–168，默认 24）回溯；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["listLogStats"];
         put?: never;
@@ -1505,7 +1525,7 @@ export interface paths {
         };
         /**
          * 系统指标历史趋势
-         * @description 读取内存环形缓冲中的历史采样点（10 秒采样、保留 24 小时、服务重启即清空，属可丢弃数据）。窗口默认 1 小时、上限 24 小时；窗口内超过 360 点时按时间均匀聚合为平均值。仅 Owner（`ManageSettings`）可访问。
+         * @description 读取内存环形缓冲中的历史采样点（10 秒采样、保留 24 小时、服务重启即清空）。支持 `minutes`（1–1440，优先）或 `hours`（1–24，默认 1）；窗口内超过 360 点时按时间均匀聚合为平均值。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["getSystemMetricsHistory"];
         put?: never;
@@ -1525,7 +1545,7 @@ export interface paths {
         };
         /**
          * 实时推送系统指标（SSE）
-         * @description 以 5 秒为周期采集并推送完整系统指标快照（形状同 `SystemMetricsResponse`）；`Sse::keep_alive` 每 15 秒补发注释帧，防止反向代理空闲断连。客户端断开即结束采集循环。仅 Owner（`ManageSettings`）可访问。
+         * @description 以可配置的 `interval`（默认 2 秒，范围 2–30 秒）推送系统指标快照（形状同 `SystemMetricsResponse`）；与后台单一采样循环共享最新结果，多标签页同时打开互不争用采样差值。`Sse::keep_alive` 每 15 秒补发注释帧，防止反向代理空闲断连。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["streamSystemMetrics"];
         put?: never;
@@ -1545,7 +1565,7 @@ export interface paths {
         };
         /**
          * 资源占用 Top 进程
-         * @description 按资源占用排序返回进程列表（单核口径：100 = 打满一个核），附 RSS；服务端 15 秒缓存。`sort` 支持 `cpu` / `memory`，`order` 支持 `desc`（默认）/ `asc`。注意排序发生在服务端全量进程快照上，内存高但 CPU 低的进程用 `sort=memory` 即可看到。首次调用（或缓存过期后首次）所有进程 CPU 为 0（sysinfo 差值语义），约 15 秒后第二次调用即准确。仅 Owner（`ManageSettings`）可访问。
+         * @description 按资源占用排序返回进程列表（单核口径：100 = 打满一个核），附 RSS、状态与命令行摘要；服务端 10 秒缓存。`sort` 支持 `cpu` / `memory`，`order` 支持 `desc`（默认）/ `asc`，`keyword` 按进程名/PID/命令行过滤，`grouped=true` 在全量进程快照上先按名称完整聚合再排序返回 `groups`（含子 PID 明细）。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["getTopProcesses"];
         put?: never;
@@ -2891,9 +2911,19 @@ export interface components {
             cpu_percent: number;
             /**
              * Format: int64
-             * @description 全部挂载点合计已用。
+             * @description 全部有效去重挂载点合计已用。
              */
             disk_used_bytes: number;
+            /**
+             * Format: double
+             * @description 业务 HTTP 请求速率（req/s）。
+             */
+            http_rps: number;
+            /**
+             * Format: double
+             * @description 1 分钟系统负载均值。
+             */
+            load_avg_one: number;
             /** Format: int64 */
             memory_total_bytes: number;
             /** Format: int64 */
@@ -3078,6 +3108,11 @@ export interface components {
             bucket: string;
         };
         LogStatsResponse: {
+            /**
+             * Format: int64
+             * @description 每个分桶的步长（秒），前端据此展示桶时间段与支持点击下钻。
+             */
+            bucket_seconds: number;
             buckets: components["schemas"]["LogStatsBucketResponse"][];
             /**
              * Format: int64
@@ -3086,6 +3121,8 @@ export interface components {
             channel_dropped: number;
             /** Format: int32 */
             hours: number;
+            /** @description 当前筛选窗口下（忽略级别条件）各级别条数，用于级别分面筛选卡片。 */
+            level_counts: components["schemas"]["LogLevelCountsResponse"];
         };
         LoginRequest: {
             /** @description 用户名或邮箱。 */
@@ -3241,6 +3278,8 @@ export interface components {
          * @description 单网卡网络 IO 明细。
          */
         NetworkInterfaceMetrics: {
+            /** @description 是否为回环或容器/隧道虚拟网卡。 */
+            is_virtual: boolean;
             name: string;
             /** Format: int64 */
             rx_bytes_per_sec: number;
@@ -3325,19 +3364,54 @@ export interface components {
         };
         /**
          * PgMetrics
-         * @description PostgreSQL 侧运维指标。
+         * @description PostgreSQL 侧运维指标与连接池状态。
          */
         PgMetrics: {
             /**
              * Format: int64
-             * @description 当前数据库活跃连接数（`pg_stat_activity`）。
+             * @description 当前数据库处于 `active` 状态的活跃连接数（`pg_stat_activity`）。
              */
             active_connections: number;
+            /**
+             * Format: double
+             * @description 共享缓存命中率（0–100，冷库无读写时为 null）。
+             */
+            cache_hit_ratio?: number | null;
             /**
              * Format: int64
              * @description 当前数据库磁盘占用（`pg_database_size`）。
              */
             database_size_bytes: number;
+            /**
+             * Format: int64
+             * @description 当前数据库处于 `idle` 状态的空闲连接数。
+             */
+            idle_connections: number;
+            /**
+             * Format: int64
+             * @description `server_logs` 表及索引总占用（字节）。
+             */
+            logs_table_bytes?: number | null;
+            /**
+             * Format: int64
+             * @description PostgreSQL 实例 `max_connections` 上限。
+             */
+            max_connections: number;
+            /**
+             * Format: int32
+             * @description 服务端 SQLx 连接池当前空闲连接数。
+             */
+            pool_idle: number;
+            /**
+             * Format: int32
+             * @description 服务端 SQLx 连接池当前连接总数。
+             */
+            pool_size: number;
+            /**
+             * Format: int64
+             * @description 当前数据库全部连接数。
+             */
+            total_connections: number;
         };
         PreviewArticleRequest: {
             /** @description Markdown 原文，最长 1,000,000 字符。 */
@@ -3348,13 +3422,41 @@ export interface components {
             rendered_html: string;
         };
         /**
+         * ProcessGroupMetrics
+         * @description 按名称聚合的进程组及子实例明细。
+         */
+        ProcessGroupMetrics: {
+            /** Format: int32 */
+            count: number;
+            /**
+             * Format: float
+             * @description 组内全部实例 CPU 合计（单核口径）。
+             */
+            cpu_percent: number;
+            /** @description 组内前 20 个子进程明细。 */
+            instances: components["schemas"]["ProcessMetrics"][];
+            /**
+             * Format: int64
+             * @description 组内最大 RSS（近似物理占用，规避 fork 共享内存重复计数）。
+             */
+            memory_bytes: number;
+            /**
+             * Format: int64
+             * @description 组内全部实例 RSS 简单求和（参考值）。
+             */
+            memory_sum_bytes: number;
+            name: string;
+        };
+        /**
          * ProcessMetrics
          * @description 单进程资源占用。
          */
         ProcessMetrics: {
+            /** @description 截断后的命令行摘要。 */
+            cmd?: string | null;
             /**
              * Format: float
-             * @description CPU 使用率（0–100，单核口径：100 = 打满一个核）。
+             * @description CPU 使用率（单核口径：100 = 打满一个核，多核进程可 >100）。
              */
             cpu_percent: number;
             /**
@@ -3365,6 +3467,8 @@ export interface components {
             name: string;
             /** Format: int32 */
             pid: number;
+            /** @description 进程状态（如 `Run` / `Sleep`）。 */
+            status: string;
         };
         /**
          * @description 公开详情：受密码保护且未解锁时 `rendered_html` 为 `null`；
@@ -3825,9 +3929,49 @@ export interface components {
         };
         /**
          * ServerMetrics
-         * @description aries-server 进程自身指标。
+         * @description aries-server 进程自身与近 60 秒 HTTP 运行时指标。
          */
         ServerMetrics: {
+            /**
+             * Format: float
+             * @description 进程自身 CPU 使用率（单核口径）。
+             */
+            cpu_percent: number;
+            /**
+             * Format: double
+             * @description 近 60 秒平均响应耗时（ms）。
+             */
+            http_avg_latency_ms: number;
+            /**
+             * Format: int64
+             * @description 近 60 秒 4xx 响应数。
+             */
+            http_errors_4xx_1m: number;
+            /**
+             * Format: int64
+             * @description 近 60 秒 5xx 响应数。
+             */
+            http_errors_5xx_1m: number;
+            /**
+             * Format: double
+             * @description 近 60 秒 P95 响应耗时（ms）。
+             */
+            http_p95_latency_ms: number;
+            /**
+             * Format: int64
+             * @description 近 60 秒业务 HTTP 请求总数。
+             */
+            http_requests_1m: number;
+            /**
+             * Format: double
+             * @description 近 60 秒业务 HTTP 请求速率（req/s）。
+             */
+            http_rps: number;
+            /**
+             * Format: int64
+             * @description 运行日志异步通道累计丢弃条数。
+             */
+            log_channel_dropped: number;
             /**
              * Format: int64
              * @description 进程常驻内存（RSS）。
@@ -3965,6 +4109,11 @@ export interface components {
              * @description 相邻数据点的名义间隔秒数（聚合后为桶宽）。
              */
             interval_seconds: number;
+            /**
+             * Format: int32
+             * @description 实际查询的分钟跨度。
+             */
+            minutes: number;
         };
         /**
          * SystemMetricsResponse
@@ -4044,11 +4193,23 @@ export interface components {
         };
         /**
          * TopProcessesResponse
-         * @description 资源占用 Top 进程列表（按 CPU 降序；15 秒服务端缓存）。
+         * @description 资源占用 Top 进程列表（10 秒服务端缓存，支持关键词搜索与服务端全量聚合）。
          */
         TopProcessesResponse: {
-            /** @description Top 进程列表。 */
+            /** @description 服务端全量聚合后的进程组列表（`grouped=true` 时填充，含子实例明细）。 */
+            groups: components["schemas"]["ProcessGroupMetrics"][];
+            /** @description Top 单进程列表（`grouped=false` 时填充）。 */
             processes: components["schemas"]["ProcessMetrics"][];
+            /**
+             * Format: int64
+             * @description 服务端聚合后的进程组总数（`grouped=true` 时填充）。
+             */
+            total_groups: number;
+            /**
+             * Format: int64
+             * @description 系统进程总数（不含线程）。
+             */
+            total_processes: number;
             /** @description 本次采样时刻，RFC 3339。 */
             ts: string;
         };
@@ -8033,15 +8194,24 @@ export interface operations {
             path: {
                 page: number;
                 page_size: number;
-                /** @description 最低级别：WARN 含 WARN+ERROR；空为全部。 */
+                /** @description 最低级别：WARN 含 WARN+ERROR；空为全部。与 `levels` 同用时 `levels` 优先。 */
                 level: string | null;
+                /** @description 精确级别多选（逗号分隔，如 `ERROR,WARN` 或 `DEBUG`）；非空时覆盖 `level` 的最低级别语义。 */
+                levels: string | null;
+                /** @description 精确匹配来源模块。 */
                 target: string | null;
+                /** @description 来源模块前缀（匹配 `prefix` 本身及其 `prefix::*` 子模块）。 */
+                target_prefix: string | null;
                 /** @description message 与 fields（JSON 文本）模糊匹配（ILIKE，%/_ 会被转义）。 */
                 keyword: string | null;
                 /** @description 请求链路追踪：精确匹配 request_id，空串忽略。 */
                 request_id: string | null;
-                /** @description 精确排除该 target（如 `sqlx::query`）；与 `target` 互斥。 */
+                /** @description 排除来源模块（逗号分隔，如 `sqlx::query`）；与 `target` 互斥。 */
                 exclude_target: string | null;
+                /** @description 仅看慢请求（`slow request`）或慢 SQL（`sqlx::query` WARN/ERROR）。 */
+                slow_only: boolean | null;
+                /** @description HTTP 状态码筛选：`2xx` / `3xx` / `4xx` / `5xx` 或精确三位状态码（如 `404` / `500`）。 */
+                http_status: string | null;
                 /** @description 上下文模式锚点：以该行的 ts 为中心取前后日志。 */
                 around_id: number | null;
                 /** @description 上下文模式窗口：前后各取 context 条，默认 20，上限 100。 */
@@ -8070,7 +8240,7 @@ export interface operations {
                     "application/json": components["schemas"]["LogPageResponse"];
                 };
             };
-            /** @description 时间格式非法、target/exclude_target 同用或游标非法/与 asc 同用 */
+            /** @description 时间格式非法、筛选参数冲突或游标非法 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8099,6 +8269,71 @@ export interface operations {
             };
             /** @description 上下文模式锚点不存在（LOG_ENTRY_NOT_FOUND） */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportLogs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 导出格式：`jsonl`（默认）、`csv` 或 `text`。 */
+                format: string | null;
+                /** @description 导出条数上限：默认 1000，范围 1–5000。 */
+                limit: number | null;
+                /** @description 排序方向：`asc` 或 `desc`（默认 `desc`）。 */
+                order: string | null;
+                level: string | null;
+                levels: string | null;
+                target: string | null;
+                target_prefix: string | null;
+                exclude_target: string | null;
+                keyword: string | null;
+                request_id: string | null;
+                slow_only: boolean | null;
+                http_status: string | null;
+                start: string | null;
+                end: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 导出文件内容 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description 筛选条件或格式非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 settings:manage 权限 */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8302,8 +8537,22 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 统计窗口（小时）：默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。 */
+                /** @description 统计窗口（小时）：未传 `start`/`end` 时生效，默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。 */
                 hours: number | null;
+                /** @description 最低级别过滤（与 `levels` 同时传入时 `levels` 优先）。 */
+                level: string | null;
+                /** @description 精确级别多选（逗号分隔）。 */
+                levels: string | null;
+                target: string | null;
+                target_prefix: string | null;
+                exclude_target: string | null;
+                keyword: string | null;
+                request_id: string | null;
+                slow_only: boolean | null;
+                http_status: string | null;
+                /** @description 自定义时间窗口（RFC 3339，左闭右开）；与 `end` 同时提供时按跨度自适应分桶步长。 */
+                start: string | null;
+                end: string | null;
             };
             cookie?: never;
         };
@@ -8316,6 +8565,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LogStatsResponse"];
+                };
+            };
+            /** @description 时间格式或筛选参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 未认证 */
@@ -8345,11 +8603,16 @@ export interface operations {
             path: {
                 /** @description 最低级别（同列表语义：WARN 含 WARN+ERROR）。 */
                 level: string | null;
+                /** @description 精确级别多选（逗号分隔）。 */
+                levels: string | null;
                 target: string | null;
-                /** @description 精确排除该 target（与 target 互斥）。 */
+                target_prefix: string | null;
+                /** @description 排除来源模块（逗号分隔，与 target 互斥）。 */
                 exclude_target: string | null;
                 keyword: string | null;
                 request_id: string | null;
+                slow_only: boolean | null;
+                http_status: string | null;
             };
             cookie?: never;
         };
@@ -9886,8 +10149,10 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 查询窗口（小时）：默认 1，范围 1–24（越界钳位）；采样 10 秒一点，超 360 点时按时间均匀聚合为平均值。 */
+                /** @description 查询窗口（小时）：默认 1，范围 1–24（越界钳位）；与 `minutes` 同时传入时 `minutes` 优先。 */
                 hours: number | null;
+                /** @description 查询窗口（分钟）：范围 1–1440（越界钳位），可用于首屏预填最近 10 分钟实时曲线或 15 分钟短窗口。 */
+                minutes: number | null;
             };
             cookie?: never;
         };
@@ -9926,7 +10191,10 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                /** @description 推送周期（秒）：默认 2，范围 2–30（越界钳位）。多客户端共享后台采样，不增加采集负担。 */
+                interval: number | null;
+            };
             cookie?: never;
         };
         requestBody?: never;
@@ -9965,18 +10233,22 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 返回条数：默认 10，范围 1–50（越界钳位）。 */
+                /** @description 返回条数：默认 10（`grouped=true` 时默认 50），范围 1–50（`grouped=true` 时上限 200）。 */
                 limit: number | null;
                 /** @description 排序维度：`cpu`（默认，按 CPU 排序）或 `memory`（按 RSS 排序）；非法值 400。 */
                 sort: string | null;
                 /** @description 排序方向：`desc`（默认，降序）或 `asc`（升序）；非法值 400。 */
                 order: string | null;
+                /** @description 关键词筛选（大小写不敏感，匹配进程名、PID 或命令行）。 */
+                keyword: string | null;
+                /** @description 是否在服务端全量进程快照上按名称聚合后返回 `groups`（默认 false）。 */
+                grouped: boolean | null;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Top 进程列表 */
+            /** @description Top 进程或进程组列表 */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -3,12 +3,12 @@
 //! 经 `LogRepository` 访问；运行时开关（SQL 日志、级别覆盖）走 `LogHandle`。
 
 use aries_core::auth::Permission;
-use aries_core::logs::{LogEntry, LogError, LogFilter, LogLevelCounts};
+use aries_core::logs::{HttpStatusFilter, LogEntry, LogError, LogFilter, LogLevelCounts};
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::HeaderMap,
-    response::Sse,
+    http::{HeaderMap, HeaderValue, header},
+    response::{IntoResponse, Response, Sse},
     routing::get,
 };
 use serde::{Deserialize, Serialize};
@@ -22,12 +22,13 @@ use super::auth::CurrentUser;
 use super::error::ApiError;
 use super::extract::ApiJson;
 
-/// 注册运行日志查询、统计与运行时开关路由（挂载在 `/api/admin` 下）。
+/// 注册运行日志查询、统计、导出与运行时开关路由（挂载在 `/api/admin` 下）。
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/logs", get(list_logs))
         .route("/logs/targets", get(list_log_targets))
         .route("/logs/stats", get(list_log_stats))
+        .route("/logs/export", get(export_logs))
         .route("/logs/sql", get(get_sql_logging).put(set_sql_logging))
         .route(
             "/logs/filter",
@@ -46,15 +47,24 @@ pub(crate) struct LogListParams {
     page: u32,
     #[serde(default = "super::default_page_size")]
     page_size: u32,
-    /// 最低级别：WARN 含 WARN+ERROR；空为全部。
+    /// 最低级别：WARN 含 WARN+ERROR；空为全部。与 `levels` 同用时 `levels` 优先。
     level: Option<String>,
+    /// 精确级别多选（逗号分隔，如 `ERROR,WARN` 或 `DEBUG`）；非空时覆盖 `level` 的最低级别语义。
+    levels: Option<String>,
+    /// 精确匹配来源模块。
     target: Option<String>,
+    /// 来源模块前缀（匹配 `prefix` 本身及其 `prefix::*` 子模块）。
+    target_prefix: Option<String>,
     /// message 与 fields（JSON 文本）模糊匹配（ILIKE，%/_ 会被转义）。
     keyword: Option<String>,
     /// 请求链路追踪：精确匹配 request_id，空串忽略。
     request_id: Option<String>,
-    /// 精确排除该 target（如 `sqlx::query`）；与 `target` 互斥。
+    /// 排除来源模块（逗号分隔，如 `sqlx::query`）；与 `target` 互斥。
     exclude_target: Option<String>,
+    /// 仅看慢请求（`slow request`）或慢 SQL（`sqlx::query` WARN/ERROR）。
+    slow_only: Option<bool>,
+    /// HTTP 状态码筛选：`2xx` / `3xx` / `4xx` / `5xx` 或精确三位状态码（如 `404` / `500`）。
+    http_status: Option<String>,
     /// 上下文模式锚点：以该行的 ts 为中心取前后日志。
     around_id: Option<i64>,
     /// 上下文模式窗口：前后各取 context 条，默认 20，上限 100。
@@ -192,32 +202,116 @@ fn entry_to_item(entry: LogEntry) -> LogItem {
     }
 }
 
-/// 组装查询过滤条件：keyword 转义并包裹 ILIKE 通配，空白值忽略；
-/// target 与 exclude_target 互斥校验在此统一拦截。
-fn build_filter(
+/// 精确级别多选解析（逗号分隔，如 `ERROR,WARN`）：忽略未知值，结果为空返回 None。
+fn parse_exact_levels(raw: &str) -> Option<Vec<String>> {
+    let mut parsed = Vec::new();
+    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+        let upper = item.to_ascii_uppercase();
+        if matches!(
+            upper.as_str(),
+            "ERROR" | "WARN" | "INFO" | "DEBUG" | "TRACE"
+        ) && !parsed.contains(&upper)
+        {
+            parsed.push(upper);
+        }
+    }
+    if parsed.is_empty() {
+        None
+    } else {
+        Some(parsed)
+    }
+}
+
+/// 解析 HTTP 状态码筛选条件：`2xx`/`3xx`/`4xx`/`5xx` 或精确三位状态码（100–599）。
+fn parse_http_status(raw: &str) -> Result<HttpStatusFilter, ApiError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "2xx" => Ok(HttpStatusFilter::Range(200, 299)),
+        "3xx" => Ok(HttpStatusFilter::Range(300, 399)),
+        "4xx" => Ok(HttpStatusFilter::Range(400, 499)),
+        "5xx" => Ok(HttpStatusFilter::Range(500, 599)),
+        _ => {
+            if let Ok(code) = normalized.parse::<u16>() {
+                if (100..=599).contains(&code) {
+                    return Ok(HttpStatusFilter::Exact(code));
+                }
+            }
+            Err(ApiError::bad_request(
+                "INVALID_FILTER",
+                "http_status must be 2xx/3xx/4xx/5xx or a 3-digit HTTP status code",
+            ))
+        }
+    }
+}
+
+/// 公共筛选入参结构（列表 / 统计 / 导出 / SSE tail 共用）。
+struct RawFilterParams {
     level: Option<String>,
+    levels: Option<String>,
     target: Option<String>,
+    target_prefix: Option<String>,
     exclude_target: Option<String>,
     keyword: Option<String>,
     request_id: Option<String>,
+    slow_only: Option<bool>,
+    http_status: Option<String>,
     start: Option<String>,
     end: Option<String>,
-) -> Result<LogFilter, ApiError> {
+}
+
+/// 组装查询过滤条件：keyword 转义并包裹 ILIKE 通配，空白值忽略；
+/// target 与 exclude_target 互斥校验在此统一拦截。
+fn build_filter(raw: RawFilterParams) -> Result<LogFilter, ApiError> {
+    let levels = raw
+        .levels
+        .as_deref()
+        .and_then(parse_exact_levels)
+        .or_else(|| raw.level.as_deref().and_then(level_set));
+    let exclude_targets: Vec<String> = raw
+        .exclude_target
+        .as_deref()
+        .map(|value| {
+            value
+                .split(',')
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let http_status = raw
+        .http_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(parse_http_status)
+        .transpose()?;
     let filter = LogFilter {
-        levels: level.as_deref().map(level_set).unwrap_or(None),
-        target: target.filter(|value| !value.trim().is_empty()),
-        exclude_target: exclude_target.filter(|value| !value.trim().is_empty()),
-        keyword: keyword
+        levels,
+        target: raw
+            .target
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty()),
+        target_prefix: raw
+            .target_prefix
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty()),
+        exclude_targets,
+        keyword: raw
+            .keyword
             .filter(|value| !value.trim().is_empty())
             .map(|value| format!("%{}%", aries_infra::like::escape_like(value.trim()))),
-        request_id: request_id
+        request_id: raw
+            .request_id
             .filter(|value| !value.trim().is_empty())
             .map(|value| value.trim().to_owned()),
-        start: start.as_deref().map(parse_rfc3339).transpose()?,
-        end: end.as_deref().map(parse_rfc3339).transpose()?,
+        slow_only: raw.slow_only.unwrap_or(false),
+        http_status,
+        start: raw.start.as_deref().map(parse_rfc3339).transpose()?,
+        end: raw.end.as_deref().map(parse_rfc3339).transpose()?,
     };
     // target 与 exclude_target 互斥。
-    if filter.target.is_some() && filter.exclude_target.is_some() {
+    if filter.target.is_some() && !filter.exclude_targets.is_empty() {
         return Err(ApiError::bad_request(
             "INVALID_FILTER",
             "target and exclude_target are mutually exclusive",
@@ -234,12 +328,12 @@ fn build_filter(
     tag = "Admin Logs",
     operation_id = "listLogs",
     summary = "运行日志查询",
-    description = "数据来自 `server_logs` 表（tracing 事件批量落库）。`start`/`end` 按 `ts` 左闭右开过滤，格式 RFC 3339，非法值返回 400 `INVALID_DATE_RANGE`；`target` 与 `exclude_target` 互斥，同用返回 400 `INVALID_FILTER`。默认 OFFSET 分页（`page`/`page_size`）；携带 `cursor`（上一页响应的 `next_cursor`，格式 `<ts unix 纳秒>_<id>`）进入 keyset 分页：仅支持 desc 排序，忽略 `page`，避免深翻页 OFFSET 扫描，`total` 与 `level_counts` 照常返回；游标非法或与 `order=asc` 同用返回 400 `INVALID_CURSOR`。提供 `around_id` 时进入上下文模式：以锚点行的 `ts` 为中心前后各取 `context` 条，忽略分页/时间范围/排序参数，锚点不存在返回 404 `LOG_ENTRY_NOT_FOUND`。仅 Owner（`ManageSettings`）可访问。",
+    description = "数据来自 `server_logs` 表（tracing 事件批量落库）。支持精确多选 `levels`（如 `ERROR,WARN`）或最低级别 `level`、`target`/`target_prefix`/`exclude_target`、`slow_only`、`http_status`（如 `5xx`/`404`）等组合筛选。`start`/`end` 按 `ts` 左闭右开过滤，格式 RFC 3339，非法值返回 400 `INVALID_DATE_RANGE`；`target` 与 `exclude_target` 互斥，同用返回 400 `INVALID_FILTER`。默认 OFFSET 分页（`page`/`page_size`）；携带 `cursor` 进入 keyset 分页（仅 desc）。提供 `around_id` 时进入上下文模式：以锚点行的 `ts` 为中心前后各取 `context` 条。仅 Owner（`ManageSettings`）可访问。",
     security(("cookieAuth" = [])),
     params(LogListParams),
     responses(
         (status = 200, description = "运行日志分页，附最近 24 小时各级别条数", body = LogPageResponse),
-        (status = 400, description = "时间格式非法、target/exclude_target 同用或游标非法/与 asc 同用", body = crate::openapi::ErrorResponse),
+        (status = 400, description = "时间格式非法、筛选参数冲突或游标非法", body = crate::openapi::ErrorResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无 settings:manage 权限", body = crate::openapi::ErrorResponse),
         (status = 404, description = "上下文模式锚点不存在（LOG_ENTRY_NOT_FOUND）", body = crate::openapi::ErrorResponse),
@@ -251,15 +345,19 @@ pub(crate) async fn list_logs(
     Query(params): Query<LogListParams>,
 ) -> Result<Json<LogPageResponse>, ApiError> {
     current.require(Permission::ManageSettings)?;
-    let filter = build_filter(
-        params.level,
-        params.target,
-        params.exclude_target,
-        params.keyword,
-        params.request_id,
-        params.start,
-        params.end,
-    )?;
+    let filter = build_filter(RawFilterParams {
+        level: params.level,
+        levels: params.levels,
+        target: params.target,
+        target_prefix: params.target_prefix,
+        exclude_target: params.exclude_target,
+        keyword: params.keyword,
+        request_id: params.request_id,
+        slow_only: params.slow_only,
+        http_status: params.http_status,
+        start: params.start,
+        end: params.end,
+    })?;
 
     let page = params.page.max(1);
     let page_size = params.page_size.clamp(1, 200);
@@ -313,13 +411,27 @@ pub(crate) async fn list_logs(
 }
 
 // ============================================================
-// 分桶统计
+// 分桶统计（连续补零 + 联动筛选）
 // ============================================================
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub(crate) struct LogStatsParams {
-    /// 统计窗口（小时）：默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。
+    /// 统计窗口（小时）：未传 `start`/`end` 时生效，默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。
     hours: Option<u32>,
+    /// 最低级别过滤（与 `levels` 同时传入时 `levels` 优先）。
+    level: Option<String>,
+    /// 精确级别多选（逗号分隔）。
+    levels: Option<String>,
+    target: Option<String>,
+    target_prefix: Option<String>,
+    exclude_target: Option<String>,
+    keyword: Option<String>,
+    request_id: Option<String>,
+    slow_only: Option<bool>,
+    http_status: Option<String>,
+    /// 自定义时间窗口（RFC 3339，左闭右开）；与 `end` 同时提供时按跨度自适应分桶步长。
+    start: Option<String>,
+    end: Option<String>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -333,23 +445,28 @@ pub(crate) struct LogStatsBucketResponse {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct LogStatsResponse {
     hours: u32,
+    /// 每个分桶的步长（秒），前端据此展示桶时间段与支持点击下钻。
+    bucket_seconds: u64,
     buckets: Vec<LogStatsBucketResponse>,
+    /// 当前筛选窗口下（忽略级别条件）各级别条数，用于级别分面筛选卡片。
+    level_counts: LogLevelCountsResponse,
     /// 运行日志 channel 累计丢弃条数（channel 满时丢弃，属可丢弃数据）。
     channel_dropped: u64,
 }
 
-/// 级别趋势图数据：按小时/天分桶聚合，附 channel 丢弃计数。仅 Owner 可访问。
+/// 级别趋势图数据：连续补零分桶聚合 + 当前筛选窗口分面级别计数，附 channel 丢弃计数。仅 Owner 可访问。
 #[utoipa::path(
     get,
     path = "/api/admin/logs/stats",
     tag = "Admin Logs",
     operation_id = "listLogStats",
     summary = "运行日志分桶统计",
-    description = "趋势图数据：`hours` 默认 24、范围 1–168；≤48 小时按小时分桶，>48 小时按天分桶（`date_trunc`）；桶按时间升序，五个级别键恒在（无数据为 0）。仅 Owner（`ManageSettings`）可访问。",
+    description = "趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长（1m–1d），否则以 `hours`（1–168，默认 24）回溯；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。",
     security(("cookieAuth" = [])),
     params(LogStatsParams),
     responses(
         (status = 200, description = "分桶统计", body = LogStatsResponse),
+        (status = 400, description = "时间格式或筛选参数非法", body = crate::openapi::ErrorResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无 settings:manage 权限", body = crate::openapi::ErrorResponse),
     )
@@ -361,11 +478,26 @@ pub(crate) async fn list_log_stats(
 ) -> Result<Json<LogStatsResponse>, ApiError> {
     current.require(Permission::ManageSettings)?;
     let hours = params.hours.unwrap_or(24).clamp(1, 168);
-    let buckets = state.logs.stats(hours).await?;
+    let filter = build_filter(RawFilterParams {
+        level: params.level,
+        levels: params.levels,
+        target: params.target,
+        target_prefix: params.target_prefix,
+        exclude_target: params.exclude_target,
+        keyword: params.keyword,
+        request_id: params.request_id,
+        slow_only: params.slow_only,
+        http_status: params.http_status,
+        start: params.start,
+        end: params.end,
+    })?;
+    let stats = state.logs.stats(&filter, hours).await?;
 
     Ok(Json(LogStatsResponse {
         hours,
-        buckets: buckets
+        bucket_seconds: stats.bucket_seconds,
+        buckets: stats
+            .buckets
             .into_iter()
             .map(|bucket| LogStatsBucketResponse {
                 bucket: bucket
@@ -375,8 +507,176 @@ pub(crate) async fn list_log_stats(
                 counts: bucket.counts.into(),
             })
             .collect(),
+        level_counts: stats.level_counts.into(),
         channel_dropped: state.log_handle.dropped_count(),
     }))
+}
+
+// ============================================================
+// 日志导出（JSONL / CSV / 纯文本）
+// ============================================================
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+pub(crate) struct LogExportParams {
+    /// 导出格式：`jsonl`（默认）、`csv` 或 `text`。
+    format: Option<String>,
+    /// 导出条数上限：默认 1000，范围 1–5000。
+    limit: Option<u32>,
+    /// 排序方向：`asc` 或 `desc`（默认 `desc`）。
+    order: Option<String>,
+    level: Option<String>,
+    levels: Option<String>,
+    target: Option<String>,
+    target_prefix: Option<String>,
+    exclude_target: Option<String>,
+    keyword: Option<String>,
+    request_id: Option<String>,
+    slow_only: Option<bool>,
+    http_status: Option<String>,
+    start: Option<String>,
+    end: Option<String>,
+}
+
+/// CSV 字段转义：含逗号、双引号或换行时包裹双引号并双写内部引号。
+fn csv_escape(value: &str) -> String {
+    if value.contains([',', '"', '\n', '\r']) {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_owned()
+    }
+}
+
+/// 导出符合筛选条件的运行日志（JSONL / CSV / 纯文本，单次上限 5000 条）。仅 Owner 可访问。
+#[utoipa::path(
+    get,
+    path = "/api/admin/logs/export",
+    tag = "Admin Logs",
+    operation_id = "exportLogs",
+    summary = "导出运行日志",
+    description = "按当前筛选条件导出最多 5000 条运行日志，支持 `jsonl`（默认）、`csv` 与 `text` 三种格式，响应携带 `Content-Disposition: attachment` 供浏览器直接下载。仅 Owner（`ManageSettings`）可访问。",
+    security(("cookieAuth" = [])),
+    params(LogExportParams),
+    responses(
+        (status = 200, description = "导出文件内容", content_type = "text/plain", body = String),
+        (status = 400, description = "筛选条件或格式非法", body = crate::openapi::ErrorResponse),
+        (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "无 settings:manage 权限", body = crate::openapi::ErrorResponse),
+    )
+)]
+pub(crate) async fn export_logs(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Query(params): Query<LogExportParams>,
+) -> Result<Response, ApiError> {
+    current.require(Permission::ManageSettings)?;
+    let format = params
+        .format
+        .as_deref()
+        .unwrap_or("jsonl")
+        .trim()
+        .to_ascii_lowercase();
+    let (content_type, ext) = match format.as_str() {
+        "jsonl" => ("application/x-ndjson; charset=utf-8", "jsonl"),
+        "csv" => ("text/csv; charset=utf-8", "csv"),
+        "text" | "txt" => ("text/plain; charset=utf-8", "log"),
+        _ => {
+            return Err(ApiError::bad_request(
+                "INVALID_EXPORT_FORMAT",
+                "format must be 'jsonl', 'csv', or 'text'",
+            ));
+        }
+    };
+    let limit = params.limit.unwrap_or(1000).clamp(1, 5000);
+    let order_asc = params.order.as_deref() == Some("asc");
+    let filter = build_filter(RawFilterParams {
+        level: params.level,
+        levels: params.levels,
+        target: params.target,
+        target_prefix: params.target_prefix,
+        exclude_target: params.exclude_target,
+        keyword: params.keyword,
+        request_id: params.request_id,
+        slow_only: params.slow_only,
+        http_status: params.http_status,
+        start: params.start,
+        end: params.end,
+    })?;
+
+    let entries = state
+        .logs
+        .list_for_export(&filter, order_asc, limit)
+        .await?;
+    let items: Vec<LogItem> = entries.into_iter().map(entry_to_item).collect();
+
+    let mut body = String::new();
+    match ext {
+        "jsonl" => {
+            for item in &items {
+                if let Ok(line) = serde_json::to_string(item) {
+                    body.push_str(&line);
+                    body.push('\n');
+                }
+            }
+        }
+        "csv" => {
+            body.push_str("id,ts,level,target,request_id,span_name,message,fields\n");
+            for item in &items {
+                let fields_str = serde_json::to_string(&item.fields).unwrap_or_default();
+                let row = [
+                    item.id.to_string(),
+                    csv_escape(&item.ts),
+                    csv_escape(&item.level),
+                    csv_escape(&item.target),
+                    csv_escape(item.request_id.as_deref().unwrap_or("")),
+                    csv_escape(item.span_name.as_deref().unwrap_or("")),
+                    csv_escape(&item.message),
+                    csv_escape(&fields_str),
+                ]
+                .join(",");
+                body.push_str(&row);
+                body.push('\n');
+            }
+        }
+        _ => {
+            for item in &items {
+                let req = item
+                    .request_id
+                    .as_deref()
+                    .map(|id| format!(" req={id}"))
+                    .unwrap_or_default();
+                let fields_str = if item.fields.as_object().is_some_and(|m| !m.is_empty()) {
+                    format!(" {}", item.fields)
+                } else {
+                    String::new()
+                };
+                let msg = if item.message.is_empty() {
+                    item.fields
+                        .get("summary")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("")
+                } else {
+                    &item.message
+                };
+                body.push_str(&format!(
+                    "{} {:<5} [{}]{} {}{}\n",
+                    item.ts, item.level, item.target, req, msg, fields_str
+                ));
+            }
+        }
+    }
+
+    let stamp = OffsetDateTime::now_utc().unix_timestamp();
+    let filename = format!("aries-logs-{stamp}.{ext}");
+    let mut response = body.into_response();
+    if let Ok(val) = HeaderValue::from_str(content_type) {
+        response.headers_mut().insert(header::CONTENT_TYPE, val);
+    }
+    if let Ok(val) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_DISPOSITION, val);
+    }
+    Ok(response)
 }
 
 /// 已出现过的 tracing target 去重列表（筛选下拉用）。仅 Owner 可访问。
@@ -570,11 +870,16 @@ pub(crate) async fn set_filter_override(
 pub(crate) struct LogTailParams {
     /// 最低级别（同列表语义：WARN 含 WARN+ERROR）。
     level: Option<String>,
+    /// 精确级别多选（逗号分隔）。
+    levels: Option<String>,
     target: Option<String>,
-    /// 精确排除该 target（与 target 互斥）。
+    target_prefix: Option<String>,
+    /// 排除来源模块（逗号分隔，与 target 互斥）。
     exclude_target: Option<String>,
     keyword: Option<String>,
     request_id: Option<String>,
+    slow_only: Option<bool>,
+    http_status: Option<String>,
 }
 
 /// 每轮拉取的最大条数：突发高峰时分批推送，避免单条 SSE 消息过大。
@@ -615,15 +920,19 @@ pub(crate) async fn tail_logs(
     use axum::response::sse::Event;
 
     current.require(Permission::ManageSettings)?;
-    let filter = build_filter(
-        params.level,
-        params.target,
-        params.exclude_target,
-        params.keyword,
-        params.request_id,
-        None,
-        None,
-    )?;
+    let filter = build_filter(RawFilterParams {
+        level: params.level,
+        levels: params.levels,
+        target: params.target,
+        target_prefix: params.target_prefix,
+        exclude_target: params.exclude_target,
+        keyword: params.keyword,
+        request_id: params.request_id,
+        slow_only: params.slow_only,
+        http_status: params.http_status,
+        start: None,
+        end: None,
+    })?;
 
     // EventSource 断线自动重连时携带 Last-Event-ID（上次收到的 SSE id，即日志行 id）：
     // 从该 id 之后继续推送，补齐断开窗口；头部缺失或解析失败按新连接处理。
