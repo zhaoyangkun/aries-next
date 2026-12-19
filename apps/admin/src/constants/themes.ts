@@ -6,7 +6,7 @@ export type Theme = typeof THEMES[number]
 
 /** 各主题预设的主色（与 @aries/design-tokens/theme.css 和 themes.css 保持一致）。 */
 export const THEME_PRIMARY_COLORS: { theme: Theme, primaryColor: string }[] = [
-  { theme: 'blue', primaryColor: 'oklch(0.57 0.21 260)' },
+  { theme: 'blue', primaryColor: 'oklch(0.56 0.215 277)' },
   { theme: 'zinc', primaryColor: 'oklch(0.205 0 0)' },
   { theme: 'red', primaryColor: 'oklch(0.637 0.237 25.331)' },
   { theme: 'rose', primaryColor: 'oklch(0.645 0.246 16.439)' },
