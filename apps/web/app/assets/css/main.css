@@ -978,7 +978,7 @@
 }
 
 .article-content pre code {
-  @apply bg-transparent p-0 text-inherit;
+  @apply rounded-none border-0 bg-transparent p-0 text-inherit;
 }
 
 /* KaTeX 展示公式：居中、横向溢出可滚动、字号略大于正文 */
