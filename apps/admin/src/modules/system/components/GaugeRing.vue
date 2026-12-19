@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * 环形仪表（SVG）：圆环进度 + 中心内容插槽，参考 Grafana stat panel /
- * 1Panel 资源监控的圆环呈现。从 12 点方向顺时针填充，进度变化带过渡动画。
+ * 1Panel 资源监控的圆环呈现。从 12 点方向顺时针填充，进度变化带过渡动画，
+ * 加载态显示柔和呼吸底环而非突兀归零。
  */
 import { computed } from 'vue'
 
@@ -16,10 +17,13 @@ const props = withDefaults(defineProps<{
   /** 环厚度（px）。 */
   stroke?: number
   tone?: UsageTone
+  /** 首次数据尚未到达时开启柔和占位态。 */
+  loading?: boolean
 }>(), {
-  size: 112,
-  stroke: 10,
+  size: 108,
+  stroke: 9,
   tone: 'ok',
+  loading: false,
 })
 
 // 圆环几何：内缩半个线宽，避免描边被裁切。
@@ -48,9 +52,11 @@ const dashOffset = computed(
         :r="radius"
         fill="none"
         :stroke-width="stroke"
-        class="stroke-muted/40"
+        class="stroke-muted/70 dark:stroke-muted/45"
+        :class="loading ? 'animate-pulse' : ''"
       />
       <circle
+        v-if="!loading"
         :cx="center"
         :cy="center"
         :r="radius"
@@ -59,7 +65,7 @@ const dashOffset = computed(
         stroke-linecap="round"
         :stroke-dasharray="circumference"
         :stroke-dashoffset="dashOffset"
-        class="transition-[stroke-dashoffset] duration-700 ease-out"
+        class="transition-[stroke-dashoffset,stroke] duration-700 ease-out"
         :class="toneRingClass[tone]"
       />
     </svg>
