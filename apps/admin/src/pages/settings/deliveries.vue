@@ -1,22 +1,13 @@
 <script setup lang="ts">
 /** 邮件投递记录页：投递状态筛选与重试观察。 */
 import { onMounted, ref, watch } from 'vue'
+import type { ColumnDef } from '@tanstack/vue-table'
 import dayjs from 'dayjs'
 import { InboxIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { AppDataTablePagination } from '@/shared/components/data-table'
-import AppEmptyState from '@/shared/components/AppEmptyState.vue'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
 import { emailDeliveryApi, type EmailDelivery, type EmailDeliveryStatus } from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
 
@@ -30,12 +21,50 @@ const statusOptions: { value: '' | EmailDeliveryStatus; label: string }[] = [
   { value: 'bounced', label: '退信' },
 ]
 
-const statusBadgeVariant: Record<EmailDeliveryStatus, 'secondary' | 'default' | 'destructive' | 'outline'> = {
+const statusBadgeVariant: Record<EmailDeliveryStatus, 'secondary' | 'success' | 'destructive' | 'warning'> = {
   pending: 'secondary',
-  sent: 'default',
+  sent: 'success',
   failed: 'destructive',
-  bounced: 'outline',
+  bounced: 'warning',
 }
+
+const deliveryColumns: ColumnDef<EmailDelivery, unknown>[] = [
+  {
+    id: 'recipient',
+    header: '收件人',
+    meta: { cellClass: 'text-sm', skeletonClass: 'h-4 w-40' },
+  },
+  {
+    id: 'subject',
+    header: '主题',
+    meta: { cellClass: 'max-w-56 text-sm', skeletonClass: 'h-4 w-44' },
+  },
+  {
+    id: 'template',
+    header: '模板',
+    meta: { headerClass: 'w-28', skeletonClass: 'h-5 w-20 rounded' },
+  },
+  {
+    id: 'status',
+    header: '状态',
+    meta: { headerClass: 'w-24', skeletonClass: 'h-5 w-14 rounded-full' },
+  },
+  {
+    id: 'attempts',
+    header: '尝试次数',
+    meta: { headerClass: 'w-24 text-right', cellClass: 'text-right text-xs tabular-nums text-muted-foreground', skeletonClass: 'ml-auto h-4 w-10' },
+  },
+  {
+    id: 'error',
+    header: '最近错误',
+    meta: { cellClass: 'max-w-48', skeletonClass: 'h-4 w-24' },
+  },
+  {
+    id: 'created_at',
+    header: '创建时间',
+    meta: { headerClass: 'w-44 text-right', cellClass: 'whitespace-nowrap text-right text-xs tabular-nums text-muted-foreground', skeletonClass: 'ml-auto h-4 w-32' },
+  },
+]
 
 const statusLabel: Record<EmailDeliveryStatus, string> = {
   pending: '待投递',
@@ -100,8 +129,8 @@ onMounted(loadDeliveries)
 
 <template>
   <SettingsLayout title="邮件投递" description="查看评论通知等邮件的投递记录与失败原因。">
-    <Card>
-      <CardHeader class="gap-4">
+    <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader class="gap-3 border-b p-4">
         <div class="flex flex-wrap items-center gap-2">
           <Button
             v-for="option in statusOptions"
@@ -116,66 +145,43 @@ onMounted(loadDeliveries)
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
-
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 6" :key="index" class="h-10 w-full" />
-        </div>
-
-        <AppEmptyState
-          v-else-if="deliveries.length === 0"
-          :icon="InboxIcon"
-          title="没有邮件投递记录"
-          description="发送测试邮件或产生评论回复后，这里会显示投递记录。"
-        />
-
-        <div v-else class="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>收件人</TableHead>
-                <TableHead>主题</TableHead>
-                <TableHead class="w-28">模板</TableHead>
-                <TableHead class="w-20">状态</TableHead>
-                <TableHead class="w-24">尝试次数</TableHead>
-                <TableHead>最近错误</TableHead>
-                <TableHead class="w-40">创建时间</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow v-for="delivery in deliveries" :key="delivery.id">
-                <TableCell class="text-sm">{{ delivery.recipient_email }}</TableCell>
-                <TableCell class="max-w-56 truncate text-sm" :title="delivery.subject">
-                  {{ delivery.subject }}
-                </TableCell>
-                <TableCell>
-                  <code class="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">{{ delivery.template }}</code>
-                </TableCell>
-                <TableCell>
-                  <Badge :variant="statusBadgeVariant[delivery.status]">{{ statusLabel[delivery.status] }}</Badge>
-                </TableCell>
-                <TableCell class="text-xs tabular-nums text-muted-foreground">
-                  {{ delivery.attempts }}/{{ delivery.max_attempts }}
-                </TableCell>
-                <TableCell class="max-w-48">
-                  <span
-                    v-if="delivery.last_error"
-                    class="block truncate text-xs text-destructive"
-                    :title="delivery.last_error"
-                  >
-                    {{ delivery.last_error }}
-                  </span>
-                  <span v-else class="text-xs text-muted-foreground">-</span>
-                </TableCell>
-                <TableCell class="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                  {{ formatTime(delivery.created_at) }}
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </div>
+        <AppDataTable
+          :data="deliveries"
+          :columns="deliveryColumns"
+          :loading="loading"
+          :error="error"
+          :row-key="(row: EmailDelivery) => row.id"
+          :skeleton-rows="6"
+          :empty-icon="InboxIcon"
+          empty-title="没有邮件投递记录"
+          empty-description="发送测试邮件或产生评论回复后，这里会显示投递记录。"
+          @retry="loadDeliveries"
+        >
+          <template #cell-recipient="{ row }">{{ row.recipient_email }}</template>
+          <template #cell-subject="{ row }">
+            <span class="block truncate" :title="row.subject">{{ row.subject }}</span>
+          </template>
+          <template #cell-template="{ row }">
+            <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ row.template }}</code>
+          </template>
+          <template #cell-status="{ row }">
+            <Badge :variant="statusBadgeVariant[row.status]">{{ statusLabel[row.status] }}</Badge>
+          </template>
+          <template #cell-attempts="{ row }">{{ row.attempts }}/{{ row.max_attempts }}</template>
+          <template #cell-error="{ row }">
+            <span
+              v-if="row.last_error"
+              class="block truncate text-xs text-destructive"
+              :title="row.last_error"
+            >
+              {{ row.last_error }}
+            </span>
+            <span v-else class="text-xs text-muted-foreground">-</span>
+          </template>
+          <template #cell-created_at="{ row }">{{ formatTime(row.created_at) }}</template>
+        </AppDataTable>
       </CardContent>
-      <div class="border-t p-4">
+      <CardFooter class="h-auto border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"
@@ -183,7 +189,7 @@ onMounted(loadDeliveries)
           :loading="loading"
           unit="条记录"
         />
-      </div>
+      </CardFooter>
     </Card>
   </SettingsLayout>
 </template>

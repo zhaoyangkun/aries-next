@@ -12,6 +12,14 @@ import { formatBitrate, formatBytes, formatDuration, formatPercent, formatRate, 
 import { groupProcesses, sortProcessGroups } from '@/modules/system/utils/processes'
 import type { ProcessGroup } from '@/modules/system/utils/processes'
 import { AppDataTablePagination } from '@/shared/components/data-table'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { getApiError } from '@/shared/api/client'
 
 // 实时序列保留点数：5s × 120 = 最近 10 分钟。
@@ -629,8 +637,8 @@ onBeforeUnmount(() => {
         </div>
 
         <!-- 进程 Top：10s 轮询（服务端 15s 缓存），表头点击排序。 -->
-        <Card>
-          <CardHeader class="flex flex-row items-center gap-3 space-y-0 pb-3">
+        <Card class="gap-0 overflow-hidden py-0 shadow-none">
+          <CardHeader class="flex flex-row items-center gap-3 space-y-0 border-b p-4">
             <div class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <CpuIcon class="size-4" />
             </div>
@@ -641,79 +649,90 @@ onBeforeUnmount(() => {
               </p>
             </div>
           </CardHeader>
-          <CardContent>
-            <div v-if="processes.length === 0" class="py-6 text-center text-sm text-muted-foreground">
-              <Skeleton v-if="processesLoading" class="mx-auto h-5 w-48" />
-              <template v-else>暂无进程数据</template>
-            </div>
-            <div v-else class="overflow-x-auto">
-              <table class="w-full text-sm">
-                <thead>
-                  <tr class="border-b text-left text-xs text-muted-foreground">
-                    <th class="pb-2 pr-4 font-medium">
-                      进程
-                    </th>
-                    <th class="pb-2 pr-4 text-right font-medium">
-                      实例
-                    </th>
-                    <th class="pb-2 pr-4 text-right font-medium">
-                      <button
-                        type="button"
-                        class="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
-                        :class="sortKey === 'cpu' ? 'text-foreground' : ''"
-                        :aria-sort="sortKey === 'cpu' ? (sortDesc ? 'descending' : 'ascending') : 'none'"
-                        @click="toggleSort('cpu')"
-                      >
-                        CPU 合计
-                        <ArrowDownIcon v-if="sortKey === 'cpu' && sortDesc" class="size-3" />
-                        <ArrowUpIcon v-else-if="sortKey === 'cpu'" class="size-3" />
-                        <ArrowUpDownIcon v-else class="size-3 opacity-40" />
-                      </button>
-                    </th>
-                    <th class="pb-2 text-right font-medium">
-                      <button
-                        type="button"
-                        class="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
-                        :class="sortKey === 'memory' ? 'text-foreground' : ''"
-                        :aria-sort="sortKey === 'memory' ? (sortDesc ? 'descending' : 'ascending') : 'none'"
-                        @click="toggleSort('memory')"
-                      >
-                        内存（RSS）
-                        <ArrowDownIcon v-if="sortKey === 'memory' && sortDesc" class="size-3" />
-                        <ArrowUpIcon v-else-if="sortKey === 'memory'" class="size-3" />
-                        <ArrowUpDownIcon v-else class="size-3 opacity-40" />
-                      </button>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="group in pagedProcesses" :key="group.name || '(未命名)'" class="border-b last:border-0">
-                    <td class="max-w-64 truncate py-2 pr-4 font-medium" :title="group.name">
-                      {{ group.name || '(未命名)' }}
-                    </td>
-                    <td class="py-2 pr-4 text-right tabular-nums text-muted-foreground">
+          <CardContent class="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow class="hover:bg-transparent">
+                  <TableHead>进程</TableHead>
+                  <TableHead class="w-24 text-right">实例</TableHead>
+                  <TableHead
+                    class="w-32 text-right"
+                    :aria-sort="sortKey === 'cpu' ? (sortDesc ? 'descending' : 'ascending') : 'none'"
+                  >
+                    <button
+                      type="button"
+                      class="-mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
+                      :class="sortKey === 'cpu' ? 'text-foreground' : ''"
+                      @click="toggleSort('cpu')"
+                    >
+                      CPU 合计
+                      <ArrowDownIcon v-if="sortKey === 'cpu' && sortDesc" class="size-3.5 text-primary" />
+                      <ArrowUpIcon v-else-if="sortKey === 'cpu'" class="size-3.5 text-primary" />
+                      <ArrowUpDownIcon v-else class="size-3.5 text-muted-foreground/50" />
+                    </button>
+                  </TableHead>
+                  <TableHead
+                    class="w-36 text-right"
+                    :aria-sort="sortKey === 'memory' ? (sortDesc ? 'descending' : 'ascending') : 'none'"
+                  >
+                    <button
+                      type="button"
+                      class="-mx-1.5 inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-muted hover:text-foreground"
+                      :class="sortKey === 'memory' ? 'text-foreground' : ''"
+                      @click="toggleSort('memory')"
+                    >
+                      内存（RSS）
+                      <ArrowDownIcon v-if="sortKey === 'memory' && sortDesc" class="size-3.5 text-primary" />
+                      <ArrowUpIcon v-else-if="sortKey === 'memory'" class="size-3.5 text-primary" />
+                      <ArrowUpDownIcon v-else class="size-3.5 text-muted-foreground/50" />
+                    </button>
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                <template v-if="processes.length === 0 && processesLoading">
+                  <TableRow v-for="index in 5" :key="index" aria-hidden="true" class="hover:bg-transparent">
+                    <TableCell class="py-2.5"><Skeleton class="h-4 w-44" /></TableCell>
+                    <TableCell class="py-2.5"><Skeleton class="ml-auto h-4 w-10" /></TableCell>
+                    <TableCell class="py-2.5"><Skeleton class="ml-auto h-4 w-14" /></TableCell>
+                    <TableCell class="py-2.5"><Skeleton class="ml-auto h-4 w-16" /></TableCell>
+                  </TableRow>
+                </template>
+                <TableRow v-else-if="processes.length === 0" class="hover:bg-transparent">
+                  <TableCell colspan="4" class="h-32 text-center text-sm text-muted-foreground">
+                    暂无进程数据
+                  </TableCell>
+                </TableRow>
+                <template v-else>
+                  <TableRow v-for="group in pagedProcesses" :key="group.name || '(未命名)'">
+                    <TableCell class="max-w-64 py-2.5 font-medium">
+                      <span class="block truncate" :title="group.name">
+                        {{ group.name || '(未命名)' }}
+                      </span>
+                    </TableCell>
+                    <TableCell class="py-2.5 text-right tabular-nums text-muted-foreground">
                       <span :title="processGroupTitle(group)">
                         {{ group.count > 1 ? `×${group.count}` : group.pids[0] }}
                       </span>
-                    </td>
-                    <td
-                      class="py-2 pr-4 text-right tabular-nums"
+                    </TableCell>
+                    <TableCell
+                      class="py-2.5 text-right tabular-nums"
                       :class="toneTextClass[usageTone(group.cpu_percent)]"
                     >
                       {{ formatPercent(group.cpu_percent) }}
-                    </td>
-                    <td
-                      class="py-2 text-right tabular-nums"
+                    </TableCell>
+                    <TableCell
+                      class="py-2.5 text-right tabular-nums"
                       :title="group.count > 1 ? '同名进程共享内存，取组内最大 RSS 近似物理占用' : undefined"
                     >
                       {{ formatBytes(group.memory_bytes) }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                    </TableCell>
+                  </TableRow>
+                </template>
+              </TableBody>
+            </Table>
           </CardContent>
-          <CardFooter v-if="sortedProcesses.length > 0" class="h-auto">
+          <CardFooter v-if="sortedProcesses.length > 0" class="h-auto border-t px-4 py-3">
             <AppDataTablePagination
               v-model:page="processPage"
               v-model:page-size="processPageSize"

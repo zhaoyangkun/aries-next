@@ -3,6 +3,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import dayjs from 'dayjs'
 import {
+  AlertCircleIcon,
   AlignHorizontalDistributeCenterIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -12,6 +13,7 @@ import {
   DatabaseIcon,
   EyeOffIcon,
   RadioIcon,
+  RefreshCwIcon,
   SearchIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
@@ -19,9 +21,10 @@ import {
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader } from '@/components/ui/card'
+import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -528,8 +531,8 @@ function sqlParameters(entry: LogEntry) {
 }
 
 // 展开详情的 fields：SQL 日志的语句/摘要/参数已单独渲染，从 JSON 中剔除避免重复。
-function displayFields(entry: LogEntry) {
-  if (!sqlStatement(entry))
+function displayFields(entry: LogEntry, hasSql: boolean) {
+  if (!hasSql)
     return entry.fields
   const {
     'db.statement': _statement,
@@ -539,6 +542,24 @@ function displayFields(entry: LogEntry) {
   } = entry.fields
   return rest
 }
+
+// 预计算行展示字段，避免模板中反复调用解析函数。
+const logRows = computed(() =>
+  logs.value.map((entry) => {
+    const sql = sqlStatement(entry)
+    const fields = displayFields(entry, Boolean(sql))
+    return {
+      entry,
+      timeText: formatTime(entry.ts),
+      message: rowMessage(entry),
+      requestLine: httpRequestLine(entry),
+      sql,
+      sqlParams: sqlParameters(entry),
+      fields,
+      hasFields: Object.keys(fields).length > 0,
+    }
+  }),
+)
 
 // 复制反馈：copiedKey 标记刚复制的目标（如 sql-12 / req-12 / json-12），2 秒后复位。
 const copiedKey = ref('')
@@ -689,8 +710,8 @@ async function clearFilterOverride() {
       </div>
     </div>
 
-    <Card>
-      <CardHeader class="gap-4">
+    <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader class="gap-4 border-b p-4">
         <div class="flex flex-wrap items-end gap-3">
           <div class="grid w-36 gap-2">
             <Label for="log-level">级别（最低）</Label>
@@ -885,23 +906,17 @@ async function clearFilterOverride() {
             退出上下文视图
           </Button>
         </div>
-        <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
-
-        <div v-if="loading" class="space-y-2 p-4">
-          <div v-for="index in 6" :key="index" class="h-10 w-full rounded-md bg-muted/60" />
-        </div>
-
-        <AppEmptyState
-          v-else-if="logs.length === 0"
-          :icon="SquareTerminalIcon"
-          title="没有匹配的日志"
-          description="调整筛选条件后重新查询。"
-        />
-
-        <div v-else class="overflow-x-auto">
+        <div class="relative">
+          <div
+            v-if="loading && logs.length > 0"
+            aria-hidden="true"
+            class="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-primary/15"
+          >
+            <div class="h-full w-1/3 animate-pulse rounded-full bg-primary/70" />
+          </div>
           <Table>
             <TableHeader>
-              <TableRow>
+              <TableRow class="hover:bg-transparent">
                 <TableHead class="w-40">时间</TableHead>
                 <TableHead class="w-20">级别</TableHead>
                 <TableHead class="w-48">来源</TableHead>
@@ -910,120 +925,159 @@ async function clearFilterOverride() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              <template v-for="entry in logs" :key="entry.id">
-                <TableRow class="cursor-pointer" @click="toggleExpand(entry)">
-                  <TableCell class="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                    {{ formatTime(entry.ts) }}
-                  </TableCell>
-                  <TableCell>
-                    <Badge :class="levelMeta[entry.level].badgeClass" class="text-xs">
-                      {{ entry.level }}
-                    </Badge>
-                  </TableCell>
-                  <TableCell class="max-w-48 truncate font-mono text-xs text-muted-foreground" :title="entry.target">
-                    {{ entry.target }}
-                  </TableCell>
-                  <TableCell class="max-w-md">
-                    <span class="block truncate text-xs" :class="entry.message ? '' : 'font-mono'" :title="rowMessage(entry)">
-                      {{ rowMessage(entry) }}
-                    </span>
-                    <span
-                      v-if="httpRequestLine(entry)"
-                      class="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground"
-                      :title="httpRequestLine(entry)"
-                    >
-                      {{ httpRequestLine(entry) }}
-                    </span>
-                  </TableCell>
-                  <TableCell>
-                    <ChevronDownIcon
-                      class="size-4 text-muted-foreground transition-transform"
-                      :class="expandedId === entry.id ? 'rotate-180' : ''"
-                    />
-                  </TableCell>
-                </TableRow>
-                <TableRow v-if="expandedId === entry.id" class="bg-muted/30 hover:bg-muted/30">
-                  <TableCell colspan="5" class="p-4">
-                    <p v-if="rowMessage(entry)" class="mb-3 whitespace-pre-wrap break-all text-xs leading-5">{{ rowMessage(entry) }}</p>
-                    <!-- SQL 日志：完整语句单独高亮渲染（highlightSql 输出已转义的安全 HTML），附复制与绑定参数。 -->
-                    <div v-if="sqlStatement(entry)" class="relative mb-3">
-                      <pre
-                        class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
-                        v-html="highlightSql(sqlStatement(entry))"
-                      />
-                      <button
-                        type="button"
-                        class="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        :title="copiedKey === `sql-${entry.id}` ? '已复制' : '复制 SQL'"
-                        @click.stop="copyText(`sql-${entry.id}`, sqlStatement(entry))"
-                      >
-                        <CheckIcon v-if="copiedKey === `sql-${entry.id}`" class="size-3.5 text-emerald-600" />
-                        <CopyIcon v-else class="size-3.5" />
-                      </button>
-                      <p
-                        v-if="sqlParameters(entry)"
-                        class="mt-1.5 break-all font-mono text-[11px] text-muted-foreground"
-                        :title="sqlParameters(entry)"
-                      >
-                        参数 {{ sqlParameters(entry) }}
-                      </p>
-                    </div>
-                    <dl class="grid gap-2 text-xs sm:grid-cols-2">
-                      <div v-if="entry.span_name" class="flex gap-2">
-                        <dt class="shrink-0 text-muted-foreground">Span</dt>
-                        <dd class="font-mono">{{ entry.span_name }}</dd>
-                      </div>
-                      <div v-if="entry.request_id" class="flex items-center gap-2">
-                        <dt class="shrink-0 text-muted-foreground">Request ID</dt>
-                        <dd class="font-mono">{{ entry.request_id }}</dd>
-                        <button
-                          type="button"
-                          class="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          :title="copiedKey === `req-${entry.id}` ? '已复制' : '复制 Request ID'"
-                          @click.stop="copyText(`req-${entry.id}`, entry.request_id!)"
-                        >
-                          <CheckIcon v-if="copiedKey === `req-${entry.id}`" class="size-3 text-emerald-600" />
-                          <CopyIcon v-else class="size-3" />
-                        </button>
-                        <!-- 点击行会展开/收起，链路入口需阻止冒泡。 -->
-                        <button
-                          v-if="traceRequestId !== entry.request_id"
-                          type="button"
-                          class="shrink-0 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
-                          @click.stop="enterTrace(entry.request_id!)"
-                        >
-                          查看请求链路
-                        </button>
-                      </div>
-                    </dl>
-                    <!-- fields 的 JSON 高亮（highlightJson 输出已转义的安全 HTML），附复制。 -->
-                    <div v-if="Object.keys(displayFields(entry)).length > 0" class="relative mt-3">
-                      <pre
-                        class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
-                        v-html="highlightJson(displayFields(entry))"
-                      />
-                      <button
-                        type="button"
-                        class="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                        :title="copiedKey === `json-${entry.id}` ? '已复制' : '复制字段 JSON'"
-                        @click.stop="copyText(`json-${entry.id}`, JSON.stringify(displayFields(entry), null, 2))"
-                      >
-                        <CheckIcon v-if="copiedKey === `json-${entry.id}`" class="size-3.5 text-emerald-600" />
-                        <CopyIcon v-else class="size-3.5" />
-                      </button>
-                    </div>
-                    <div v-if="!contextAnchor" class="mt-3">
-                      <button
-                        type="button"
-                        class="font-medium text-xs text-primary underline underline-offset-2 hover:text-primary/80"
-                        @click.stop="enterContext(entry)"
-                      >
-                        查看前后上下文
-                      </button>
-                    </div>
-                  </TableCell>
+              <template v-if="loading && logs.length === 0">
+                <TableRow v-for="index in 6" :key="index" aria-hidden="true" class="hover:bg-transparent">
+                  <TableCell class="py-2.5"><Skeleton class="h-4 w-32" /></TableCell>
+                  <TableCell class="py-2.5"><Skeleton class="h-5 w-12 rounded-full" /></TableCell>
+                  <TableCell class="py-2.5"><Skeleton class="h-4 w-36" /></TableCell>
+                  <TableCell class="py-2.5"><Skeleton class="h-4 w-3/4 max-w-80" /></TableCell>
+                  <TableCell class="py-2.5"><Skeleton class="ml-auto size-4 rounded" /></TableCell>
                 </TableRow>
               </template>
+              <TableRow v-else-if="error" class="hover:bg-transparent">
+                <TableCell colspan="5" class="h-52 text-center">
+                  <div class="mx-auto flex max-w-sm flex-col items-center gap-2.5">
+                    <div class="flex size-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
+                      <AlertCircleIcon class="size-5" />
+                    </div>
+                    <p class="text-sm font-medium text-foreground">{{ error }}</p>
+                    <Button variant="outline" size="sm" @click="loadLogs()">
+                      <RefreshCwIcon class="size-3.5" />
+                      重试
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+              <template v-else-if="logRows.length">
+                <template v-for="row in logRows" :key="row.entry.id">
+                  <TableRow
+                    class="cursor-pointer"
+                    :class="loading ? 'pointer-events-none opacity-60 transition-opacity duration-150' : undefined"
+                    @click="toggleExpand(row.entry)"
+                  >
+                    <TableCell class="whitespace-nowrap py-2.5 text-xs tabular-nums text-muted-foreground">
+                      {{ row.timeText }}
+                    </TableCell>
+                    <TableCell class="py-2.5">
+                      <Badge :class="levelMeta[row.entry.level].badgeClass" class="text-xs">
+                        {{ row.entry.level }}
+                      </Badge>
+                    </TableCell>
+                    <TableCell class="max-w-48 truncate py-2.5 font-mono text-xs text-muted-foreground" :title="row.entry.target">
+                      {{ row.entry.target }}
+                    </TableCell>
+                    <TableCell class="max-w-md py-2.5">
+                      <span class="block truncate text-xs" :class="row.entry.message ? '' : 'font-mono'" :title="row.message">
+                        {{ row.message }}
+                      </span>
+                      <span
+                        v-if="row.requestLine"
+                        class="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground"
+                        :title="row.requestLine"
+                      >
+                        {{ row.requestLine }}
+                      </span>
+                    </TableCell>
+                    <TableCell class="py-2.5">
+                      <ChevronDownIcon
+                        class="size-4 text-muted-foreground transition-transform"
+                        :class="expandedId === row.entry.id ? 'rotate-180' : ''"
+                      />
+                    </TableCell>
+                  </TableRow>
+                  <TableRow v-if="expandedId === row.entry.id" class="bg-muted/30 hover:bg-muted/30">
+                    <TableCell colspan="5" class="p-4">
+                      <p v-if="row.message" class="mb-3 whitespace-pre-wrap break-all text-xs leading-5">{{ row.message }}</p>
+                      <!-- SQL 日志：完整语句单独高亮渲染（highlightSql 输出已转义的安全 HTML），附复制与绑定参数。 -->
+                      <div v-if="row.sql" class="relative mb-3">
+                        <pre
+                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
+                          v-html="highlightSql(row.sql)"
+                        />
+                        <button
+                          type="button"
+                          class="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          :title="copiedKey === `sql-${row.entry.id}` ? '已复制' : '复制 SQL'"
+                          @click.stop="copyText(`sql-${row.entry.id}`, row.sql)"
+                        >
+                          <CheckIcon v-if="copiedKey === `sql-${row.entry.id}`" class="size-3.5 text-emerald-600" />
+                          <CopyIcon v-else class="size-3.5" />
+                        </button>
+                        <p
+                          v-if="row.sqlParams"
+                          class="mt-1.5 break-all font-mono text-[11px] text-muted-foreground"
+                          :title="row.sqlParams"
+                        >
+                          参数 {{ row.sqlParams }}
+                        </p>
+                      </div>
+                      <dl class="grid gap-2 text-xs sm:grid-cols-2">
+                        <div v-if="row.entry.span_name" class="flex gap-2">
+                          <dt class="shrink-0 text-muted-foreground">Span</dt>
+                          <dd class="font-mono">{{ row.entry.span_name }}</dd>
+                        </div>
+                        <div v-if="row.entry.request_id" class="flex items-center gap-2">
+                          <dt class="shrink-0 text-muted-foreground">Request ID</dt>
+                          <dd class="font-mono">{{ row.entry.request_id }}</dd>
+                          <button
+                            type="button"
+                            class="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            :title="copiedKey === `req-${row.entry.id}` ? '已复制' : '复制 Request ID'"
+                            @click.stop="copyText(`req-${row.entry.id}`, row.entry.request_id!)"
+                          >
+                            <CheckIcon v-if="copiedKey === `req-${row.entry.id}`" class="size-3 text-emerald-600" />
+                            <CopyIcon v-else class="size-3" />
+                          </button>
+                          <!-- 点击行会展开/收起，链路入口需阻止冒泡。 -->
+                          <button
+                            v-if="traceRequestId !== row.entry.request_id"
+                            type="button"
+                            class="shrink-0 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+                            @click.stop="enterTrace(row.entry.request_id!)"
+                          >
+                            查看请求链路
+                          </button>
+                        </div>
+                      </dl>
+                      <!-- fields 的 JSON 高亮（highlightJson 输出已转义的安全 HTML），附复制。 -->
+                      <div v-if="row.hasFields" class="relative mt-3">
+                        <pre
+                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
+                          v-html="highlightJson(row.fields)"
+                        />
+                        <button
+                          type="button"
+                          class="absolute right-2 top-2 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                          :title="copiedKey === `json-${row.entry.id}` ? '已复制' : '复制字段 JSON'"
+                          @click.stop="copyText(`json-${row.entry.id}`, JSON.stringify(row.fields, null, 2))"
+                        >
+                          <CheckIcon v-if="copiedKey === `json-${row.entry.id}`" class="size-3.5 text-emerald-600" />
+                          <CopyIcon v-else class="size-3.5" />
+                        </button>
+                      </div>
+                      <div v-if="!contextAnchor" class="mt-3">
+                        <button
+                          type="button"
+                          class="font-medium text-xs text-primary underline underline-offset-2 hover:text-primary/80"
+                          @click.stop="enterContext(row.entry)"
+                        >
+                          查看前后上下文
+                        </button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                </template>
+              </template>
+              <TableRow v-else class="hover:bg-transparent">
+                <TableCell colspan="5" class="p-0">
+                  <AppEmptyState
+                    :icon="SquareTerminalIcon"
+                    title="没有匹配的日志"
+                    description="调整筛选条件后重新查询。"
+                    class="min-h-56"
+                  />
+                </TableCell>
+              </TableRow>
             </TableBody>
           </Table>
         </div>
@@ -1031,7 +1085,7 @@ async function clearFilterOverride() {
       <!-- 上下文模式下分页被服务端忽略，隐藏分页控件。
            主列表（desc）为 keyset 游标分页：只有上一页/下一页，无页码跳转（深翻页走索引）；
            链路视图（asc）同控件复用，内部走 OFFSET 页码。 -->
-      <div v-if="!contextAnchor" class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t p-4">
+      <CardFooter v-if="!contextAnchor" class="h-auto flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t px-4 py-3">
         <p class="text-xs text-muted-foreground">共 {{ total }} 条日志</p>
         <Select
           :model-value="String(pageSize)"
@@ -1072,7 +1126,7 @@ async function clearFilterOverride() {
             <ChevronRightIcon />
           </Button>
         </div>
-      </div>
+      </CardFooter>
     </Card>
   </BasicPage>
 </template>

@@ -10,5 +10,7 @@ declare module '@tanstack/vue-table' {
     cellClass?: string
     /** 列显示控制里展示的名称；缺省用列 id。 */
     toggleLabel?: string
+    /** 骨架屏占位条样式（如宽度/圆角/对齐），缺省用通用占位条。 */
+    skeletonClass?: string
   }
 }

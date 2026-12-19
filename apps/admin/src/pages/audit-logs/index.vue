@@ -1,23 +1,14 @@
 <script setup lang="ts">
 /** 审计日志页：操作记录的多条件筛选与分页查询。 */
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import type { ColumnDef } from '@tanstack/vue-table'
 import dayjs from 'dayjs'
 import { ScrollTextIcon, SearchIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
-import { AppDataTablePagination } from '@/shared/components/data-table'
-import AppEmptyState from '@/shared/components/AppEmptyState.vue'
+import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
 import { BasicPage } from '@/components/global-layout'
 import { auditApi, type AuditLog } from '@/modules/audit/api/audit'
 import { getApiError } from '@/shared/api/client'
@@ -92,6 +83,54 @@ function targetLabel(log: AuditLog) {
   return `${log.target_type} #${log.target_id}`
 }
 
+interface AuditLogRow {
+  id: number
+  timeText: string
+  actorText: string
+  action: string
+  targetText: string
+  metadataText: string
+}
+
+const auditRows = computed<AuditLogRow[]>(() =>
+  logs.value.map((log) => ({
+    id: log.id,
+    timeText: formatTime(log.created_at),
+    actorText: log.actor_username ?? (log.actor_user_id ? `用户 #${log.actor_user_id}` : '系统'),
+    action: log.action,
+    targetText: targetLabel(log),
+    metadataText: JSON.stringify(log.metadata),
+  })),
+)
+
+const auditColumns: ColumnDef<AuditLogRow, unknown>[] = [
+  {
+    id: 'time',
+    header: '时间',
+    meta: { headerClass: 'w-44', cellClass: 'whitespace-nowrap text-xs tabular-nums text-muted-foreground', skeletonClass: 'h-4 w-32' },
+  },
+  {
+    id: 'actor',
+    header: '操作人',
+    meta: { headerClass: 'w-28', cellClass: 'text-sm', skeletonClass: 'h-4 w-16' },
+  },
+  {
+    id: 'action',
+    header: '动作',
+    meta: { headerClass: 'w-48', skeletonClass: 'h-5 w-32 rounded' },
+  },
+  {
+    id: 'target',
+    header: '目标',
+    meta: { headerClass: 'w-32', cellClass: 'text-xs text-muted-foreground', skeletonClass: 'h-4 w-20' },
+  },
+  {
+    id: 'metadata',
+    header: '详情',
+    meta: { cellClass: 'max-w-md', skeletonClass: 'h-4 w-3/4 max-w-80' },
+  },
+]
+
 // 翻页与每页数量变化时重新请求；pageSize 变化且不在第一页时先回到第一页（由 page 变化触发加载）。
 watch([page, pageSize], ([currentPage, currentSize], [_previousPage, previousSize]) => {
   if (currentSize !== previousSize && currentPage !== 1) {
@@ -106,8 +145,8 @@ onMounted(loadLogs)
 
 <template>
   <BasicPage title="审计日志" description="查询管理端敏感操作记录，仅 Owner 可见。">
-    <Card>
-      <CardHeader class="gap-4">
+    <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <CardHeader class="gap-4 border-b p-4">
         <div class="flex flex-wrap items-end gap-3">
           <div class="grid w-40 gap-2">
             <Label for="audit-action">动作</Label>
@@ -167,53 +206,32 @@ onMounted(loadLogs)
         </div>
       </CardHeader>
       <CardContent class="p-0">
-        <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
-
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 6" :key="index" class="h-10 w-full" />
-        </div>
-
-        <AppEmptyState
-          v-else-if="logs.length === 0"
-          :icon="ScrollTextIcon"
-          title="没有匹配的审计记录"
-          description="调整筛选条件后重新查询。"
-        />
-
-        <div v-else class="overflow-x-auto">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead class="w-44">时间</TableHead>
-                <TableHead class="w-28">操作人</TableHead>
-                <TableHead>动作</TableHead>
-                <TableHead class="w-32">目标</TableHead>
-                <TableHead>详情</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              <TableRow v-for="log in logs" :key="log.id">
-                <TableCell class="whitespace-nowrap text-xs tabular-nums text-muted-foreground">
-                  {{ formatTime(log.created_at) }}
-                </TableCell>
-                <TableCell class="text-sm">
-                  {{ log.actor_username ?? (log.actor_user_id ? `用户 #${log.actor_user_id}` : '系统') }}
-                </TableCell>
-                <TableCell>
-                  <code class="rounded bg-muted px-1.5 py-0.5 text-xs font-mono">{{ log.action }}</code>
-                </TableCell>
-                <TableCell class="text-xs text-muted-foreground">{{ targetLabel(log) }}</TableCell>
-                <TableCell class="max-w-md">
-                  <code class="block truncate text-xs text-muted-foreground" :title="JSON.stringify(log.metadata)">
-                    {{ JSON.stringify(log.metadata) }}
-                  </code>
-                </TableCell>
-              </TableRow>
-            </TableBody>
-          </Table>
-        </div>
+        <AppDataTable
+          :data="auditRows"
+          :columns="auditColumns"
+          :loading="loading"
+          :error="error"
+          :row-key="(row: AuditLogRow) => row.id"
+          :skeleton-rows="6"
+          :empty-icon="ScrollTextIcon"
+          empty-title="没有匹配的审计记录"
+          empty-description="调整筛选条件后重新查询。"
+          @retry="loadLogs"
+        >
+          <template #cell-time="{ row }">{{ row.timeText }}</template>
+          <template #cell-actor="{ row }">{{ row.actorText }}</template>
+          <template #cell-action="{ row }">
+            <code class="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{{ row.action }}</code>
+          </template>
+          <template #cell-target="{ row }">{{ row.targetText }}</template>
+          <template #cell-metadata="{ row }">
+            <code class="block truncate font-mono text-xs text-muted-foreground" :title="row.metadataText">
+              {{ row.metadataText }}
+            </code>
+          </template>
+        </AppDataTable>
       </CardContent>
-      <CardFooter class="h-auto border-t p-4">
+      <CardFooter class="h-auto border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"

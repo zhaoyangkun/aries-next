@@ -3,6 +3,7 @@
 import { computed, ref, watch } from 'vue'
 import { ChevronLeftIcon, ChevronRightIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -67,70 +68,77 @@ function commitJump() {
 <template>
   <div class="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
     <slot />
-    <p class="text-xs text-muted-foreground">共 {{ total }} {{ unit }}</p>
-    <Select
-      :model-value="String(pageSize)"
-      :disabled="loading"
-      @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
-    >
-      <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem v-for="option in pageSizeOptions" :key="option" :value="String(option)">
-          {{ option }} / 页
-        </SelectItem>
-      </SelectContent>
-    </Select>
-    <div class="flex items-center gap-1">
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label="上一页"
-        :disabled="page <= 1 || loading"
-        @click="page -= 1"
-      >
-        <ChevronLeftIcon />
-      </Button>
-      <template v-for="(item, index) in pageItems" :key="index">
-        <span v-if="item === null" class="px-1 text-xs text-muted-foreground" aria-hidden="true">…</span>
-        <Button
-          v-else
-          size="icon-sm"
-          class="min-w-8 tabular-nums"
-          :aria-label="`第 ${item} 页`"
-          :aria-current="item === page ? 'page' : undefined"
-          :disabled="loading"
-          :variant="item === page ? 'default' : 'outline'"
-          @click="page = item"
-        >
-          {{ item }}
-        </Button>
-      </template>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label="下一页"
-        :disabled="page >= pageCount || loading"
-        @click="page += 1"
-      >
-        <ChevronRightIcon />
-      </Button>
-    </div>
-    <div class="flex items-center gap-1.5 text-xs text-muted-foreground">
-      前往
-      <input
-        v-model="jumpValue"
-        type="text"
-        inputmode="numeric"
-        :placeholder="String(page)"
-        aria-label="跳转页码"
-        class="h-8 w-14 rounded-md border border-input bg-background px-2 text-center text-xs tabular-nums outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+    <p class="text-xs tabular-nums text-muted-foreground">共 {{ total }} {{ unit }}</p>
+    <template v-if="total > 0">
+      <Select
+        :model-value="String(pageSize)"
         :disabled="loading"
-        @keyup.enter="commitJump"
-        @blur="commitJump"
-      />
-      页
-    </div>
+        @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
+      >
+        <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem v-for="option in pageSizeOptions" :key="option" :value="String(option)">
+            {{ option }} / 页
+          </SelectItem>
+        </SelectContent>
+      </Select>
+      <div class="flex items-center gap-1">
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="上一页"
+          :disabled="page <= 1 || loading"
+          @click="page -= 1"
+        >
+          <ChevronLeftIcon />
+        </Button>
+        <span class="px-2 text-xs tabular-nums text-muted-foreground sm:hidden">
+          {{ page }} / {{ pageCount }}
+        </span>
+        <div class="hidden items-center gap-1 sm:flex">
+          <template v-for="(item, index) in pageItems" :key="index">
+            <span v-if="item === null" class="px-1 text-xs text-muted-foreground" aria-hidden="true">…</span>
+            <Button
+              v-else
+              size="icon-sm"
+              class="min-w-8 tabular-nums"
+              :aria-label="`第 ${item} 页`"
+              :aria-current="item === page ? 'page' : undefined"
+              :disabled="loading"
+              :variant="item === page ? 'default' : 'outline'"
+              @click="page = item"
+            >
+              {{ item }}
+            </Button>
+          </template>
+        </div>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="下一页"
+          :disabled="page >= pageCount || loading"
+          @click="page += 1"
+        >
+          <ChevronRightIcon />
+        </Button>
+      </div>
+      <div v-if="pageCount > 1" class="hidden items-center gap-1.5 text-xs text-muted-foreground sm:flex">
+        前往
+        <Input
+          v-model="jumpValue"
+          type="text"
+          inputmode="numeric"
+          :placeholder="String(page)"
+          aria-label="跳转页码"
+          class="h-8 w-14 px-2 text-center text-xs tabular-nums"
+          :disabled="loading"
+          @keyup.enter="commitJump"
+          @blur="commitJump"
+        />
+        页
+      </div>
+    </template>
   </div>
 </template>
