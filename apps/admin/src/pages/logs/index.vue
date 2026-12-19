@@ -1,29 +1,51 @@
 <script setup lang="ts">
-/** 运行日志页：日志查询、实时 tail、级别覆盖与 SQL 日志开关。 */
+/**
+ * 运行日志页：联动分桶直方图、多选级别分面、快捷排障预设、结构化行内徽标、
+ * 链路耗时瀑布、实时跟踪（含暂停缓冲）、导出与运行时采集设置抽屉。
+ */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import dayjs from 'dayjs'
 import {
   AlertCircleIcon,
   AlignHorizontalDistributeCenterIcon,
+  ArrowUpIcon,
+  CalendarClockIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ClockIcon,
   CopyIcon,
-  DatabaseIcon,
+  DownloadIcon,
   EyeOffIcon,
+  FilterIcon,
+  FlameIcon,
+  PauseIcon,
+  PlayIcon,
+  PlusIcon,
+  MinusIcon,
   RadioIcon,
   RefreshCwIcon,
+  RotateCcwIcon,
+  Rows2Icon,
+  Rows3Icon,
   SearchIcon,
   SlidersHorizontalIcon,
   SquareTerminalIcon,
   WaypointsIcon,
+  XIcon,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
@@ -32,7 +54,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -43,72 +64,95 @@ import {
 } from '@/components/ui/table'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
 import { BasicPage } from '@/components/global-layout'
-import { logsApi, type LogEntry, type LogFilterOverride, type LogLevel, type LogLevelCounts, type LogStatsBucket } from '@/modules/logs/api/logs'
+import LogCaptureSheet from '@/modules/logs/components/LogCaptureSheet.vue'
+import LogHistogram from '@/modules/logs/components/LogHistogram.vue'
+import {
+  logsApi,
+  type LogEntry,
+  type LogFilterOverride,
+  type LogFilterParams,
+  type LogLevel,
+  type LogLevelCounts,
+  type LogStatsBucket,
+} from '@/modules/logs/api/logs'
 import { currentPage, cursorForPage, goToNextPage, goToPreviousPage } from '@/modules/logs/utils/cursor-pagination'
-import { highlightJson, highlightSql } from '@/modules/logs/utils/highlight'
+import { highlightJson, highlightKeyword, highlightSql } from '@/modules/logs/utils/highlight'
 import { pushTailEntry } from '@/modules/logs/utils/tail'
 import { getApiError } from '@/shared/api/client'
+import { rfc3339ToLocalInput, toRfc3339 } from '@/utils/to-rfc3339'
 import { toast } from 'vue-sonner'
-import { toRfc3339 } from '@/utils/to-rfc3339'
+
+type TimePreset = '15m' | '1h' | '6h' | '24h' | '7d' | 'today' | 'all' | 'custom'
+
+const route = useRoute()
+const router = useRouter()
 
 const page = ref(1)
-const pageSize = ref(20)
-// 主列表（desc）keyset 游标栈：栈顶为当前页请求携带的 cursor，页码 = 栈长 + 1；
-// 链路视图（asc）不用游标，仍走 page 的 OFFSET 路径（单请求日志量级小，无深翻页问题）。
+const pageSize = ref(30)
 const cursors = ref<string[]>([])
 const nextCursor = ref<string | null>(null)
-const level = ref<'' | LogLevel>('')
+
+// 多选精确级别（为空代表全部级别）。
+const selectedLevels = ref<LogLevel[]>([])
 const target = ref('')
+const targetMode = ref<'exact' | 'prefix'>('exact')
 const keyword = ref('')
-const start = ref('')
-const end = ref('')
-const logs = ref<LogEntry[]>([])
-const total = ref(0)
-const levelCounts = ref<LogLevelCounts | null>(null)
-const targets = ref<string[]>([])
-const loading = ref(true)
-const error = ref('')
-
-// 展开详情的行：message 过长截断，点击展开 span/request/fields。
-const expandedId = ref<number | null>(null)
-
-// 请求链路追踪视图：非空时按 request_id 精确过滤 + 正序展示链路流转。
-const traceRequestId = ref('')
-
-// 上下文视图：以锚点行前后各 N 条展示（服务端忽略分页与时间筛选）；与链路视图互斥。
-const contextAnchor = ref<LogEntry | null>(null)
-
-// 隐藏 SQL 日志开关：勾选后查询带 exclude_target=sqlx::query。
+const httpStatus = ref('')
+const slowOnly = ref(false)
 const hideSql = ref(false)
 
-// 24h 级别趋势分桶（迷你柱状图）。
-const statsBuckets = ref<LogStatsBucket[]>([])
+// 时间范围：支持相对快捷窗（每次查询按精确当前时刻计算）与自定义精确绝对时间。
+const timePreset = ref<TimePreset>('24h')
+const customStart = ref('')
+const customEnd = ref('')
+const showCustomRange = ref(false)
+// 直方图点击下钻的返回栈。
+interface SavedTimeState {
+  preset: TimePreset
+  start: string
+  end: string
+}
+const zoomStack = ref<SavedTimeState[]>([])
 
-// 运行日志 channel 满累计丢弃条数（stats 响应随趋势图一起返回）。
+const logs = ref<LogEntry[]>([])
+const total = ref(0)
+const facetCounts = ref<LogLevelCounts | null>(null)
+const targets = ref<string[]>([])
+const loading = ref(true)
+const statsLoading = ref(false)
+const error = ref('')
+
+// 列表密度与多行展开状态。
+const density = ref<'compact' | 'comfortable'>('compact')
+const expandedIds = ref<Set<number>>(new Set())
+
+// 请求链路视图 & 上下文视图（互斥）。
+const traceRequestId = ref('')
+const contextAnchor = ref<LogEntry | null>(null)
+
+// 联动分桶直方图。
+const statsBuckets = ref<LogStatsBucket[]>([])
+const statsBucketSeconds = ref(3600)
 const channelDropped = ref(0)
 
-// 实时跟踪（SSE）：开启后由服务端推送新日志，新条目前插列表顶部，与自动刷新互斥。
+// 实时跟踪（SSE）+ 暂停/缓冲机制。
 const liveTail = ref(false)
+const tailPaused = ref(false)
 const tailError = ref('')
+const pendingTailEntries = ref<LogEntry[]>([])
 let tailSource: EventSource | undefined
-
-// 实时跟踪模式下列表最多保留的条数，超出从尾部截掉。
 const TAIL_MAX_ENTRIES = 500
 
-// 自动刷新：每 5 秒静默拉取当前页（不切 loading 骨架，避免闪烁）。
-const autoRefresh = ref(false)
+// 自动刷新间隔（秒，0 表示关闭，与实时跟踪互斥）。
+const autoRefreshSeconds = ref(0)
 let refreshTimer: ReturnType<typeof setInterval> | undefined
 
-// SQL 日志运行时开关
+// 采集设置抽屉（SQL 开关 + 运行时级别覆盖）。
+const captureSheetOpen = ref(false)
 const sqlLogEnabled = ref(false)
 const sqlLogLoading = ref(true)
 const sqlLogSaving = ref(false)
 const sqlLogError = ref('')
-
-// 运行时级别覆盖（tracing directives）控件：临时提升某 target 的日志级别，可设置自动复位。
-const filterDirectives = ref('')
-// ''=不复位，其余为自动复位分钟数。
-const restoreMinutes = ref('')
 const filterOverride = ref<LogFilterOverride | null>(null)
 const filterSaving = ref(false)
 const filterError = ref('')
@@ -117,28 +161,167 @@ let countdownTimer: ReturnType<typeof setInterval> | undefined
 
 const LEVELS: LogLevel[] = ['ERROR', 'WARN', 'INFO', 'DEBUG', 'TRACE']
 
-// 级别语义色：ERROR 红 / WARN 黄 / INFO 蓝 / DEBUG 灰 / TRACE 更浅。
-const levelMeta: Record<LogLevel, { badgeClass: string, cardClass: string }> = {
+const TIME_PRESETS: Array<{ value: Exclude<TimePreset, 'custom'>, label: string }> = [
+  { value: '15m', label: '15 分钟' },
+  { value: '1h', label: '1 小时' },
+  { value: '6h', label: '6 小时' },
+  { value: '24h', label: '24 小时' },
+  { value: 'today', label: '今天' },
+  { value: '7d', label: '7 天' },
+  { value: 'all', label: '全部' },
+]
+
+const levelMeta: Record<LogLevel, { badgeClass: string, cardClass: string, activeRing: string }> = {
   ERROR: {
     badgeClass: 'border-transparent bg-destructive/15 text-destructive',
-    cardClass: 'border-destructive/40 bg-destructive/5 text-destructive',
+    cardClass: 'border-destructive/30 bg-destructive/5 text-destructive hover:bg-destructive/10',
+    activeRing: 'ring-2 ring-destructive border-destructive bg-destructive/12',
   },
   WARN: {
     badgeClass: 'border-transparent bg-amber-500/15 text-amber-700 dark:text-amber-400',
-    cardClass: 'border-amber-500/40 bg-amber-500/5 text-amber-700 dark:text-amber-400',
+    cardClass: 'border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-400 hover:bg-amber-500/10',
+    activeRing: 'ring-2 ring-amber-500 border-amber-500 bg-amber-500/12',
   },
   INFO: {
     badgeClass: 'border-transparent bg-blue-500/15 text-blue-700 dark:text-blue-400',
-    cardClass: 'border-blue-500/40 bg-blue-500/5 text-blue-700 dark:text-blue-400',
+    cardClass: 'border-blue-500/30 bg-blue-500/5 text-blue-700 dark:text-blue-400 hover:bg-blue-500/10',
+    activeRing: 'ring-2 ring-blue-500 border-blue-500 bg-blue-500/12',
   },
   DEBUG: {
     badgeClass: 'border-transparent bg-muted text-muted-foreground',
-    cardClass: 'bg-muted/40 text-muted-foreground',
+    cardClass: 'border-border bg-muted/35 text-muted-foreground hover:bg-muted/60',
+    activeRing: 'ring-2 ring-foreground/40 border-foreground/40 bg-muted',
   },
   TRACE: {
     badgeClass: 'bg-transparent text-muted-foreground',
-    cardClass: 'bg-muted/20 text-muted-foreground',
+    cardClass: 'border-border/70 bg-muted/15 text-muted-foreground hover:bg-muted/40',
+    activeRing: 'ring-2 ring-foreground/30 border-foreground/30 bg-muted/50',
   },
+}
+
+// 根据当前时间模式实时解析准确的 UTC RFC 3339 区间（相对时间不截断秒数，确保最新日志零遗漏）。
+function resolveTimeWindow(): { start?: string, end?: string, statsHours: number } {
+  if (timePreset.value === 'all')
+    return { statsHours: 24 }
+  if (timePreset.value === 'custom') {
+    return {
+      start: toRfc3339(customStart.value),
+      end: toRfc3339(customEnd.value),
+      statsHours: 24,
+    }
+  }
+  const now = dayjs()
+  const from = timePreset.value === 'today'
+    ? now.startOf('day')
+    : timePreset.value === '15m'
+      ? now.subtract(15, 'minute')
+      : timePreset.value === '1h'
+        ? now.subtract(1, 'hour')
+        : timePreset.value === '6h'
+          ? now.subtract(6, 'hour')
+          : timePreset.value === '7d'
+            ? now.subtract(7, 'day')
+            : now.subtract(24, 'hour')
+  const statsHours = timePreset.value === '7d' ? 168 : timePreset.value === '6h' ? 6 : timePreset.value === '1h' || timePreset.value === '15m' ? 1 : 24
+  return {
+    start: from.toDate().toISOString().replace('.000Z', 'Z'),
+    // 相对时间窗口不传固定 end（列表可直达此刻最新日志）；直方图用当前时刻作右边界便于补零。
+    end: undefined,
+    statsHours,
+  }
+}
+
+function buildFilterParams(includeTime = true): LogFilterParams & { statsHours: number } {
+  const { start, end, statsHours } = includeTime ? resolveTimeWindow() : { start: undefined, end: undefined, statsHours: 24 }
+  const levels = selectedLevels.value.length > 0 ? selectedLevels.value.join(',') : undefined
+  const exactTarget = targetMode.value === 'exact' && target.value ? target.value : undefined
+  const targetPrefix = targetMode.value === 'prefix' && target.value ? target.value : undefined
+  // 精确选了 sqlx::query 时不可同时排除它（后端互斥校验）。
+  const excludeTarget = hideSql.value && exactTarget !== 'sqlx::query' ? 'sqlx::query' : undefined
+  return {
+    levels,
+    target: exactTarget,
+    target_prefix: targetPrefix,
+    exclude_target: excludeTarget,
+    keyword: keyword.value.trim() || undefined,
+    request_id: traceRequestId.value || undefined,
+    slow_only: slowOnly.value || undefined,
+    http_status: httpStatus.value || undefined,
+    start,
+    end,
+    statsHours,
+  }
+}
+
+// 同步筛选条件到 URL Query（支持刷新保留现场与从系统监控页跳转带参）。
+function syncUrlQuery() {
+  const query: Record<string, string> = {}
+  if (selectedLevels.value.length > 0)
+    query.levels = selectedLevels.value.join(',')
+  if (target.value)
+    query.target = target.value
+  if (targetMode.value === 'prefix' && target.value)
+    query.target_mode = 'prefix'
+  if (keyword.value.trim())
+    query.keyword = keyword.value.trim()
+  if (httpStatus.value)
+    query.http_status = httpStatus.value
+  if (slowOnly.value)
+    query.slow_only = '1'
+  if (hideSql.value)
+    query.hide_sql = '1'
+  if (traceRequestId.value)
+    query.request_id = traceRequestId.value
+  if (timePreset.value !== '24h')
+    query.range = timePreset.value
+  if (timePreset.value === 'custom') {
+    const startIso = toRfc3339(customStart.value)
+    const endIso = toRfc3339(customEnd.value)
+    if (startIso)
+      query.start = startIso
+    if (endIso)
+      query.end = endIso
+  }
+  router.replace({ query }).catch(() => {})
+}
+
+function hydrateFromRouteQuery() {
+  const q = route.query
+  const str = (key: string) => (typeof q[key] === 'string' ? q[key] : '')
+  const rawLevels = str('levels')
+  if (rawLevels) {
+    selectedLevels.value = rawLevels
+      .split(',')
+      .map(s => s.trim().toUpperCase())
+      .filter((s): s is LogLevel => LEVELS.includes(s as LogLevel))
+  }
+  if (str('target'))
+    target.value = str('target')
+  if (str('target_mode') === 'prefix')
+    targetMode.value = 'prefix'
+  if (str('keyword'))
+    keyword.value = str('keyword')
+  if (str('http_status'))
+    httpStatus.value = str('http_status')
+  if (str('slow_only') === '1' || str('slow_only') === 'true')
+    slowOnly.value = true
+  if (str('hide_sql') === '1' || str('hide_sql') === 'true')
+    hideSql.value = true
+  if (str('request_id'))
+    traceRequestId.value = str('request_id')
+
+  const startParam = str('start')
+  const endParam = str('end')
+  const rangeParam = str('range') as TimePreset
+  if (startParam || endParam) {
+    timePreset.value = 'custom'
+    showCustomRange.value = true
+    customStart.value = startParam ? rfc3339ToLocalInput(startParam) : ''
+    customEnd.value = endParam ? rfc3339ToLocalInput(endParam) : ''
+  }
+  else if (['15m', '1h', '6h', '24h', '7d', 'today', 'all'].includes(rangeParam)) {
+    timePreset.value = rangeParam
+  }
 }
 
 async function loadLogs(silent = false) {
@@ -147,34 +330,30 @@ async function loadLogs(silent = false) {
     error.value = ''
   }
   try {
-    // 上下文模式：只传 around_id，分页与时间筛选由服务端忽略，展示锚点前后的完整现场。
+    const { statsHours: _hours, ...filters } = buildFilterParams(true)
     const params = contextAnchor.value
-      ? { page: 1, page_size: pageSize.value, around_id: contextAnchor.value.id }
+      ? {
+          page: 1,
+          page_size: pageSize.value,
+          around_id: contextAnchor.value.id,
+          exclude_target: filters.exclude_target,
+        }
       : {
           page: page.value,
           page_size: pageSize.value,
-          level: level.value || undefined,
-          target: target.value || undefined,
-          keyword: keyword.value.trim() || undefined,
-          start: toRfc3339(start.value),
-          end: toRfc3339(end.value),
-          request_id: traceRequestId.value || undefined,
-          // 链路视图正序（时间升序体现流转），默认倒序（最新在前）。
+          ...filters,
           order: (traceRequestId.value ? 'asc' : 'desc') as 'asc' | 'desc',
-          // 与 target 下拉选择 sqlx::query 互斥。
-          exclude_target:
-            hideSql.value && target.value !== 'sqlx::query' ? 'sqlx::query' : undefined,
-          // keyset 游标：仅 desc 主列表携带（与 asc 互斥，服务端校验）；栈空即第 1 页。
           cursor: traceRequestId.value ? undefined : cursorForPage(cursors.value),
         }
     const result = await logsApi.list(params)
     logs.value = result.items
     total.value = result.total
     nextCursor.value = result.next_cursor
-    levelCounts.value = result.level_counts
+    // 若直方图尚未返回分面计数，先用列表附带的 24h 计数兜底。
+    if (!facetCounts.value)
+      facetCounts.value = result.level_counts
   }
   catch (e) {
-    // 静默刷新失败不打断当前列表，只在手动操作时展示错误。
     if (!silent)
       error.value = getApiError(e, '加载运行日志失败')
   }
@@ -184,87 +363,242 @@ async function loadLogs(silent = false) {
   }
 }
 
-// 回到第 1 页：筛选/视图/每页数量变化时，游标栈与 OFFSET 页码一起复位。
+async function loadStats() {
+  statsLoading.value = true
+  try {
+    const { statsHours, ...filters } = buildFilterParams(true)
+    // 相对时间窗口给直方图补齐右边界为当前时刻，使连续补零时间轴精确贴合「此刻」。
+    const statsParams = {
+      ...filters,
+      hours: statsHours,
+      end: filters.end ?? (filters.start ? new Date().toISOString().replace('.000Z', 'Z') : undefined),
+    }
+    const result = await logsApi.stats(statsParams)
+    statsBuckets.value = result.buckets
+    statsBucketSeconds.value = result.bucket_seconds
+    facetCounts.value = result.level_counts
+    channelDropped.value = result.channel_dropped
+  }
+  catch {
+    // 直方图加载失败不阻塞主列表。
+  }
+  finally {
+    statsLoading.value = false
+  }
+}
+
 function resetToFirstPage() {
   cursors.value = []
   nextCursor.value = null
   page.value = 1
 }
 
-function applyFilter() {
+function applyFilter(options: { keepZoom?: boolean } = {}) {
+  if (!options.keepZoom)
+    zoomStack.value = []
   resetToFirstPage()
-  expandedId.value = null
+  expandedIds.value = new Set()
+  syncUrlQuery()
   loadLogs()
+  loadStats()
   rebuildTail()
 }
 
 function resetFilter() {
-  level.value = ''
+  selectedLevels.value = []
   target.value = ''
+  targetMode.value = 'exact'
   keyword.value = ''
-  start.value = ''
-  end.value = ''
-  resetToFirstPage()
-  expandedId.value = null
+  httpStatus.value = ''
+  slowOnly.value = false
   hideSql.value = false
-  // 重置同时退出链路视图与上下文视图。
+  timePreset.value = '24h'
+  customStart.value = ''
+  customEnd.value = ''
+  showCustomRange.value = false
+  zoomStack.value = []
   traceRequestId.value = ''
   contextAnchor.value = null
+  resetToFirstPage()
+  expandedIds.value = new Set()
+  syncUrlQuery()
   loadLogs()
+  loadStats()
   rebuildTail()
 }
 
-// 时间快捷选项：填充 start/end（datetime-local 本地时间格式）后立即查询。
-function applyQuickRange(option: '15m' | '1h' | '24h' | 'today') {
-  const now = dayjs()
-  const from = option === 'today'
-    ? now.startOf('day')
-    : option === '15m'
-      ? now.subtract(15, 'minute')
-      : option === '1h'
-        ? now.subtract(1, 'hour')
-        : now.subtract(24, 'hour')
-  start.value = from.format('YYYY-MM-DDTHH:mm')
-  end.value = now.format('YYYY-MM-DDTHH:mm')
+function selectTimePreset(preset: Exclude<TimePreset, 'custom'>) {
+  timePreset.value = preset
+  showCustomRange.value = false
   applyFilter()
 }
 
-// 进入/退出请求链路视图：只切换 request_id 与排序，其余筛选（级别/关键词/时间）保留可用。
+function openCustomRange() {
+  if (!customStart.value && !customEnd.value) {
+    const now = dayjs()
+    customStart.value = now.subtract(1, 'hour').format('YYYY-MM-DDTHH:mm:ss')
+    customEnd.value = now.format('YYYY-MM-DDTHH:mm:ss')
+  }
+  timePreset.value = 'custom'
+  showCustomRange.value = true
+}
+
+function applyCustomRange() {
+  timePreset.value = 'custom'
+  // 历史固定区间不支持实时跟踪，自动关闭避免语义冲突。
+  if (customEnd.value && liveTail.value)
+    liveTail.value = false
+  applyFilter()
+}
+
+// 直方图点击下钻：保存当前时间范围进栈并切入目标桶区间。
+function handleHistogramZoom(range: { start: string, end: string }) {
+  zoomStack.value.push({
+    preset: timePreset.value,
+    start: customStart.value,
+    end: customEnd.value,
+  })
+  timePreset.value = 'custom'
+  showCustomRange.value = true
+  customStart.value = rfc3339ToLocalInput(range.start)
+  customEnd.value = rfc3339ToLocalInput(range.end)
+  if (liveTail.value)
+    liveTail.value = false
+  applyFilter({ keepZoom: true })
+}
+
+function handleHistogramZoomBack() {
+  const previous = zoomStack.value.pop()
+  if (!previous)
+    return
+  timePreset.value = previous.preset
+  customStart.value = previous.start
+  customEnd.value = previous.end
+  showCustomRange.value = previous.preset === 'custom'
+  applyFilter({ keepZoom: true })
+}
+
+// 多选精确级别切换。
+function toggleLevel(level: LogLevel) {
+  const idx = selectedLevels.value.indexOf(level)
+  if (idx >= 0) {
+    selectedLevels.value = selectedLevels.value.filter(l => l !== level)
+  }
+  else {
+    selectedLevels.value = [...selectedLevels.value, level]
+  }
+  applyFilter()
+}
+
+// 快捷排障预设。
+const isErrorOnlyPreset = computed(() =>
+  selectedLevels.value.length === 1 && selectedLevels.value[0] === 'ERROR',
+)
+
+function toggleErrorOnlyPreset() {
+  selectedLevels.value = isErrorOnlyPreset.value ? [] : ['ERROR']
+  applyFilter()
+}
+
+function toggleSlowPreset() {
+  slowOnly.value = !slowOnly.value
+  applyFilter()
+}
+
+function toggleStatusPreset(code: '5xx' | '4xx') {
+  httpStatus.value = httpStatus.value === code ? '' : code
+  applyFilter()
+}
+
+function toggleHideSql() {
+  hideSql.value = !hideSql.value
+  if (hideSql.value && target.value === 'sqlx::query')
+    target.value = ''
+  applyFilter()
+}
+
+// 字段快捷筛选（+ 仅看此项 / - 排除此项）。
+function quickIncludeTarget(value: string) {
+  target.value = value
+  targetMode.value = 'exact'
+  if (value === 'sqlx::query')
+    hideSql.value = false
+  applyFilter()
+}
+
+function quickExcludeSql() {
+  hideSql.value = true
+  if (target.value === 'sqlx::query')
+    target.value = ''
+  applyFilter()
+}
+
+function quickFilterKeyword(value: string) {
+  keyword.value = value
+  applyFilter()
+}
+
+function quickFilterStatus(status: number) {
+  httpStatus.value = String(status)
+  applyFilter()
+}
+
+// 请求链路视图 & 上下文视图。
 function enterTrace(requestId: string) {
   traceRequestId.value = requestId
-  // 链路视图与上下文视图互斥。
   contextAnchor.value = null
   resetToFirstPage()
-  expandedId.value = null
+  expandedIds.value = new Set()
+  syncUrlQuery()
   loadLogs()
+  loadStats()
   rebuildTail()
 }
 
 function exitTrace() {
   traceRequestId.value = ''
   resetToFirstPage()
+  syncUrlQuery()
   loadLogs()
+  loadStats()
   rebuildTail()
 }
 
-// 进入/退出上下文视图：以点击行为锚点，服务端返回前后各 context 条（asc）。
 function enterContext(entry: LogEntry) {
   contextAnchor.value = entry
   traceRequestId.value = ''
+  if (liveTail.value)
+    liveTail.value = false
   resetToFirstPage()
-  expandedId.value = null
+  expandedIds.value = new Set()
   loadLogs()
-  rebuildTail()
 }
 
 function exitContext() {
   contextAnchor.value = null
   resetToFirstPage()
   loadLogs()
-  rebuildTail()
 }
 
-// 分页导航：主列表（desc）走 keyset 游标栈，链路视图（asc）走 OFFSET 页码。
+// 导出当前筛选结果（浏览器直下）。
+function exportLogs(format: 'jsonl' | 'csv' | 'text') {
+  const { statsHours: _hours, ...filters } = buildFilterParams(true)
+  const url = logsApi.buildExportUrl({
+    ...filters,
+    format,
+    limit: 2000,
+    order: traceRequestId.value ? 'asc' : 'desc',
+  })
+  const link = document.createElement('a')
+  link.href = url
+  link.download = ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  toast.success(`正在导出 ${format.toUpperCase()} 日志…`)
+}
+
+// 分页导航。
 const isFirstPage = computed(() =>
   traceRequestId.value ? page.value <= 1 : cursors.value.length === 0,
 )
@@ -287,9 +621,8 @@ function previousPage() {
     page.value -= 1
   else
     goToPreviousPage(cursors.value)
-  expandedId.value = null
+  expandedIds.value = new Set()
   loadLogs()
-  rebuildTail()
 }
 
 function nextPage() {
@@ -299,62 +632,126 @@ function nextPage() {
     page.value += 1
   else
     goToNextPage(cursors.value, nextCursor.value)
-  expandedId.value = null
+  expandedIds.value = new Set()
   loadLogs()
-  rebuildTail()
 }
 
-// 每页数量变化：keyset 游标与旧 page_size 挂钩不可复用，回到第 1 页重新查询。
 watch(pageSize, () => {
   resetToFirstPage()
   loadLogs()
-  rebuildTail()
 })
 
+// 实时跟踪是否可用：固定历史区间或上下文视图下禁用。
+const canLiveTail = computed(() =>
+  !contextAnchor.value && !(timePreset.value === 'custom' && Boolean(customEnd.value)),
+)
+
+function closeTail() {
+  tailSource?.close()
+  tailSource = undefined
+}
+
+function flushPendingTail() {
+  if (pendingTailEntries.value.length === 0)
+    return
+  // 按原始顺序依次前插，确保最新的在最上面。
+  for (const entry of pendingTailEntries.value) {
+    if (pushTailEntry(logs.value, entry, TAIL_MAX_ENTRIES))
+      total.value += 1
+  }
+  pendingTailEntries.value = []
+}
+
+function openTail() {
+  closeTail()
+  tailError.value = ''
+  pendingTailEntries.value = []
+  const { statsHours: _hours, start: _s, end: _e, ...tailFilters } = buildFilterParams(false)
+  const source = new EventSource(logsApi.buildTailUrl(tailFilters))
+  tailSource = source
+  source.addEventListener('log', (event) => {
+    try {
+      const entry = JSON.parse((event as MessageEvent).data) as LogEntry
+      // 暂停中、不在第 1 页或用户正在展开查看详情时先缓冲，不粗暴顶走当前阅读位置。
+      if (tailPaused.value || !isFirstPage.value || expandedIds.value.size > 0) {
+        if (!pendingTailEntries.value.some(item => item.id === entry.id))
+          pendingTailEntries.value.push(entry)
+        return
+      }
+      if (!pushTailEntry(logs.value, entry, TAIL_MAX_ENTRIES))
+        return
+      total.value += 1
+    }
+    catch {
+      // 单条解析失败忽略。
+    }
+  })
+  source.addEventListener('error', (event) => {
+    if (event instanceof MessageEvent) {
+      tailError.value = (event as MessageEvent).data || '实时跟踪出现异常'
+      return
+    }
+    if (source.readyState === EventSource.CLOSED) {
+      tailError.value = '实时跟踪连接已断开，请重新登录后重试'
+      liveTail.value = false
+    }
+    else {
+      tailError.value = '实时跟踪连接中断，正在自动重连并补齐断开窗口…'
+    }
+  })
+}
+
+function rebuildTail() {
+  if (liveTail.value)
+    openTail()
+}
+
+watch(liveTail, (enabled) => {
+  if (enabled) {
+    if (!canLiveTail.value) {
+      liveTail.value = false
+      return
+    }
+    autoRefreshSeconds.value = 0
+    tailPaused.value = false
+    openTail()
+  }
+  else {
+    closeTail()
+    pendingTailEntries.value = []
+    tailError.value = ''
+  }
+})
+
+watch(tailPaused, (paused) => {
+  if (!paused && isFirstPage.value && expandedIds.value.size === 0)
+    flushPendingTail()
+})
+
+watch(autoRefreshSeconds, (seconds) => {
+  if (refreshTimer) {
+    clearInterval(refreshTimer)
+    refreshTimer = undefined
+  }
+  if (seconds > 0) {
+    if (liveTail.value)
+      liveTail.value = false
+    refreshTimer = setInterval(() => {
+      if (isFirstPage.value && !contextAnchor.value && expandedIds.value.size === 0) {
+        loadLogs(true)
+        loadStats()
+      }
+    }, seconds * 1000)
+  }
+})
+
+// 采集设置加载与保存。
 async function loadTargets() {
   try {
     const result = await logsApi.targets()
     targets.value = result.items
   }
-  catch {
-    // target 下拉加载失败不阻塞主列表。
-  }
-}
-
-async function loadStats() {
-  try {
-    const result = await logsApi.stats(24)
-    statsBuckets.value = result.buckets
-    channelDropped.value = result.channel_dropped
-  }
-  catch {
-    // 趋势图加载失败不阻塞主列表。
-  }
-}
-
-// 迷你柱状图：各分段高度按全局最大桶总量归一，跨桶可比。
-const statsMax = computed(() =>
-  Math.max(1, ...statsBuckets.value.map(bucket =>
-    bucket.ERROR + bucket.WARN + bucket.INFO + bucket.DEBUG + bucket.TRACE,
-  )),
-)
-
-function bucketSegmentStyle(count: number) {
-  // 非零分段给最小高度，避免 1 条日志完全不可见。
-  return { height: count > 0 ? `${Math.max((count / statsMax.value) * 100, 4)}%` : '0' }
-}
-
-function bucketTitle(bucket: LogStatsBucket) {
-  const parsed = dayjs(bucket.bucket)
-  const time = parsed.isValid() ? parsed.format('MM-DD HH:mm') : bucket.bucket
-  return `${time} · ERROR ${bucket.ERROR} · WARN ${bucket.WARN} · INFO ${bucket.INFO} · DEBUG ${bucket.DEBUG} · TRACE ${bucket.TRACE}`
-}
-
-function bucketEdgeTime(index: number) {
-  const bucket = statsBuckets.value[index]
-  if (!bucket) return ''
-  const parsed = dayjs(bucket.bucket)
-  return parsed.isValid() ? parsed.format('HH:mm') : ''
+  catch {}
 }
 
 async function loadSqlLog() {
@@ -390,203 +787,6 @@ async function toggleSqlLog(enabled: boolean) {
   }
 }
 
-function closeTail() {
-  tailSource?.close()
-  tailSource = undefined
-}
-
-// 建立 SSE 连接：查询串跟随当前筛选（含链路视图的 request_id），新连接只推送连接后的新日志；
-// 浏览器自动重连携带 Last-Event-ID，服务端补齐断开窗口的日志。
-function openTail() {
-  closeTail()
-  tailError.value = ''
-  const source = new EventSource(logsApi.buildTailUrl({
-    level: level.value || undefined,
-    target: target.value || undefined,
-    keyword: keyword.value.trim() || undefined,
-    exclude_target:
-      hideSql.value && target.value !== 'sqlx::query' ? 'sqlx::query' : undefined,
-    request_id: traceRequestId.value || undefined,
-  }))
-  tailSource = source
-  source.addEventListener('log', (event) => {
-    try {
-      const entry = JSON.parse((event as MessageEvent).data) as LogEntry
-      // 重连补齐重发的边缘（服务端已发但客户端未处理就断）按 id 去重，不计入总数。
-      if (!pushTailEntry(logs.value, entry, TAIL_MAX_ENTRIES))
-        return
-      total.value += 1
-    }
-    catch {
-      // 单条推送解析失败直接忽略，不影响后续推送。
-    }
-  })
-  source.addEventListener('error', (event) => {
-    if (event instanceof MessageEvent) {
-      // 服务端显式 error 事件：非阻断提示，连接保持（浏览器自动重连）。
-      tailError.value = (event as MessageEvent).data || '实时跟踪出现异常'
-      return
-    }
-    if (source.readyState === EventSource.CLOSED) {
-      // 连接已终止（如 401 未认证），原生重试无效，停止跟踪并提示。
-      tailError.value = '实时跟踪连接已断开，请重新登录后重试'
-      liveTail.value = false
-    }
-    else {
-      // 浏览器自动重连会携带 Last-Event-ID，服务端据此补齐断开窗口的日志。
-      tailError.value = '实时跟踪连接中断，正在自动重连，重连后将自动补齐断开期间的日志…'
-    }
-  })
-}
-
-// 筛选/视图/分页变化后重建连接，仅在实时跟踪开启时生效。
-function rebuildTail() {
-  if (liveTail.value)
-    openTail()
-}
-
-watch(liveTail, (enabled) => {
-  if (enabled) {
-    // 实时跟踪与自动刷新轮询互斥：开启推送时停掉 5s 轮询。
-    autoRefresh.value = false
-    openTail()
-  }
-  else {
-    closeTail()
-  }
-})
-
-watch(autoRefresh, (enabled) => {
-  if (refreshTimer)
-    clearInterval(refreshTimer)
-  refreshTimer = undefined
-  if (enabled) {
-    // 自动刷新与实时跟踪互斥：开启轮询时停掉 SSE。
-    if (liveTail.value)
-      liveTail.value = false
-    refreshTimer = setInterval(() => {
-      // 深层页暂停自动刷新：深层数据随新日志漂移，刷新意义小且会打断阅读；
-      // 回到第 1 页（游标栈空 / 链路视图页码 1）自动恢复。
-      if (isFirstPage.value)
-        loadLogs(true)
-    }, 5000)
-  }
-})
-
-onBeforeUnmount(() => {
-  if (refreshTimer)
-    clearInterval(refreshTimer)
-  if (copiedTimer)
-    clearTimeout(copiedTimer)
-  if (countdownTimer)
-    clearInterval(countdownTimer)
-  closeTail()
-})
-
-function formatTime(value: string) {
-  const parsed = dayjs(value)
-  return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm:ss') : '-'
-}
-
-function toggleExpand(entry: LogEntry) {
-  expandedId.value = expandedId.value === entry.id ? null : entry.id
-}
-
-// 请求内日志的 fields 可能带 http.method/http.path/http.query，拼成一行请求信息展示。
-function httpRequestLine(entry: LogEntry) {
-  const method = entry.fields['http.method']
-  const path = entry.fields['http.path']
-  if (typeof method !== 'string' || typeof path !== 'string')
-    return ''
-  const query = entry.fields['http.query']
-  const suffix = typeof query === 'string' && query ? `?${query}` : ''
-  return `${method} ${path}${suffix}`
-}
-
-// sqlx 0.8 的 query 事件 message 为空，SQL 摘要在 fields.summary：列表行回退显示它。
-function rowMessage(entry: LogEntry) {
-  if (entry.message)
-    return entry.message
-  const summary = entry.fields.summary
-  return typeof summary === 'string' ? summary : ''
-}
-
-// SQL 日志的完整语句（db.statement），用于展开详情的独立高亮块。
-function sqlStatement(entry: LogEntry) {
-  if (entry.target !== 'sqlx::query')
-    return ''
-  const statement = entry.fields['db.statement']
-  if (typeof statement === 'string' && statement.trim())
-    return statement.trim()
-  const summary = entry.fields.summary
-  return typeof summary === 'string' ? summary.trim() : ''
-}
-
-// SQL 语句的绑定参数（db.parameters，由 logged_query Span 注入），与语句配对展示。
-function sqlParameters(entry: LogEntry) {
-  if (entry.target !== 'sqlx::query')
-    return ''
-  const params = entry.fields['db.parameters']
-  return typeof params === 'string' && params.trim() ? params.trim() : ''
-}
-
-// 展开详情的 fields：SQL 日志的语句/摘要/参数已单独渲染，从 JSON 中剔除避免重复。
-function displayFields(entry: LogEntry, hasSql: boolean) {
-  if (!hasSql)
-    return entry.fields
-  const {
-    'db.statement': _statement,
-    'db.parameters': _parameters,
-    summary: _summary,
-    ...rest
-  } = entry.fields
-  return rest
-}
-
-// 预计算行展示字段，避免模板中反复调用解析函数。
-const logRows = computed(() =>
-  logs.value.map((entry) => {
-    const sql = sqlStatement(entry)
-    const fields = displayFields(entry, Boolean(sql))
-    return {
-      entry,
-      timeText: formatTime(entry.ts),
-      message: rowMessage(entry),
-      requestLine: httpRequestLine(entry),
-      sql,
-      sqlParams: sqlParameters(entry),
-      fields,
-      hasFields: Object.keys(fields).length > 0,
-    }
-  }),
-)
-
-// 复制反馈：copiedKey 标记刚复制的目标（如 sql-12 / req-12 / json-12），2 秒后复位。
-const copiedKey = ref('')
-let copiedTimer: ReturnType<typeof setTimeout> | undefined
-
-async function copyText(key: string, text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    copiedKey.value = key
-    if (copiedTimer)
-      clearTimeout(copiedTimer)
-    copiedTimer = setTimeout(() => (copiedKey.value = ''), 2000)
-  }
-  catch {
-    copiedKey.value = ''
-  }
-}
-
-onMounted(() => {
-  loadLogs()
-  loadTargets()
-  loadSqlLog()
-  loadStats()
-  loadFilterOverride()
-})
-
-// 覆盖生效后同步展示状态并启动剩余秒数倒计时，到 0 自动重新拉取覆盖状态。
 function syncOverrideState(override: LogFilterOverride) {
   filterOverride.value = override.directives ? override : null
   filterCountdown.value = override.directives ? override.restore_seconds_remaining : null
@@ -611,7 +811,6 @@ function syncOverrideState(override: LogFilterOverride) {
           clearInterval(countdownTimer)
           countdownTimer = undefined
         }
-        // 倒计时归零：覆盖应已自动复位，重新同步状态。
         loadFilterOverride()
       }
     }, 1000)
@@ -622,27 +821,24 @@ async function loadFilterOverride() {
   try {
     syncOverrideState(await logsApi.getFilterOverride())
   }
-  catch {
-    // 覆盖状态加载失败不阻塞主列表。
-  }
+  catch {}
 }
 
-async function applyFilterOverride() {
+async function applyFilterOverride(payload: { directives: string, restoreMinutes: string }) {
   if (filterSaving.value)
     return
   filterSaving.value = true
   filterError.value = ''
   try {
     const input: { directives: string, restore_minutes?: number } = {
-      directives: filterDirectives.value.trim(),
+      directives: payload.directives.trim(),
     }
-    if (restoreMinutes.value)
-      input.restore_minutes = Number(restoreMinutes.value)
+    if (payload.restoreMinutes)
+      input.restore_minutes = Number(payload.restoreMinutes)
     syncOverrideState(await logsApi.setFilterOverride(input))
     toast.success('级别覆盖已应用')
   }
   catch (e) {
-    // 非法 directives 后端返回 INVALID_DIRECTIVES 400，这里展示具体错误文案。
     filterError.value = getApiError(e, '级别覆盖保存失败')
   }
   finally {
@@ -657,7 +853,6 @@ async function clearFilterOverride() {
   filterError.value = ''
   try {
     syncOverrideState(await logsApi.setFilterOverride({ directives: '' }))
-    filterDirectives.value = ''
     toast.success('级别覆盖已清除')
   }
   catch (e) {
@@ -667,245 +862,603 @@ async function clearFilterOverride() {
     filterSaving.value = false
   }
 }
+
+const hasActiveCaptureConfig = computed(() =>
+  sqlLogEnabled.value || Boolean(filterOverride.value) || channelDropped.value > 0,
+)
+
+// 行格式化与结构化字段提炼。
+function formatTimeMs(value: string) {
+  const parsed = dayjs(value)
+  return parsed.isValid() ? parsed.format('HH:mm:ss.SSS') : '-'
+}
+
+function formatFullTime(value: string) {
+  const parsed = dayjs(value)
+  return parsed.isValid() ? parsed.format('YYYY-MM-DD HH:mm:ss.SSS') : '-'
+}
+
+function toggleExpand(entry: LogEntry) {
+  const next = new Set(expandedIds.value)
+  if (next.has(entry.id))
+    next.delete(entry.id)
+  else
+    next.add(entry.id)
+  expandedIds.value = next
+}
+
+function extractHttpStatus(entry: LogEntry): number | null {
+  const raw = entry.fields.status
+  if (typeof raw === 'number' && Number.isFinite(raw))
+    return raw
+  if (typeof raw === 'string' && /^\d{3}$/.test(raw))
+    return Number(raw)
+  return null
+}
+
+function statusBadgeClass(status: number): string {
+  if (status >= 500)
+    return 'bg-destructive/15 text-destructive border-transparent'
+  if (status >= 400)
+    return 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-transparent'
+  if (status >= 300)
+    return 'bg-blue-500/15 text-blue-700 dark:text-blue-400 border-transparent'
+  return 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-transparent'
+}
+
+function extractLatencyMs(entry: LogEntry): number | null {
+  const raw = entry.fields.latency_ms
+  if (typeof raw === 'number' && Number.isFinite(raw))
+    return raw
+  if (typeof raw === 'string' && /^\d+(?:\.\d+)?$/.test(raw))
+    return Number(raw)
+  return null
+}
+
+function latencyBadgeClass(ms: number): string {
+  if (ms >= 1000)
+    return 'bg-destructive/15 text-destructive'
+  if (ms >= 500)
+    return 'bg-amber-500/15 text-amber-700 dark:text-amber-400'
+  return 'bg-muted text-muted-foreground'
+}
+
+function extractSqlElapsed(entry: LogEntry): string {
+  if (entry.target !== 'sqlx::query')
+    return ''
+  const raw = entry.fields.elapsed
+  return typeof raw === 'string' ? raw : ''
+}
+
+function extractSqlRows(entry: LogEntry): number | null {
+  if (entry.target !== 'sqlx::query')
+    return null
+  const raw = entry.fields.rows_affected ?? entry.fields.rows_returned
+  return typeof raw === 'number' ? raw : null
+}
+
+function httpRequestParts(entry: LogEntry): { method: string, path: string, query: string } | null {
+  const method = entry.fields['http.method']
+  const path = entry.fields['http.path']
+  if (typeof method !== 'string' || typeof path !== 'string')
+    return null
+  const query = typeof entry.fields['http.query'] === 'string' ? entry.fields['http.query'] : ''
+  return { method, path, query }
+}
+
+function rowMessage(entry: LogEntry) {
+  if (entry.message)
+    return entry.message
+  const summary = entry.fields.summary
+  return typeof summary === 'string' ? summary : ''
+}
+
+function sqlStatement(entry: LogEntry) {
+  if (entry.target !== 'sqlx::query')
+    return ''
+  const statement = entry.fields['db.statement']
+  if (typeof statement === 'string' && statement.trim())
+    return statement.trim()
+  const summary = entry.fields.summary
+  return typeof summary === 'string' ? summary.trim() : ''
+}
+
+function sqlParameters(entry: LogEntry) {
+  if (entry.target !== 'sqlx::query')
+    return ''
+  const params = entry.fields['db.parameters']
+  return typeof params === 'string' && params.trim() ? params.trim() : ''
+}
+
+function displayFields(entry: LogEntry, hasSql: boolean) {
+  if (!hasSql)
+    return entry.fields
+  const {
+    'db.statement': _statement,
+    'db.parameters': _parameters,
+    summary: _summary,
+    ...rest
+  } = entry.fields
+  return rest
+}
+
+// 请求链路视图下计算每条日志相对起点的时间偏移（+Δms）与耗时瀑布占比。
+const traceTiming = computed(() => {
+  if (!traceRequestId.value || logs.value.length === 0)
+    return null
+  const times = logs.value.map(e => dayjs(e.ts).valueOf())
+  const startMs = Math.min(...times)
+  const endMs = Math.max(...times)
+  const spanMs = Math.max(1, endMs - startMs)
+  return { startMs, spanMs }
+})
+
+const logRows = computed(() => {
+  const kw = keyword.value.trim()
+  const timing = traceTiming.value
+  return logs.value.map((entry) => {
+    const sql = sqlStatement(entry)
+    const fields = displayFields(entry, Boolean(sql))
+    const message = rowMessage(entry)
+    const http = httpRequestParts(entry)
+    const status = extractHttpStatus(entry)
+    const latencyMs = extractLatencyMs(entry)
+    const entryMs = dayjs(entry.ts).valueOf()
+    const traceOffsetMs = timing ? Math.max(0, entryMs - timing.startMs) : null
+    const traceOffsetPct = timing && traceOffsetMs !== null
+      ? Math.min(100, (traceOffsetMs / timing.spanMs) * 100)
+      : 0
+    return {
+      entry,
+      timeText: formatTimeMs(entry.ts),
+      fullTimeText: formatFullTime(entry.ts),
+      message,
+      highlightedMessage: highlightKeyword(message, kw),
+      http,
+      status,
+      latencyMs,
+      sql,
+      sqlParams: sqlParameters(entry),
+      sqlElapsed: extractSqlElapsed(entry),
+      sqlRows: extractSqlRows(entry),
+      fields,
+      hasFields: Object.keys(fields).length > 0,
+      traceOffsetMs,
+      traceOffsetPct,
+    }
+  })
+})
+
+const copiedKey = ref('')
+let copiedTimer: ReturnType<typeof setTimeout> | undefined
+
+async function copyText(key: string, text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    copiedKey.value = key
+    if (copiedTimer)
+      clearTimeout(copiedTimer)
+    copiedTimer = setTimeout(() => (copiedKey.value = ''), 2000)
+  }
+  catch {
+    copiedKey.value = ''
+  }
+}
+
+onMounted(() => {
+  hydrateFromRouteQuery()
+  loadLogs()
+  loadStats()
+  loadTargets()
+  loadSqlLog()
+  loadFilterOverride()
+})
+
+onBeforeUnmount(() => {
+  if (refreshTimer)
+    clearInterval(refreshTimer)
+  if (copiedTimer)
+    clearTimeout(copiedTimer)
+  if (countdownTimer)
+    clearInterval(countdownTimer)
+  closeTail()
+})
 </script>
 
 <template>
-  <BasicPage title="运行日志" description="查看服务端结构化日志，仅 Owner 可见。">
-    <!-- 24h 级别趋势迷你图：纯 CSS 等高条，无图表库依赖。 -->
-    <div v-if="statsBuckets.length" class="rounded-lg border bg-card p-3">
-      <div class="flex h-16 items-stretch gap-0.5">
-        <div
-          v-for="bucket in statsBuckets"
-          :key="bucket.bucket"
-          class="group flex min-w-0 flex-1 flex-col justify-end"
-          :title="bucketTitle(bucket)"
+  <BasicPage title="运行日志" description="结构化检索、联动趋势下钻、请求链路耗时与实时流式跟踪。">
+    <template #actions>
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- 实时跟踪开关按钮 -->
+        <Button
+          :variant="liveTail ? 'default' : 'outline'"
+          size="sm"
+          class="h-8 gap-1.5 text-xs"
+          :disabled="!canLiveTail"
+          :title="canLiveTail ? '通过 SSE 实时推送匹配筛选条件的新日志' : '固定历史时间段或上下文模式下不支持实时跟踪'"
+          @click="liveTail = !liveTail"
         >
-          <div class="w-full rounded-t-sm bg-destructive/70" :style="bucketSegmentStyle(bucket.ERROR)" />
-          <div class="w-full bg-amber-500/70" :style="bucketSegmentStyle(bucket.WARN)" />
-          <div
-            class="w-full rounded-b-sm bg-muted-foreground/30 group-hover:bg-muted-foreground/50"
-            :style="bucketSegmentStyle(bucket.INFO + bucket.DEBUG + bucket.TRACE)"
-          />
-        </div>
-      </div>
-      <div class="mt-1 flex justify-between text-[10px] tabular-nums text-muted-foreground">
-        <span>{{ bucketEdgeTime(0) }}</span>
-        <span>最近 24 小时（红=ERROR 黄=WARN 灰=其余）</span>
-        <span>{{ bucketEdgeTime(statsBuckets.length - 1) }}</span>
-      </div>
-      <!-- channel 满累计丢弃条数（含为 0 的情况），由 stats 响应返回。 -->
-      <p class="mt-1 text-xs text-muted-foreground">日志通道已丢弃 {{ channelDropped }} 条</p>
-    </div>
+          <span v-if="liveTail" class="relative flex size-2">
+            <span class="absolute inline-flex size-full animate-ping rounded-full bg-emerald-300 opacity-75" />
+            <span class="relative inline-flex size-2 rounded-full bg-emerald-400" />
+          </span>
+          <RadioIcon v-else class="size-3.5" />
+          {{ liveTail ? '实时跟踪中' : '实时跟踪' }}
+        </Button>
 
-    <!-- 最近 24h 级别统计 -->
-    <div v-if="levelCounts" class="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        <!-- 自动刷新选择器 -->
+        <Select
+          :model-value="String(autoRefreshSeconds)"
+          :disabled="liveTail"
+          @update:model-value="(val) => { autoRefreshSeconds = Number(val ?? 0) }"
+        >
+          <SelectTrigger size="sm" class="h-8 w-28 text-xs" aria-label="自动刷新间隔">
+            <RefreshCwIcon class="mr-1 size-3 text-muted-foreground" :class="autoRefreshSeconds > 0 ? 'animate-spin' : ''" />
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">手动刷新</SelectItem>
+            <SelectItem value="5">每 5 秒</SelectItem>
+            <SelectItem value="15">每 15 秒</SelectItem>
+            <SelectItem value="30">每 30 秒</SelectItem>
+          </SelectContent>
+        </Select>
+
+        <!-- 导出菜单 -->
+        <DropdownMenu>
+          <DropdownMenuTrigger as-child>
+            <Button variant="outline" size="sm" class="h-8 gap-1.5 text-xs">
+              <DownloadIcon class="size-3.5" />
+              导出
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem @click="exportLogs('jsonl')">
+              导出 JSONL（结构化，适合 jq 分析）
+            </DropdownMenuItem>
+            <DropdownMenuItem @click="exportLogs('csv')">
+              导出 CSV（表格分析）
+            </DropdownMenuItem>
+            <DropdownMenuItem @click="exportLogs('text')">
+              导出纯文本（.log）
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        <!-- 采集设置抽屉入口 -->
+        <Button
+          variant="outline"
+          size="sm"
+          class="relative h-8 gap-1.5 text-xs"
+          @click="captureSheetOpen = true"
+        >
+          <SlidersHorizontalIcon class="size-3.5" />
+          采集设置
+          <span
+            v-if="hasActiveCaptureConfig"
+            class="size-1.5 rounded-full bg-emerald-500"
+            title="已开启 SQL 日志或运行时级别覆盖"
+          />
+        </Button>
+      </div>
+    </template>
+
+    <!-- 时间选择条 + 联动直方图 -->
+    <div class="space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <ClockIcon class="size-3.5 text-muted-foreground" />
+          <Button
+            v-for="item in TIME_PRESETS"
+            :key="item.value"
+            :variant="timePreset === item.value ? 'default' : 'outline'"
+            size="sm"
+            class="h-7 px-2.5 text-xs"
+            @click="selectTimePreset(item.value)"
+          >
+            {{ item.label }}
+          </Button>
+          <Button
+            :variant="timePreset === 'custom' ? 'default' : 'outline'"
+            size="sm"
+            class="h-7 gap-1 px-2.5 text-xs"
+            @click="openCustomRange"
+          >
+            <CalendarClockIcon class="size-3" />
+            自定义
+          </Button>
+        </div>
+
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 gap-1.5 text-xs text-muted-foreground"
+          :disabled="loading"
+          @click="() => { loadLogs(); loadStats() }"
+        >
+          <RefreshCwIcon class="size-3.5" :class="loading ? 'animate-spin' : ''" />
+          刷新
+        </Button>
+      </div>
+
+      <!-- 自定义精确绝对时间（支持到秒，本地时区准确转 UTC） -->
       <div
-        v-for="item in LEVELS"
-        :key="item"
-        class="rounded-lg border px-3 py-2.5"
-        :class="levelMeta[item].cardClass"
+        v-if="showCustomRange"
+        class="flex flex-wrap items-center gap-2 rounded-lg border bg-card px-3 py-2.5 text-xs"
       >
-        <p class="text-xs font-medium">{{ item }}</p>
-        <p class="mt-0.5 text-lg font-semibold tabular-nums">{{ levelCounts[item] }}</p>
+        <span class="text-muted-foreground">开始（本地时间）</span>
+        <Input v-model="customStart" type="datetime-local" step="1" class="h-8 w-52 text-xs tabular-nums" />
+        <span class="text-muted-foreground">结束</span>
+        <Input v-model="customEnd" type="datetime-local" step="1" class="h-8 w-52 text-xs tabular-nums" />
+        <Button size="sm" class="h-8 text-xs" @click="applyCustomRange">
+          应用时间范围
+        </Button>
+      </div>
+
+      <!-- 连续补零联动直方图（点击柱条下钻） -->
+      <LogHistogram
+        :buckets="statsBuckets"
+        :bucket-seconds="statsBucketSeconds"
+        :loading="statsLoading"
+        :can-zoom-back="zoomStack.length > 0"
+        @zoom="handleHistogramZoom"
+        @zoom-back="handleHistogramZoomBack"
+      />
+
+      <!-- 5 级可点击分面计数芯片（支持精确多选） -->
+      <div v-if="facetCounts" class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        <button
+          v-for="item in LEVELS"
+          :key="item"
+          type="button"
+          class="flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2 text-left transition-all"
+          :class="selectedLevels.includes(item) ? levelMeta[item].activeRing : levelMeta[item].cardClass"
+          @click="toggleLevel(item)"
+        >
+          <div>
+            <p class="flex items-center gap-1.5 text-xs font-medium">
+              {{ item }}
+              <CheckIcon v-if="selectedLevels.includes(item)" class="size-3.5" />
+            </p>
+            <p class="mt-0.5 text-lg font-semibold leading-tight tabular-nums">
+              {{ facetCounts[item].toLocaleString() }}
+            </p>
+          </div>
+          <span class="text-[10px] opacity-60">
+            {{ selectedLevels.includes(item) ? '已选' : '点击筛选' }}
+          </span>
+        </button>
       </div>
     </div>
 
     <Card class="gap-0 overflow-hidden py-0 shadow-none">
-      <CardHeader class="gap-4 border-b p-4">
-        <div class="flex flex-wrap items-end gap-3">
-          <div class="grid w-36 gap-2">
-            <Label for="log-level">级别（最低）</Label>
-            <Select
-              :model-value="level || '__all__'"
-              @update:model-value="(val) => { level = (val === '__all__' ? '' : String(val ?? '')) as '' | LogLevel }"
-            >
-              <SelectTrigger id="log-level" size="sm" class="w-full">
-                <SelectValue placeholder="全部" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">全部</SelectItem>
-                <SelectItem v-for="item in LEVELS" :key="item" :value="item">{{ item }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="grid w-44 gap-2">
-            <Label for="log-target">来源模块</Label>
-            <Select
-              :model-value="target || '__all__'"
-              @update:model-value="(val) => { target = val === '__all__' ? '' : String(val ?? '') }"
-            >
-              <SelectTrigger id="log-target" size="sm" class="w-full">
-                <SelectValue placeholder="全部" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">全部</SelectItem>
-                <SelectItem v-for="item in targets" :key="item" :value="item">{{ item }}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div class="grid w-48 gap-2">
-            <Label for="log-keyword">关键词</Label>
+      <CardHeader class="gap-3 border-b p-4">
+        <!-- 主筛选行 -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative min-w-56 flex-1">
+            <SearchIcon class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               id="log-keyword"
               v-model="keyword"
-              placeholder="匹配日志内容与字段"
-              class="h-8 text-sm"
-              @keyup.enter="applyFilter"
+              placeholder="搜索日志内容、SQL 语句、路径或字段值（回车查询）"
+              class="h-8 pl-8 pr-7 text-xs"
+              @keyup.enter="applyFilter()"
             />
+            <button
+              v-if="keyword"
+              type="button"
+              class="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              aria-label="清空关键词"
+              @click="keyword = ''; applyFilter()"
+            >
+              <XIcon class="size-3.5" />
+            </button>
           </div>
-          <div class="grid w-44 gap-2">
-            <Label for="log-start">开始时间</Label>
-            <Input id="log-start" v-model="start" type="datetime-local" class="h-8 text-sm" />
+
+          <!-- 来源模块 + 精确/前缀切换 -->
+          <div class="flex items-center gap-1">
+            <Select
+              :model-value="target || '__all__'"
+              @update:model-value="(val) => { target = val === '__all__' ? '' : String(val ?? ''); applyFilter() }"
+            >
+              <SelectTrigger id="log-target" size="sm" class="h-8 w-44 text-xs">
+                <SelectValue placeholder="来源模块：全部" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">全部模块</SelectItem>
+                <SelectItem v-for="item in targets" :key="item" :value="item">
+                  {{ item }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <Button
+              v-if="target"
+              variant="outline"
+              size="sm"
+              class="h-8 px-2 text-[11px]"
+              :title="targetMode === 'prefix' ? '当前按模块前缀匹配（含子模块），点击切为精确匹配' : '当前精确匹配该模块，点击切为前缀匹配'"
+              @click="targetMode = targetMode === 'exact' ? 'prefix' : 'exact'; applyFilter()"
+            >
+              {{ targetMode === 'prefix' ? '前缀' : '精确' }}
+            </Button>
           </div>
-          <div class="grid w-44 gap-2">
-            <Label for="log-end">结束时间</Label>
-            <Input id="log-end" v-model="end" type="datetime-local" class="h-8 text-sm" />
-          </div>
-          <Button variant="outline" size="sm" class="h-8" @click="applyFilter">
-            <SearchIcon />
+
+          <!-- HTTP 状态码快捷筛选 -->
+          <Select
+            :model-value="httpStatus || '__all__'"
+            @update:model-value="(val) => { httpStatus = val === '__all__' ? '' : String(val ?? ''); applyFilter() }"
+          >
+            <SelectTrigger size="sm" class="h-8 w-28 text-xs" aria-label="HTTP 状态码">
+              <SelectValue placeholder="状态码" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">全部状态</SelectItem>
+              <SelectItem value="5xx">5xx 服务端错</SelectItem>
+              <SelectItem value="4xx">4xx 客户端错</SelectItem>
+              <SelectItem value="3xx">3xx 重定向</SelectItem>
+              <SelectItem value="2xx">2xx 成功</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Button size="sm" class="h-8 gap-1 text-xs" @click="applyFilter()">
+            <SearchIcon class="size-3.5" />
             查询
           </Button>
-          <Button variant="ghost" size="sm" class="h-8" @click="resetFilter">
+          <Button variant="ghost" size="sm" class="h-8 gap-1 text-xs" @click="resetFilter">
+            <RotateCcwIcon class="size-3.5" />
             重置
           </Button>
         </div>
 
-        <!-- 时间快捷选项：自动填充 start/end 后立即查询。 -->
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="text-muted-foreground">快捷时间：</span>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applyQuickRange('15m')">15 分钟</Button>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applyQuickRange('1h')">1 小时</Button>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applyQuickRange('24h')">24 小时</Button>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs" @click="applyQuickRange('today')">今天</Button>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-x-6 gap-y-2 border-t pt-3">
-          <div class="flex items-center gap-2 text-xs font-medium">
-            <label for="logs-live-tail" class="flex cursor-pointer items-center gap-1.5">
-              <RadioIcon class="size-3.5 text-muted-foreground" />
-              实时跟踪（SSE 推送）
-            </label>
-            <Switch id="logs-live-tail" v-model="liveTail" />
-          </div>
-          <span v-if="liveTail && !isFirstPage" class="text-xs text-amber-600 dark:text-amber-500">
-            实时跟踪从列表顶部推送最新日志，当前不在第 1 页，可切回跟踪最新。
-          </span>
-          <span v-if="tailError" role="alert" class="text-xs font-medium text-amber-600 dark:text-amber-500">{{ tailError }}</span>
-          <div class="flex items-center gap-2 text-xs font-medium" :class="sqlLogLoading || sqlLogSaving ? 'opacity-50' : ''">
-            <label for="logs-sql-toggle" class="flex cursor-pointer items-center gap-1.5">
-              <DatabaseIcon class="size-3.5 text-muted-foreground" />
-              SQL 日志
-            </label>
-            <Switch
-              id="logs-sql-toggle"
-              :model-value="sqlLogEnabled"
-              :disabled="sqlLogLoading || sqlLogSaving"
-              @update:model-value="(val: boolean) => toggleSqlLog(val)"
-            />
-          </div>
-          <span class="text-xs text-muted-foreground">
-            输出 DEBUG 级 SQL 语句，量大时影响性能，建议排查后关闭。
-          </span>
-          <span v-if="sqlLogError" role="alert" class="text-xs font-medium text-destructive">{{ sqlLogError }}</span>
-          <!-- 隐藏 SQL 日志：与 target 下拉选择 sqlx::query 互斥（exclude_target 与 target 参数互斥）。 -->
-          <div
-            class="flex items-center gap-2 text-xs font-medium"
-            :class="target === 'sqlx::query' ? 'cursor-not-allowed opacity-50' : ''"
-          >
-            <label for="logs-hide-sql" class="flex items-center gap-1.5" :class="target === 'sqlx::query' ? 'cursor-not-allowed' : 'cursor-pointer'">
-              <EyeOffIcon class="size-3.5 text-muted-foreground" />
-              隐藏 SQL 日志
-            </label>
-            <Switch
-              id="logs-hide-sql"
-              v-model="hideSql"
-              :disabled="target === 'sqlx::query'"
-              @update:model-value="applyFilter"
-            />
-          </div>
-          <span v-if="target === 'sqlx::query'" class="text-xs text-muted-foreground">
-            当前已按 sqlx::query 精确筛选，「隐藏 SQL 日志」不可用。
-          </span>
-        </div>
-
-        <!-- 运行时级别覆盖：临时提升某 target 的日志级别，可设置自动复位时间。 -->
-        <div class="flex flex-wrap items-center gap-2 border-t pt-3 text-xs">
-          <span class="flex items-center gap-1.5 font-medium text-muted-foreground">
-            <SlidersHorizontalIcon class="size-3.5" />
-            级别覆盖
-          </span>
-          <Input
-            id="log-filter-directives"
-            v-model="filterDirectives"
-            placeholder="aries_server=debug,tower_http=debug"
-            class="h-8 w-72 font-mono text-xs"
-            :disabled="filterSaving"
-            @keyup.enter="applyFilterOverride"
-          />
-          <Select
-            :model-value="restoreMinutes || '__none__'"
-            :disabled="filterSaving"
-            @update:model-value="(val) => { restoreMinutes = val === '__none__' ? '' : String(val ?? '') }"
-          >
-            <SelectTrigger size="sm" aria-label="自动复位时间" class="w-32 text-xs">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__none__">不复位</SelectItem>
-              <SelectItem value="15">15 分钟后复位</SelectItem>
-              <SelectItem value="30">30 分钟后复位</SelectItem>
-              <SelectItem value="60">60 分钟后复位</SelectItem>
-            </SelectContent>
-          </Select>
-          <Button variant="outline" size="sm" class="h-8" :disabled="filterSaving" @click="applyFilterOverride">
-            应用
-          </Button>
-          <template v-if="filterOverride">
-            <Badge class="border-transparent bg-emerald-500/15 text-xs text-emerald-700 dark:text-emerald-400">
-              生效中
-            </Badge>
-            <code class="max-w-64 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]" :title="filterOverride.directives">
-              {{ filterOverride.directives }}
-            </code>
-            <span v-if="filterCountdown != null" class="tabular-nums text-muted-foreground">
-              {{ filterCountdown }} 秒后自动复位
+        <!-- 快捷排障预设条 + 密度切换 -->
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="flex items-center gap-1 text-muted-foreground">
+              <FilterIcon class="size-3" />
+              排障预设：
             </span>
-            <Button variant="ghost" size="sm" class="h-8" :disabled="filterSaving" @click="clearFilterOverride">
-              立即清除
+            <Button
+              :variant="isErrorOnlyPreset ? 'destructive' : 'outline'"
+              size="sm"
+              class="h-6 px-2 text-[11px]"
+              @click="toggleErrorOnlyPreset"
+            >
+              仅 ERROR
             </Button>
-          </template>
-          <span v-if="filterError" role="alert" class="font-medium text-destructive">{{ filterError }}</span>
+            <Button
+              :variant="slowOnly ? 'default' : 'outline'"
+              size="sm"
+              class="h-6 gap-1 px-2 text-[11px]"
+              @click="toggleSlowPreset"
+            >
+              <FlameIcon class="size-3" />
+              慢请求 / 慢 SQL
+            </Button>
+            <Button
+              :variant="httpStatus === '5xx' ? 'destructive' : 'outline'"
+              size="sm"
+              class="h-6 px-2 text-[11px]"
+              @click="toggleStatusPreset('5xx')"
+            >
+              5xx 异常
+            </Button>
+            <Button
+              :variant="httpStatus === '4xx' ? 'default' : 'outline'"
+              size="sm"
+              class="h-6 px-2 text-[11px]"
+              @click="toggleStatusPreset('4xx')"
+            >
+              4xx 错误
+            </Button>
+            <Button
+              :variant="hideSql ? 'secondary' : 'outline'"
+              size="sm"
+              class="h-6 gap-1 px-2 text-[11px]"
+              @click="toggleHideSql"
+            >
+              <EyeOffIcon class="size-3" />
+              {{ hideSql ? '已隐藏 SQL' : '隐藏 SQL' }}
+            </Button>
+            <Button
+              v-if="selectedLevels.length > 0"
+              variant="ghost"
+              size="sm"
+              class="h-6 px-2 text-[11px] text-muted-foreground"
+              @click="selectedLevels = []; applyFilter()"
+            >
+              清除级别筛选（{{ selectedLevels.join(' / ') }}）
+            </Button>
+          </div>
+
+          <div class="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-6 gap-1 px-2 text-[11px] text-muted-foreground"
+              :title="density === 'compact' ? '切换为舒适行高' : '切换为紧凑行高'"
+              @click="density = density === 'compact' ? 'comfortable' : 'compact'"
+            >
+              <Rows3Icon v-if="density === 'compact'" class="size-3.5" />
+              <Rows2Icon v-else class="size-3.5" />
+              {{ density === 'compact' ? '紧凑视图' : '舒适视图' }}
+            </Button>
+          </div>
         </div>
       </CardHeader>
+
       <CardContent class="p-0">
-        <!-- 链路视图横幅：提示当前仅展示单个请求的日志（正序）。 -->
+        <!-- 实时跟踪横幅（含暂停/恢复与新日志缓冲提示） -->
+        <div
+          v-if="liveTail"
+          class="flex flex-wrap items-center justify-between gap-2 border-b bg-emerald-500/5 px-4 py-2 text-xs"
+        >
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-emerald-700 dark:text-emerald-400">
+              实时跟踪已连接（SSE 唤醒驱动）
+            </span>
+            <span v-if="tailError" role="alert" class="font-medium text-amber-600 dark:text-amber-400">
+              {{ tailError }}
+            </span>
+            <span v-else-if="!isFirstPage" class="text-amber-600 dark:text-amber-400">
+              当前不在第 1 页，新日志已自动缓冲
+            </span>
+            <span v-else-if="expandedIds.size > 0" class="text-muted-foreground">
+              展开详情阅读期间新日志暂存缓冲区，不打断浏览
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button
+              v-if="pendingTailEntries.length > 0"
+              size="sm"
+              class="h-6 gap-1 px-2.5 text-[11px]"
+              @click="() => { if (!isFirstPage) { resetToFirstPage(); loadLogs() } tailPaused = false; flushPendingTail() }"
+            >
+              <ArrowUpIcon class="size-3" />
+              收到 {{ pendingTailEntries.length }} 条新日志 · 置顶查看
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-6 gap-1 px-2.5 text-[11px]"
+              @click="tailPaused = !tailPaused"
+            >
+              <PlayIcon v-if="tailPaused" class="size-3" />
+              <PauseIcon v-else class="size-3" />
+              {{ tailPaused ? '继续滚动' : '暂停滚动' }}
+            </Button>
+          </div>
+        </div>
+
+        <!-- 请求链路追踪横幅 -->
         <div
           v-if="traceRequestId"
           class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-blue-500/5 px-4 py-2.5 text-xs"
         >
           <span class="flex items-center gap-1.5 font-medium text-blue-700 dark:text-blue-400">
             <WaypointsIcon class="size-3.5" />
-            正在查看请求链路
+            正在追踪请求链路
             <code class="rounded bg-background px-1.5 py-0.5 font-mono">{{ traceRequestId }}</code>
-            （共 {{ total }} 条，按时间正序）
+            （共 {{ total }} 条，按时间正序 · 含相对起点 +Δms 瀑布）
           </span>
           <Button variant="outline" size="sm" class="ml-auto h-7 text-xs" @click="exitTrace">
             退出链路视图
           </Button>
         </div>
-        <!-- 上下文视图横幅：以锚点行为中心，服务端忽略分页与时间筛选。 -->
+
+        <!-- 上下文视图横幅 -->
         <div
           v-if="contextAnchor"
           class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-violet-500/5 px-4 py-2.5 text-xs"
         >
           <span class="flex items-center gap-1.5 font-medium text-violet-700 dark:text-violet-400">
             <AlignHorizontalDistributeCenterIcon class="size-3.5" />
-            正在查看 {{ formatTime(contextAnchor.ts) }} 前后的日志上下文（共 {{ total }} 条，按时间正序）
+            正在查看 {{ formatFullTime(contextAnchor.ts) }} 前后的日志现场（共 {{ total }} 条，正序）
           </span>
           <Button variant="outline" size="sm" class="ml-auto h-7 text-xs" @click="exitContext">
             退出上下文视图
           </Button>
         </div>
+
         <div class="relative">
           <div
             v-if="loading && logs.length > 0"
@@ -914,28 +1467,32 @@ async function clearFilterOverride() {
           >
             <div class="h-full w-1/3 animate-pulse rounded-full bg-primary/70" />
           </div>
+
           <Table>
             <TableHeader>
               <TableRow class="hover:bg-transparent">
-                <TableHead class="w-40">时间</TableHead>
+                <TableHead class="w-32">时间（毫秒）</TableHead>
+                <TableHead v-if="traceRequestId" class="w-28">链路偏移</TableHead>
                 <TableHead class="w-20">级别</TableHead>
-                <TableHead class="w-48">来源</TableHead>
-                <TableHead>内容</TableHead>
-                <TableHead class="w-10" />
+                <TableHead class="w-44">来源模块</TableHead>
+                <TableHead>日志摘要与关键指标</TableHead>
+                <TableHead class="w-9" />
               </TableRow>
             </TableHeader>
             <TableBody>
               <template v-if="loading && logs.length === 0">
-                <TableRow v-for="index in 6" :key="index" aria-hidden="true" class="hover:bg-transparent">
-                  <TableCell class="py-2.5"><Skeleton class="h-4 w-32" /></TableCell>
-                  <TableCell class="py-2.5"><Skeleton class="h-5 w-12 rounded-full" /></TableCell>
-                  <TableCell class="py-2.5"><Skeleton class="h-4 w-36" /></TableCell>
-                  <TableCell class="py-2.5"><Skeleton class="h-4 w-3/4 max-w-80" /></TableCell>
-                  <TableCell class="py-2.5"><Skeleton class="ml-auto size-4 rounded" /></TableCell>
+                <TableRow v-for="index in 8" :key="index" aria-hidden="true" class="hover:bg-transparent">
+                  <TableCell class="py-2"><Skeleton class="h-4 w-24" /></TableCell>
+                  <TableCell v-if="traceRequestId" class="py-2"><Skeleton class="h-4 w-16" /></TableCell>
+                  <TableCell class="py-2"><Skeleton class="h-5 w-12 rounded-full" /></TableCell>
+                  <TableCell class="py-2"><Skeleton class="h-4 w-32" /></TableCell>
+                  <TableCell class="py-2"><Skeleton class="h-4 w-3/4 max-w-96" /></TableCell>
+                  <TableCell class="py-2"><Skeleton class="ml-auto size-4 rounded" /></TableCell>
                 </TableRow>
               </template>
+
               <TableRow v-else-if="error" class="hover:bg-transparent">
-                <TableCell colspan="5" class="h-52 text-center">
+                <TableCell :colspan="traceRequestId ? 6 : 5" class="h-52 text-center">
                   <div class="mx-auto flex max-w-sm flex-col items-center gap-2.5">
                     <div class="flex size-10 items-center justify-center rounded-full bg-destructive/10 text-destructive">
                       <AlertCircleIcon class="size-5" />
@@ -948,50 +1505,210 @@ async function clearFilterOverride() {
                   </div>
                 </TableCell>
               </TableRow>
+
               <template v-else-if="logRows.length">
                 <template v-for="row in logRows" :key="row.entry.id">
                   <TableRow
                     class="cursor-pointer"
-                    :class="loading ? 'pointer-events-none opacity-60 transition-opacity duration-150' : undefined"
+                    :class="[
+                      loading ? 'pointer-events-none opacity-60 transition-opacity duration-150' : '',
+                      contextAnchor?.id === row.entry.id ? 'bg-violet-500/10 hover:bg-violet-500/15' : '',
+                      expandedIds.has(row.entry.id) ? 'bg-muted/40' : '',
+                    ]"
                     @click="toggleExpand(row.entry)"
                   >
-                    <TableCell class="whitespace-nowrap py-2.5 text-xs tabular-nums text-muted-foreground">
+                    <TableCell
+                      class="whitespace-nowrap font-mono text-[11px] tabular-nums text-muted-foreground"
+                      :class="density === 'compact' ? 'py-1.5' : 'py-2.5'"
+                      :title="row.fullTimeText"
+                    >
                       {{ row.timeText }}
                     </TableCell>
-                    <TableCell class="py-2.5">
-                      <Badge :class="levelMeta[row.entry.level].badgeClass" class="text-xs">
+
+                    <!-- 请求链路相对耗时瀑布列 -->
+                    <TableCell
+                      v-if="traceRequestId"
+                      class="whitespace-nowrap"
+                      :class="density === 'compact' ? 'py-1.5' : 'py-2.5'"
+                    >
+                      <div class="space-y-1">
+                        <span class="font-mono text-[11px] tabular-nums text-blue-700 dark:text-blue-400">
+                          +{{ row.traceOffsetMs ?? 0 }}ms
+                        </span>
+                        <div class="h-1 w-20 overflow-hidden rounded-full bg-muted">
+                          <div
+                            class="h-full rounded-full bg-blue-500/75"
+                            :style="{ width: `${Math.max(4, row.traceOffsetPct)}%` }"
+                          />
+                        </div>
+                      </div>
+                    </TableCell>
+
+                    <TableCell :class="density === 'compact' ? 'py-1.5' : 'py-2.5'">
+                      <Badge :class="levelMeta[row.entry.level].badgeClass" class="px-1.5 py-0 text-[11px]">
                         {{ row.entry.level }}
                       </Badge>
                     </TableCell>
-                    <TableCell class="max-w-48 truncate py-2.5 font-mono text-xs text-muted-foreground" :title="row.entry.target">
+
+                    <TableCell
+                      class="max-w-44 truncate font-mono text-[11px] text-muted-foreground"
+                      :class="density === 'compact' ? 'py-1.5' : 'py-2.5'"
+                      :title="row.entry.target"
+                    >
                       {{ row.entry.target }}
                     </TableCell>
-                    <TableCell class="max-w-md py-2.5">
-                      <span class="block truncate text-xs" :class="row.entry.message ? '' : 'font-mono'" :title="row.message">
-                        {{ row.message }}
-                      </span>
-                      <span
-                        v-if="row.requestLine"
-                        class="mt-0.5 block truncate font-mono text-[11px] text-muted-foreground"
-                        :title="row.requestLine"
-                      >
-                        {{ row.requestLine }}
-                      </span>
+
+                    <TableCell class="max-w-xl" :class="density === 'compact' ? 'py-1.5' : 'py-2.5'">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <!-- HTTP 状态码 + 耗时 + 方法路径内联徽标 -->
+                        <Badge
+                          v-if="row.status !== null"
+                          :class="statusBadgeClass(row.status)"
+                          class="h-4.5 px-1.5 font-mono text-[10px] tabular-nums"
+                        >
+                          {{ row.status }}
+                        </Badge>
+                        <span
+                          v-if="row.latencyMs !== null"
+                          class="rounded px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums"
+                          :class="latencyBadgeClass(row.latencyMs)"
+                        >
+                          {{ row.latencyMs }}ms
+                        </span>
+                        <span
+                          v-if="row.sqlElapsed"
+                          class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+                        >
+                          SQL {{ row.sqlElapsed }}
+                        </span>
+                        <span
+                          v-if="row.sqlRows !== null"
+                          class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+                        >
+                          {{ row.sqlRows }} 行
+                        </span>
+                        <span
+                          v-if="row.http"
+                          class="max-w-72 truncate font-mono text-[11px] font-medium text-foreground/90"
+                          :title="`${row.http.method} ${row.http.path}${row.http.query ? `?${row.http.query}` : ''}`"
+                        >
+                          {{ row.http.method }} {{ row.http.path }}
+                        </span>
+                        <span
+                          class="min-w-0 flex-1 truncate text-xs"
+                          :class="row.entry.message ? 'text-foreground' : 'font-mono text-muted-foreground'"
+                          :title="row.message"
+                          v-html="row.highlightedMessage"
+                        />
+                      </div>
                     </TableCell>
-                    <TableCell class="py-2.5">
+
+                    <TableCell :class="density === 'compact' ? 'py-1.5' : 'py-2.5'">
                       <ChevronDownIcon
                         class="size-4 text-muted-foreground transition-transform"
-                        :class="expandedId === row.entry.id ? 'rotate-180' : ''"
+                        :class="expandedIds.has(row.entry.id) ? 'rotate-180' : ''"
                       />
                     </TableCell>
                   </TableRow>
-                  <TableRow v-if="expandedId === row.entry.id" class="bg-muted/30 hover:bg-muted/30">
-                    <TableCell colspan="5" class="p-4">
-                      <p v-if="row.message" class="mb-3 whitespace-pre-wrap break-all text-xs leading-5">{{ row.message }}</p>
-                      <!-- SQL 日志：完整语句单独高亮渲染（highlightSql 输出已转义的安全 HTML），附复制与绑定参数。 -->
+
+                  <!-- 展开详情面板（支持多行同时展开对比） -->
+                  <TableRow v-if="expandedIds.has(row.entry.id)" class="bg-muted/30 hover:bg-muted/30">
+                    <TableCell :colspan="traceRequestId ? 6 : 5" class="p-4">
+                      <div class="mb-3 flex flex-wrap items-center justify-between gap-2 border-b pb-2.5 text-xs">
+                        <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
+                          <span class="font-mono text-[11px] text-muted-foreground">{{ row.fullTimeText }}</span>
+                          <span v-if="row.entry.span_name" class="text-muted-foreground">
+                            Span: <code class="font-mono text-foreground">{{ row.entry.span_name }}</code>
+                          </span>
+                          <span v-if="row.entry.request_id" class="inline-flex items-center gap-1 text-muted-foreground">
+                            Req: <code class="font-mono text-foreground">{{ row.entry.request_id }}</code>
+                            <button
+                              type="button"
+                              class="rounded p-0.5 hover:bg-muted hover:text-foreground"
+                              :title="copiedKey === `req-${row.entry.id}` ? '已复制' : '复制 Request ID'"
+                              @click.stop="copyText(`req-${row.entry.id}`, row.entry.request_id!)"
+                            >
+                              <CheckIcon v-if="copiedKey === `req-${row.entry.id}`" class="size-3 text-emerald-600" />
+                              <CopyIcon v-else class="size-3" />
+                            </button>
+                          </span>
+                        </div>
+
+                        <!-- 快捷操作：链路 / 上下文 / 字段快速筛选 -->
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            v-if="row.entry.request_id && traceRequestId !== row.entry.request_id"
+                            variant="outline"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            @click.stop="enterTrace(row.entry.request_id!)"
+                          >
+                            <WaypointsIcon class="size-3" />
+                            请求链路
+                          </Button>
+                          <Button
+                            v-if="!contextAnchor"
+                            variant="outline"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            @click.stop="enterContext(row.entry)"
+                          >
+                            <AlignHorizontalDistributeCenterIcon class="size-3" />
+                            前后上下文
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            title="只看该来源模块的日志"
+                            @click.stop="quickIncludeTarget(row.entry.target)"
+                          >
+                            <PlusIcon class="size-3" />
+                            仅看模块
+                          </Button>
+                          <Button
+                            v-if="row.entry.target === 'sqlx::query' && !hideSql"
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            @click.stop="quickExcludeSql"
+                          >
+                            <MinusIcon class="size-3" />
+                            隐藏 SQL
+                          </Button>
+                          <Button
+                            v-if="row.http?.path"
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            @click.stop="quickFilterKeyword(row.http!.path)"
+                          >
+                            <PlusIcon class="size-3" />
+                            筛选此路径
+                          </Button>
+                          <Button
+                            v-if="row.status !== null"
+                            variant="ghost"
+                            size="sm"
+                            class="h-6 gap-1 px-2 text-[11px]"
+                            @click.stop="quickFilterStatus(row.status!)"
+                          >
+                            <PlusIcon class="size-3" />
+                            状态 {{ row.status }}
+                          </Button>
+                        </div>
+                      </div>
+
+                      <p
+                        v-if="row.message"
+                        class="mb-3 whitespace-pre-wrap break-all text-xs leading-5"
+                        v-html="row.highlightedMessage"
+                      />
+
+                      <!-- SQL 高亮块 -->
                       <div v-if="row.sql" class="relative mb-3">
                         <pre
-                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
+                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-background p-3 pr-10 font-mono text-[11px] leading-5"
                           v-html="highlightSql(row.sql)"
                         />
                         <button
@@ -1008,41 +1725,14 @@ async function clearFilterOverride() {
                           class="mt-1.5 break-all font-mono text-[11px] text-muted-foreground"
                           :title="row.sqlParams"
                         >
-                          参数 {{ row.sqlParams }}
+                          绑定参数：{{ row.sqlParams }}
                         </p>
                       </div>
-                      <dl class="grid gap-2 text-xs sm:grid-cols-2">
-                        <div v-if="row.entry.span_name" class="flex gap-2">
-                          <dt class="shrink-0 text-muted-foreground">Span</dt>
-                          <dd class="font-mono">{{ row.entry.span_name }}</dd>
-                        </div>
-                        <div v-if="row.entry.request_id" class="flex items-center gap-2">
-                          <dt class="shrink-0 text-muted-foreground">Request ID</dt>
-                          <dd class="font-mono">{{ row.entry.request_id }}</dd>
-                          <button
-                            type="button"
-                            class="shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                            :title="copiedKey === `req-${row.entry.id}` ? '已复制' : '复制 Request ID'"
-                            @click.stop="copyText(`req-${row.entry.id}`, row.entry.request_id!)"
-                          >
-                            <CheckIcon v-if="copiedKey === `req-${row.entry.id}`" class="size-3 text-emerald-600" />
-                            <CopyIcon v-else class="size-3" />
-                          </button>
-                          <!-- 点击行会展开/收起，链路入口需阻止冒泡。 -->
-                          <button
-                            v-if="traceRequestId !== row.entry.request_id"
-                            type="button"
-                            class="shrink-0 font-medium text-primary underline underline-offset-2 hover:text-primary/80"
-                            @click.stop="enterTrace(row.entry.request_id!)"
-                          >
-                            查看请求链路
-                          </button>
-                        </div>
-                      </dl>
-                      <!-- fields 的 JSON 高亮（highlightJson 输出已转义的安全 HTML），附复制。 -->
-                      <div v-if="row.hasFields" class="relative mt-3">
+
+                      <!-- 结构化 JSON 字段 -->
+                      <div v-if="row.hasFields" class="relative">
                         <pre
-                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-3 pr-10 font-mono text-[11px] leading-5"
+                          class="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md border bg-background p-3 pr-10 font-mono text-[11px] leading-5"
                           v-html="highlightJson(row.fields)"
                         />
                         <button
@@ -1055,25 +1745,17 @@ async function clearFilterOverride() {
                           <CopyIcon v-else class="size-3.5" />
                         </button>
                       </div>
-                      <div v-if="!contextAnchor" class="mt-3">
-                        <button
-                          type="button"
-                          class="font-medium text-xs text-primary underline underline-offset-2 hover:text-primary/80"
-                          @click.stop="enterContext(row.entry)"
-                        >
-                          查看前后上下文
-                        </button>
-                      </div>
                     </TableCell>
                   </TableRow>
                 </template>
               </template>
+
               <TableRow v-else class="hover:bg-transparent">
-                <TableCell colspan="5" class="p-0">
+                <TableCell :colspan="traceRequestId ? 6 : 5" class="p-0">
                   <AppEmptyState
                     :icon="SquareTerminalIcon"
                     title="没有匹配的日志"
-                    description="调整筛选条件后重新查询。"
+                    description="尝试放宽时间范围或调整筛选条件后重试。"
                     class="min-h-56"
                   />
                 </TableCell>
@@ -1082,52 +1764,82 @@ async function clearFilterOverride() {
           </Table>
         </div>
       </CardContent>
-      <!-- 上下文模式下分页被服务端忽略，隐藏分页控件。
-           主列表（desc）为 keyset 游标分页：只有上一页/下一页，无页码跳转（深翻页走索引）；
-           链路视图（asc）同控件复用，内部走 OFFSET 页码。 -->
-      <CardFooter v-if="!contextAnchor" class="h-auto flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t px-4 py-3">
-        <p class="text-xs text-muted-foreground">共 {{ total }} 条日志</p>
-        <Select
-          :model-value="String(pageSize)"
-          :disabled="loading"
-          @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
-        >
-          <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem v-for="option in [10, 20, 50]" :key="option" :value="String(option)">
-              {{ option }} / 页
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <div class="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8"
-            aria-label="上一页"
-            :disabled="!canGoPrevious || loading"
-            @click="previousPage"
+
+      <CardFooter v-if="!contextAnchor" class="h-auto flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t px-4 py-3">
+        <p class="text-xs text-muted-foreground tabular-nums">
+          共 {{ total.toLocaleString() }} 条日志
+          <template v-if="expandedIds.size > 0">
+            · 已展开 {{ expandedIds.size }} 条
+            <button
+              type="button"
+              class="ml-1 text-primary underline underline-offset-2"
+              @click="expandedIds = new Set()"
+            >
+              全部收起
+            </button>
+          </template>
+        </p>
+        <div class="flex items-center gap-3">
+          <Select
+            :model-value="String(pageSize)"
+            :disabled="loading"
+            @update:model-value="(val) => { if (val != null) pageSize = Number(val) }"
           >
-            <ChevronLeftIcon />
-            上一页
-          </Button>
-          <span class="px-1 text-xs tabular-nums text-muted-foreground">第 {{ displayPage }} 页</span>
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-8"
-            aria-label="下一页"
-            :disabled="!canGoNext || loading"
-            @click="nextPage"
-          >
-            下一页
-            <ChevronRightIcon />
-          </Button>
+            <SelectTrigger size="sm" aria-label="每页数量" class="w-24 text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="option in [20, 30, 50, 100]" :key="option" :value="String(option)">
+                {{ option }} / 页
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <div class="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8"
+              aria-label="上一页"
+              :disabled="!canGoPrevious || loading"
+              @click="previousPage"
+            >
+              <ChevronLeftIcon />
+              上一页
+            </Button>
+            <span class="px-1.5 text-xs tabular-nums text-muted-foreground">第 {{ displayPage }} 页</span>
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-8"
+              aria-label="下一页"
+              :disabled="!canGoNext || loading"
+              @click="nextPage"
+            >
+              下一页
+              <ChevronRightIcon />
+            </Button>
+          </div>
         </div>
       </CardFooter>
     </Card>
+
+    <!-- 采集与运行时级别设置抽屉 -->
+    <LogCaptureSheet
+      v-model:open="captureSheetOpen"
+      :targets="targets"
+      :sql-log-enabled="sqlLogEnabled"
+      :sql-log-loading="sqlLogLoading"
+      :sql-log-saving="sqlLogSaving"
+      :sql-log-error="sqlLogError"
+      :filter-override="filterOverride"
+      :filter-saving="filterSaving"
+      :filter-error="filterError"
+      :filter-countdown="filterCountdown"
+      :channel-dropped="channelDropped"
+      @toggle-sql="toggleSqlLog"
+      @apply-override="applyFilterOverride"
+      @clear-override="clearFilterOverride"
+    />
   </BasicPage>
 </template>
 

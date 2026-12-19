@@ -219,4 +219,16 @@ describe('logsApi', () => {
     expect(logsApi.buildTailUrl({})).toBe('/api/admin/logs/tail')
     expect(logsApi.buildTailUrl({ keyword: '', target: '' })).toBe('/api/admin/logs/tail')
   })
+
+  it('builds an export download url with active filters and format', () => {
+    const url = logsApi.buildExportUrl({
+      format: 'csv',
+      levels: 'ERROR,WARN',
+      http_status: '5xx',
+      slow_only: true,
+      limit: 2000,
+    })
+
+    expect(url).toBe('/api/admin/logs/export?format=csv&levels=ERROR%2CWARN&http_status=5xx&slow_only=true&limit=2000')
+  })
 })

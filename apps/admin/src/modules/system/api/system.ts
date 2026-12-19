@@ -48,6 +48,8 @@ export interface NetworkMetrics {
 
 export interface NetworkInterfaceMetrics {
   name: string
+  /** 是否为回环或容器/隧道虚拟网卡。 */
+  is_virtual: boolean
   rx_bytes_per_sec: number
   tx_bytes_per_sec: number
   total_received_bytes: number
@@ -57,17 +59,38 @@ export interface NetworkInterfaceMetrics {
 export interface ProcessMetrics {
   pid: number
   name: string
-  /** CPU 使用率（0–100，单核口径：100 = 打满一个核）。 */
+  /** CPU 使用率（单核口径：100 = 打满一个核，多核进程可 >100）。 */
   cpu_percent: number
   /** 常驻内存（RSS）。 */
   memory_bytes: number
+  /** 进程状态（如 Run / Sleep）。 */
+  status: string
+  /** 截断后的命令行摘要。 */
+  cmd: string | null
+}
+
+export interface ProcessGroupMetrics {
+  name: string
+  count: number
+  /** 组内全部实例 CPU 合计（单核口径）。 */
+  cpu_percent: number
+  /** 组内最大 RSS（近似物理占用，避免 fork 共享页重复计数）。 */
+  memory_bytes: number
+  /** 组内全部实例 RSS 简单求和。 */
+  memory_sum_bytes: number
+  /** 组内明细实例（最多 20 条）。 */
+  instances: ProcessMetrics[]
 }
 
 export interface TopProcessesResponse {
   /** 采样时刻，RFC 3339。 */
   ts: string
-  /** 按 CPU 降序。 */
+  total_processes: number
+  total_groups: number
+  /** 按排序返回的单进程列表（grouped=false 时填充）。 */
   processes: ProcessMetrics[]
+  /** 服务端全量聚合的进程组列表（grouped=true 时填充）。 */
+  groups: ProcessGroupMetrics[]
 }
 
 export interface LoadMetrics {
@@ -77,14 +100,32 @@ export interface LoadMetrics {
 }
 
 export interface ServerMetrics {
+  /** 进程自身 CPU 使用率（单核口径）。 */
+  cpu_percent: number
   /** 进程常驻内存（RSS）。 */
   rss_bytes: number
   uptime_seconds: number
+  /** 近 60 秒业务 HTTP 请求速率（req/s）。 */
+  http_rps: number
+  http_requests_1m: number
+  http_errors_4xx_1m: number
+  http_errors_5xx_1m: number
+  http_avg_latency_ms: number
+  http_p95_latency_ms: number
+  log_channel_dropped: number
 }
 
 export interface PgMetrics {
   database_size_bytes: number
+  /** `state = 'active'` 活跃连接数。 */
   active_connections: number
+  idle_connections: number
+  total_connections: number
+  max_connections: number
+  cache_hit_ratio: number | null
+  logs_table_bytes: number | null
+  pool_size: number
+  pool_idle: number
 }
 
 export interface TempSensor {
@@ -125,10 +166,13 @@ export interface HistoryBucket {
   disk_used_bytes: number
   network_rx_bytes_per_sec: number
   network_tx_bytes_per_sec: number
+  load_avg_one: number
+  http_rps: number
 }
 
 export interface SystemMetricsHistory {
   hours: number
+  minutes: number
   /** 相邻数据点名义间隔秒数（聚合后为桶宽）。 */
   interval_seconds: number
   buckets: HistoryBucket[]
@@ -141,27 +185,41 @@ export const systemApi = {
     return data
   },
 
-  /** 历史趋势：hours 默认 1、上限 24（越界钳位）；返回时间升序采样点。 */
-  async history(hours: number): Promise<SystemMetricsHistory> {
+  /** 历史趋势：支持传小时数或 `{ hours, minutes }`（`minutes` 优先，适合 10m 实时预填与 15m 窗口）。 */
+  async history(window: number | { hours?: number, minutes?: number }): Promise<SystemMetricsHistory> {
+    const params = typeof window === 'number' ? { hours: window } : window
     const { data } = await api.get<SystemMetricsHistory>('/api/admin/system/metrics/history', {
-      params: { hours },
+      params,
     })
     return data
   },
 
-  /** 实时推送 SSE URL：用原生 EventSource 消费（同域自动带 cookie），事件名 `metrics`。 */
-  buildStreamUrl() {
-    return '/api/admin/system/metrics/stream'
+  /** 实时推送 SSE URL：可传 `interval` 秒数（2–30，默认 2）；事件名 `metrics`。 */
+  buildStreamUrl(intervalSeconds = 2) {
+    return `/api/admin/system/metrics/stream?interval=${intervalSeconds}`
   },
 
   /**
-   * 资源占用 Top 进程；服务端 15 秒缓存，排序在服务端全量进程快照上进行。
-   * sort 缺省 `cpu`，`memory` 按 RSS；order 缺省 `desc`，`asc` 升序；非法值 400。
-   * 首次调用所有进程 CPU 为 0（差值语义），约 15 秒后第二次调用即准确。
+   * 资源占用 Top 进程 / 服务端全量聚合进程组（10 秒缓存）。
+   * 传 `grouped: true` 时在全量进程表上先按名称完整聚合，再按排序维度与关键词返回 `groups`。
    */
-  async processes(limit = 50, sort: 'cpu' | 'memory' = 'cpu', order: 'asc' | 'desc' = 'desc'): Promise<TopProcessesResponse> {
+  async processes(
+    options: {
+      limit?: number
+      sort?: 'cpu' | 'memory'
+      order?: 'asc' | 'desc'
+      keyword?: string
+      grouped?: boolean
+    } = {},
+  ): Promise<TopProcessesResponse> {
     const { data } = await api.get<TopProcessesResponse>('/api/admin/system/processes', {
-      params: { limit, sort, order },
+      params: {
+        limit: options.limit ?? (options.grouped ? 100 : 50),
+        sort: options.sort ?? 'cpu',
+        order: options.order ?? 'desc',
+        keyword: options.keyword?.trim() || undefined,
+        grouped: options.grouped || undefined,
+      },
     })
     return data
   },

@@ -49,28 +49,40 @@ export interface LogFilterOverride {
   restore_seconds_remaining: number | null
 }
 
-/** level 语义为「最低级别」（选 WARN 返回 WARN+ERROR）；时间范围为 RFC 3339，可空。 */
+export interface LogStatsResponse {
+  hours: number
+  bucket_seconds: number
+  buckets: LogStatsBucket[]
+  level_counts: LogLevelCounts
+  channel_dropped: number
+}
+
+export interface LogFilterParams {
+  level?: LogLevel
+  /** 精确多选级别（逗号分隔，如 `ERROR,WARN`）；优先于 `level`。 */
+  levels?: string
+  target?: string
+  target_prefix?: string
+  keyword?: string
+  request_id?: string
+  exclude_target?: string
+  slow_only?: boolean
+  http_status?: string
+  start?: string
+  end?: string
+}
+
+/** 运行日志查询、分桶统计、实时跟踪、导出与采集开关 API。 */
 export const logsApi = {
   /**
-   * 分页查询运行日志：支持级别/时间范围/target/关键字/链路追踪/上下文锚点等组合筛选；
-   * level 为「最低级别」，时间范围 RFC 3339；desc 分页用 keyset 游标，asc 与上下文模式禁用游标。
+   * 分页查询运行日志：支持精确多选级别/时间范围/target/前缀/关键字/状态码/慢请求/链路追踪/上下文锚点等组合筛选；
+   * desc 分页用 keyset 游标，asc 与上下文模式禁用游标。
    */
-  async list(params: {
+  async list(params: LogFilterParams & {
     page: number
     page_size: number
-    level?: LogLevel
-    target?: string
-    keyword?: string
-    start?: string
-    end?: string
-    // 请求链路追踪：精确匹配单个请求的日志；配合 order=asc 按链路流转正序展示。
-    request_id?: string
     order?: 'asc' | 'desc'
-    // keyset 游标：上一页响应的 next_cursor，仅 desc 有效，存在时忽略 page，与 asc 互斥。
     cursor?: string
-    // 精确排除某 target（与 target 互斥），如隐藏 sqlx::query。
-    exclude_target?: string
-    // 上下文模式：以该行为锚点前后各 context 条，忽略分页与时间筛选，asc 返回；锚点不存在 404。
     around_id?: number
     context?: number
   }) {
@@ -84,14 +96,10 @@ export const logsApi = {
     return data
   },
 
-  // 级别趋势分桶：≤48h 按小时、>48h 按天，升序，五个级别键恒在。
-  async stats(hours = 24) {
-    const { data } = await api.get<{
-      hours: number
-      buckets: LogStatsBucket[]
-      // 运行日志 channel 满累计丢弃条数。
-      channel_dropped: number
-    }>('/api/admin/logs/stats', { params: { hours } })
+  /** 级别趋势分桶：支持传小时数（兼容旧调用）或完整筛选条件；连续补零并附分面级别计数。 */
+  async stats(hoursOrParams: number | (LogFilterParams & { hours?: number }) = 24) {
+    const params = typeof hoursOrParams === 'number' ? { hours: hoursOrParams } : hoursOrParams
+    const { data } = await api.get<LogStatsResponse>('/api/admin/logs/stats', { params })
     return data
   },
 
@@ -108,20 +116,29 @@ export const logsApi = {
   },
 
   // 实时跟踪 SSE：返回完整 URL（含查询串），用原生 EventSource 消费（同域自动带 cookie）。
-  buildTailUrl(params: {
-    level?: LogLevel
-    target?: string
-    keyword?: string
-    exclude_target?: string
-    request_id?: string
-  }) {
+  buildTailUrl(params: Omit<LogFilterParams, 'start' | 'end'>) {
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(params)) {
-      if (value)
-        query.set(key, value)
+      if (value !== undefined && value !== '' && value !== false)
+        query.set(key, String(value))
     }
     const search = query.toString()
     return `/api/admin/logs/tail${search ? `?${search}` : ''}`
+  },
+
+  /** 构造运行日志导出下载 URL（同域自动携带认证 Cookie，支持 jsonl / csv / text）。 */
+  buildExportUrl(params: LogFilterParams & {
+    format?: 'jsonl' | 'csv' | 'text'
+    limit?: number
+    order?: 'asc' | 'desc'
+  }) {
+    const query = new URLSearchParams()
+    for (const [key, value] of Object.entries(params)) {
+      if (value !== undefined && value !== '' && value !== false)
+        query.set(key, String(value))
+    }
+    const search = query.toString()
+    return `/api/admin/logs/export${search ? `?${search}` : ''}`
   },
 
   /** 查询 SQL 语句日志的运行时开关状态。 */

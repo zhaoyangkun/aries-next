@@ -102,3 +102,22 @@ export function highlightSql(sql: string): string {
   result += escapeHtml(sql.slice(lastIndex))
   return result
 }
+
+/** 关键词高亮（大小写不敏感）：转义原文本并用 `<mark>` 标出命中片段，供日志列表行内渲染。 */
+export function highlightKeyword(text: string, keyword: string): string {
+  const trimmed = keyword.trim()
+  if (!trimmed)
+    return escapeHtml(text)
+  const escapedPattern = trimmed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const re = new RegExp(escapedPattern, 'gi')
+  let result = ''
+  let lastIndex = 0
+  for (const match of text.matchAll(re)) {
+    const start = match.index ?? 0
+    result += escapeHtml(text.slice(lastIndex, start))
+    result += `<mark class="rounded-xs bg-amber-300/60 px-0.5 text-foreground dark:bg-amber-500/35">${escapeHtml(match[0])}</mark>`
+    lastIndex = start + match[0].length
+  }
+  result += escapeHtml(text.slice(lastIndex))
+  return result
+}

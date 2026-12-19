@@ -30,6 +30,8 @@ const props = withDefaults(defineProps<{
   formatValue?: (value: number) => string
   /** 数据不足两点时的等待提示文案。 */
   emptyText?: string
+  /** 是否支持点击数据点触发 `select` 事件（用于历史图表一键跳转对应时段日志）。 */
+  clickable?: boolean
 }>(), {
   secondaryPoints: undefined,
   labels: undefined,
@@ -41,7 +43,12 @@ const props = withDefaults(defineProps<{
   secondaryLabel: '',
   formatValue: undefined,
   emptyText: '采样中…',
+  clickable: false,
 })
+
+const emit = defineEmits<{
+  select: [index: number]
+}>()
 
 // viewBox 宽度固定 100，横坐标表达相对比例；纵向留出上下安全边距避免描边裁切。
 const WIDTH = 100
@@ -141,6 +148,12 @@ function handlePointerLeave() {
   hoverIndex.value = null
 }
 
+function handleClick() {
+  if (!props.clickable || hoverIndex.value === null)
+    return
+  emit('select', hoverIndex.value)
+}
+
 const hoveredPrimary = computed(() => {
   if (hoverIndex.value === null)
     return null
@@ -171,10 +184,12 @@ function formatDisplay(value: number): string {
 <template>
   <div
     class="group relative w-full select-none overflow-hidden rounded-md"
-    :class="hasData ? 'cursor-crosshair' : ''"
+    :class="hasData ? (clickable ? 'cursor-pointer' : 'cursor-crosshair') : ''"
     :style="{ height: `${height}px` }"
+    :title="clickable && hasData ? '点击曲线位置可跳转查看该时段运行日志' : undefined"
     @pointermove="handlePointerMove"
     @pointerleave="handlePointerLeave"
+    @click="handleClick"
   >
     <!-- 向量画布：只负责网格基准线、渐变面积与折线，禁止在拉伸 SVG 内绘制文字。 -->
     <svg

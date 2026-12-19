@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highlightJson, highlightSql } from './highlight'
+import { highlightJson, highlightKeyword, highlightSql } from './highlight'
 
 describe('highlightJson', () => {
   it('colors keys, strings, numbers and literals', () => {
@@ -55,5 +55,20 @@ describe('highlightSql', () => {
 
     expect(html).not.toContain('<img')
     expect(html).toContain('&lt;img')
+  })
+})
+
+describe('highlightKeyword', () => {
+  it('highlights case-insensitive matches and escapes HTML', () => {
+    const html = highlightKeyword('Request <failed> on FAILED step', 'failed')
+    expect(html).toContain('&lt;<mark')
+    expect(html).toContain('>failed</mark>&gt;')
+    expect(html).toContain('>FAILED</mark>')
+    expect(html).not.toContain('<failed>')
+  })
+
+  it('escapes regex metacharacters in keyword', () => {
+    const html = highlightKeyword('price is $100 (ok)', '$100')
+    expect(html).toContain('>$100</mark>')
   })
 })

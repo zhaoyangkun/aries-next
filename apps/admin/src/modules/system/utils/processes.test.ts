@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { groupProcesses, sortProcessGroups } from './processes'
 
 function process(pid: number, name: string, cpu: number, memory: number) {
-  return { pid, name, cpu_percent: cpu, memory_bytes: memory }
+  return { pid, name, cpu_percent: cpu, memory_bytes: memory, status: 'Run', cmd: null }
 }
 
 describe('groupProcesses', () => {

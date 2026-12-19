@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatBitrate, formatBytes, formatDuration, formatPercent, formatRate, usageTone } from './format'
+import { formatBitrate, formatBytes, formatCpuPercent, formatDuration, formatPercent, formatRate, usageTone } from './format'
 
 describe('formatBytes', () => {
   it('formats bytes below one KiB as B', () => {
@@ -65,6 +65,14 @@ describe('formatPercent', () => {
   it('clamps out-of-range values', () => {
     expect(formatPercent(120)).toBe('100.0%')
     expect(formatPercent(-3)).toBe('0.0%')
+  })
+})
+
+describe('formatCpuPercent', () => {
+  it('preserves multi-core values above 100%', () => {
+    expect(formatCpuPercent(245.67)).toBe('245.7%')
+    expect(formatCpuPercent(-1)).toBe('0.0%')
+    expect(formatCpuPercent(Number.NaN)).toBe('-')
   })
 })
 

@@ -99,3 +99,10 @@ export function formatPercent(percent: number): string {
     return '-'
   return `${Math.min(100, Math.max(0, percent)).toFixed(1)}%`
 }
+
+/** 进程 CPU 百分比格式化：不钳位上限（htop 单核口径下多核进程可 >100%）。 */
+export function formatCpuPercent(percent: number): string {
+  if (!Number.isFinite(percent))
+    return '-'
+  return `${Math.max(0, percent).toFixed(1)}%`
+}
