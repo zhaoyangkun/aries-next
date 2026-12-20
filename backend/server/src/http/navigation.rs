@@ -67,7 +67,9 @@ pub(crate) struct NavigationItemResponse {
     open_in_new_tab: bool,
     visible: bool,
     sort_order: i32,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 

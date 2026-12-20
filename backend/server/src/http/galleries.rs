@@ -107,7 +107,9 @@ pub(crate) struct GalleryResponse {
     /// 状态：`draft` / `published`。
     status: String,
     sort_order: i32,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 
@@ -155,6 +157,7 @@ pub(crate) struct GalleryItemResponse {
     alt: String,
     location: String,
     sort_order: i32,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
     media: Option<GalleryItemMediaResponse>,
 }

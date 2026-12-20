@@ -65,7 +65,9 @@ struct JournalResponse {
     content_html: String,
     visibility: String,
     created_by: Option<i64>,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 

@@ -701,6 +701,7 @@ struct AiUsageItem {
     latency_ms: i32,
     /// 失败分类（config/provider/timeout/rate_limited/invalid_output/store）。
     error_category: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
 }
 

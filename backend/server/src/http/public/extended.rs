@@ -47,7 +47,8 @@ struct PublicPageResponse {
     title: String,
     /// 服务端渲染并 Sanitize 后的页面 HTML。
     content_html: String,
-    /// 最近更新时间。
+    /// 最近更新时间（RFC 3339）。
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 
@@ -108,7 +109,8 @@ struct PublicJournalResponse {
     id: i64,
     /// 服务端渲染并 Sanitize 后的日志 HTML。
     content_html: String,
-    /// 创建时间。
+    /// 创建时间（RFC 3339）。
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
 }
 

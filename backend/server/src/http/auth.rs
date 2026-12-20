@@ -164,7 +164,8 @@ impl From<&User> for UserResponse {
 struct SessionResponse {
     /// 当前 User 视图。
     user: UserResponse,
-    /// Session 过期时间（UTC）。
+    /// Session 过期时间（UTC，RFC 3339）。
+    #[serde(with = "time::serde::rfc3339")]
     expires_at: OffsetDateTime,
 }
 

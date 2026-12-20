@@ -176,7 +176,9 @@ struct EmailDeliveryResponse {
     attempts: i32,
     max_attempts: i32,
     last_error: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
 }
 

@@ -44,6 +44,7 @@ struct SettingGroupResponse {
     group: String,
     /// 乐观锁版本号，每次更新递增。
     version: i32,
+    #[serde(with = "time::serde::rfc3339")]
     updated_at: OffsetDateTime,
     /// 分组设置内容，JSON 结构随 group 而不同。
     settings: serde_json::Value,

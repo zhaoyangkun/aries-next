@@ -69,6 +69,7 @@ struct AuditLogResponse {
     target_type: String,
     target_id: Option<String>,
     metadata: serde_json::Value,
+    #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
 }
 
