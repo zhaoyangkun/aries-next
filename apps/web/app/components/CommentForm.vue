@@ -118,12 +118,12 @@ function onContentKeydown(event: KeyboardEvent) {
 }
 
 const inputClass =
-  'w-full rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary'
-const labelClass = 'mb-1 block text-xs font-medium text-muted-foreground'
+  'w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition-all placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-primary/15'
+const labelClass = 'mb-1.5 block text-xs font-medium text-muted-foreground'
 </script>
 
 <template>
-  <form class="rounded-lg border bg-card p-4" @submit.prevent="submit">
+  <form class="rounded-xl border border-border/80 bg-card p-5 shadow-xs" @submit.prevent="submit">
     <p v-if="replyTo" class="m-0 mb-3 flex items-center justify-between text-sm text-muted-foreground">
       <span>回复 <span class="font-medium text-foreground">@{{ replyTo.nickname }}</span></span>
       <button
@@ -166,7 +166,7 @@ const labelClass = 'mb-1 block text-xs font-medium text-muted-foreground'
       </span>
       <button
         type="submit"
-        class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="submitting"
       >{{ submitting ? '提交中…' : '提交评论' }}</button>
     </div>

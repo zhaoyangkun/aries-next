@@ -17,6 +17,7 @@ const emit = defineEmits<{
 
 const route = useRoute()
 const { show: showSearchPalette } = useSearchPalette()
+const { toggleTheme } = useTheme()
 
 const closeButtonRef = ref<HTMLButtonElement | null>(null)
 // 交接标记：跳搜索弹层时为 true，本次关闭不恢复 body overflow（弹层自己锁定）
@@ -93,36 +94,55 @@ function onKeydown(event: KeyboardEvent) {
       >
         <div class="nav-drawer-head">
           <span class="nav-drawer-title">{{ siteName }}</span>
-          <button
-            ref="closeButtonRef"
-            type="button"
-            class="theme-toggle"
-            aria-label="关闭导航菜单"
-            @click="close"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="theme-toggle"
+              aria-label="切换亮色 / 暗色主题"
+              @click="toggleTheme"
             >
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
+              <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2" /><path d="M12 20v2" />
+                <path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" />
+                <path d="M2 12h2" /><path d="M20 12h2" />
+                <path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" />
+              </svg>
+              <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+              </svg>
+            </button>
+            <button
+              ref="closeButtonRef"
+              type="button"
+              class="theme-toggle"
+              aria-label="关闭导航菜单"
+              @click="close"
+            >
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
         </div>
         <nav class="nav-drawer-nav" aria-label="移动端导航">
-          <button type="button" class="nav-drawer-link nav-drawer-search" @click="openSearch">
+          <button type="button" class="nav-drawer-search" @click="openSearch">
             <svg
               xmlns="http://www.w3.org/2000/svg"
-              width="18"
-              height="18"
+              width="16"
+              height="16"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -134,7 +154,7 @@ function onKeydown(event: KeyboardEvent) {
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            搜索
+            <span>搜索文章或问 AI…</span>
           </button>
           <template v-for="(item, index) in items" :key="index">
             <!-- 含子菜单的节点：父项为大号链接（无 href 时 AppNavLink 渲染 span，即分组标题），子项缩进小一号 -->

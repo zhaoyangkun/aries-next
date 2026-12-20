@@ -130,76 +130,105 @@ useCanonical('/search')
 <template>
   <PageHero title="搜索" label="站内搜索" />
 
-  <!-- 文章搜索 / 问 AI 切换（置顶避免双搜索框叠加） -->
-  <div class="mx-auto mt-8 flex max-w-3xl gap-2" role="tablist" aria-label="搜索方式">
-    <button
-      type="button"
-      role="tab"
-      :aria-selected="mode === 'articles'"
-      class="cursor-pointer rounded-md px-3 py-1.5 text-sm transition-colors"
-      :class="
-        mode === 'articles'
-          ? 'bg-primary/10 font-medium text-primary'
-          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-      "
-      @click="mode = 'articles'"
-    >文章</button>
-    <button
-      type="button"
-      role="tab"
-      :aria-selected="mode === 'ask'"
-      class="cursor-pointer rounded-md px-3 py-1.5 text-sm transition-colors"
-      :class="
-        mode === 'ask'
-          ? 'bg-primary/10 font-medium text-primary'
-          : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-      "
-      @click="mode = 'ask'"
-    >问 AI</button>
+  <!-- 分段式切换控件：文章搜索 / 问 AI -->
+  <div class="mx-auto mt-8 max-w-3xl">
+    <div
+      class="inline-flex items-center gap-1 rounded-xl border border-border/80 bg-muted/70 p-1"
+      role="tablist"
+      aria-label="搜索方式"
+    >
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="mode === 'articles'"
+        class="cursor-pointer rounded-lg px-3.5 py-1.5 text-sm transition-all"
+        :class="
+          mode === 'articles'
+            ? 'bg-card font-medium text-title shadow-2xs'
+            : 'text-muted-foreground hover:text-foreground'
+        "
+        @click="mode = 'articles'"
+      >文章</button>
+      <button
+        type="button"
+        role="tab"
+        :aria-selected="mode === 'ask'"
+        class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm transition-all"
+        :class="
+          mode === 'ask'
+            ? 'bg-card font-medium text-primary shadow-2xs'
+            : 'text-muted-foreground hover:text-foreground'
+        "
+        @click="mode = 'ask'"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+        </svg>
+        问 AI
+      </button>
+    </div>
   </div>
 
   <!-- 问 AI：纯客户端 SSE 交互 -->
   <section v-if="mode === 'ask'" class="prose-page mt-4" aria-label="问 AI">
-    <form class="flex max-w-xl gap-2" @submit.prevent="submitAsk">
+    <form class="flex gap-2" @submit.prevent="submitAsk">
       <input
         v-model="question"
         type="text"
         maxlength="200"
         placeholder="用一句话描述你想了解的问题…"
         aria-label="向 AI 提问"
-        class="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-primary"
+        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <button
         v-if="!asking"
         type="submit"
         :disabled="!question.trim()"
-        class="shrink-0 cursor-pointer rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >提问</button>
       <button
         v-else
         type="button"
-        class="shrink-0 cursor-pointer rounded-md border px-4 py-2 text-sm transition-colors hover:bg-accent"
+        class="shrink-0 cursor-pointer rounded-lg border px-5 py-2.5 text-sm transition-colors hover:bg-muted"
         @click="stopAsk"
       >停止</button>
     </form>
 
-    <p v-if="askError" class="mt-6 rounded-md bg-primary/10 px-4 py-2.5 text-sm text-primary">{{ askError }}</p>
-    <div v-if="asking && !answer" class="mt-6 text-sm text-muted-foreground">思考中…</div>
+    <p v-if="askError" class="mt-6 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+      {{ askError }}
+    </p>
+    <div v-if="asking && !answer" class="mt-6 flex items-center gap-2 rounded-xl border bg-card/70 px-4 py-3.5 text-sm text-muted-foreground">
+      <span class="size-2 animate-ping rounded-full bg-primary" aria-hidden="true" />
+      <span>正在结合站内文章思考…</span>
+    </div>
 
-    <template v-if="answer">
+    <div v-if="answer" class="ai-brief-card mt-6">
+      <p class="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary">
+        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+        </svg>
+        <span>AI 回答</span>
+      </p>
       <!-- delta 为纯文本（引用形如 [1]），按原文换行展示 -->
-      <p class="mt-6 whitespace-pre-wrap text-sm leading-relaxed">{{ answer }}</p>
-      <span v-if="asking" class="mt-1 inline-block h-4 w-1.5 animate-pulse bg-primary" aria-hidden="true" />
-    </template>
+      <p class="m-0 mt-2.5 whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+        {{ answer }}<span v-if="asking" class="ml-0.5 inline-block h-4 w-1.5 align-text-bottom animate-pulse rounded-xs bg-primary" aria-hidden="true" />
+      </p>
+    </div>
 
-    <section v-if="sources.length > 0" class="mt-8 border-t pt-6" aria-label="参考文章">
-      <h2 class="m-0 text-sm font-semibold text-muted-foreground">参考文章</h2>
+    <section v-if="sources.length > 0" class="mt-6 rounded-xl border border-border/80 bg-card/60 p-4" aria-label="参考文章">
+      <h2 class="m-0 text-xs font-semibold tracking-wider text-muted-foreground uppercase">参考文章</h2>
       <ul class="m-0 mt-3 list-none space-y-2 p-0">
-        <li v-for="item in sources" :key="item.slug">
+        <li v-for="(item, index) in sources" :key="item.slug">
           <NuxtLink
             :to="`/articles/${item.slug}`"
-            class="text-sm text-primary underline-offset-4 hover:underline"
-          >{{ item.title }}</NuxtLink>
+            class="group flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-foreground no-underline transition-colors hover:bg-muted/70 hover:text-primary"
+          >
+            <span class="grid size-5 shrink-0 place-items-center rounded-full bg-primary/10 font-mono text-[11px] font-medium text-primary">
+              {{ index + 1 }}
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ item.title }}</span>
+            <span class="text-xs text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100">→</span>
+          </NuxtLink>
         </li>
       </ul>
     </section>
@@ -213,33 +242,44 @@ useCanonical('/search')
         maxlength="100"
         placeholder="输入关键词搜索文章…"
         aria-label="搜索关键词"
-        class="min-w-0 flex-1 rounded-md border bg-background px-3 py-2 text-sm outline-none transition-colors focus:border-primary"
+        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <button
         type="submit"
-        class="shrink-0 cursor-pointer rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity hover:opacity-90"
+        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98]"
       >搜索</button>
     </form>
 
-    <section class="article-list" aria-label="搜索结果" aria-live="polite">
-      <div v-if="!hasKeyword" class="empty-articles">输入关键词开始搜索</div>
-      <div v-else-if="status === 'pending'" class="empty-articles">搜索中…</div>
-      <div v-else-if="!data || data.items.length === 0" class="empty-articles">
-        没有找到与「{{ q }}」相关的文章
-      </div>
+    <div class="mx-auto max-w-3xl" aria-live="polite">
+      <AppEmptyState
+        v-if="!hasKeyword"
+        icon="search"
+        message="输入关键词开始搜索"
+        description="支持按标题与正文检索，也可切换上方「问 AI」直接提问。"
+      />
+      <ArticleListSkeleton v-else-if="status === 'pending'" :count="3" class="mt-4" />
+      <AppEmptyState
+        v-else-if="!data || data.items.length === 0"
+        icon="search"
+        :message="`没有找到与「${q}」相关的文章`"
+        description="试试换个更简短的关键词，或切换到「问 AI」提问。"
+      />
       <template v-else>
-        <p class="m-0 text-sm text-muted-foreground">
-          共找到 {{ data.total }} 篇与「{{ q }}」相关的文章
+        <!-- 命中总数放在 .article-list 外部，避免被 divide-y 在文字紧下方画出局促分割线 -->
+        <p class="mt-6 mb-0 text-xs text-muted-foreground tabular-nums">
+          共找到 <strong class="font-semibold text-foreground">{{ data.total }}</strong> 篇与「{{ q }}」相关的文章
         </p>
-        <ArticleCard
-          v-for="article in data.items"
-          :key="article.id"
-          :article="article"
-          :tags="resolveTags(article.tag_ids)"
-          :keywords="keywords"
-        />
-        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+        <section class="article-list mt-2!" aria-label="搜索结果">
+          <ArticleCard
+            v-for="article in data.items"
+            :key="article.id"
+            :article="article"
+            :tags="resolveTags(article.tag_ids)"
+            :keywords="keywords"
+          />
+          <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+        </section>
       </template>
-    </section>
+    </div>
   </template>
 </template>

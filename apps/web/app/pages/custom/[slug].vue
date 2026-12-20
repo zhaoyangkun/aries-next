@@ -25,7 +25,7 @@ useCanonical(computed(() => `/custom/${slug.value}`))
 </script>
 
 <template>
-  <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
+  <ArticleDetailSkeleton v-if="status === 'pending'" />
 
   <template v-else-if="pageData">
     <PageHero :title="pageData.title" label="页面" />

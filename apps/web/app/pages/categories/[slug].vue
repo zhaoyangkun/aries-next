@@ -39,8 +39,8 @@ useCanonical(
   />
 
   <section class="article-list" aria-label="分类文章列表" aria-live="polite">
-    <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-    <div v-else-if="!data || data.items.length === 0" class="empty-articles">该分类下暂无文章</div>
+    <ArticleListSkeleton v-if="status === 'pending'" :count="4" />
+    <AppEmptyState v-else-if="!data || data.items.length === 0" icon="folder" message="该分类下暂无文章" />
     <template v-else>
       <ArticleCard
         v-for="article in data.items"

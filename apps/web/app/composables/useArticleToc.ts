@@ -63,10 +63,23 @@ export function useArticleToc() {
         id: el.id,
       })),
     )
-    // 把（可能新分配的）id 写回 DOM，锚点跳转与观察器都以最终 id 为准
+    // 把（可能新分配的）id 写回 DOM，锚点跳转与观察器都以最终 id 为准；
+    // 同时为 h2/h3 挂载悬停可见的章节锚点链接（符号经 CSS ::before 绘制，不污染 heading.textContent）
     headings.forEach((el, index) => {
       const item = items.value[index]
-      if (item) el.id = item.id
+      if (!item) return
+      el.id = item.id
+      if (!el.querySelector('.heading-anchor')) {
+        const anchor = document.createElement('a')
+        anchor.className = 'heading-anchor'
+        anchor.href = `#${item.id}`
+        anchor.setAttribute('aria-label', `复制「${item.text}」章节链接`)
+        anchor.addEventListener('click', () => {
+          const url = `${window.location.origin}${window.location.pathname}#${item.id}`
+          navigator.clipboard?.writeText(url).catch(() => {})
+        })
+        el.append(anchor)
+      }
     })
 
     observer?.disconnect()
@@ -89,8 +102,15 @@ export function useArticleToc() {
     const container = document.querySelector('.article-content')
     if (!container) return
     let scheduled = false
-    mutationObserver = new MutationObserver(() => {
-      if (scheduled) return
+    mutationObserver = new MutationObserver((records) => {
+      // 忽略仅由本 composable 注入的 .heading-anchor 节点，避免无意义二次提取
+      const onlyAnchors = records.every((record) => {
+        if (record.removedNodes.length > 0) return false
+        return Array.from(record.addedNodes).every(
+          (node) => node instanceof HTMLElement && node.classList.contains('heading-anchor'),
+        )
+      })
+      if (onlyAnchors || scheduled) return
       scheduled = true
       setTimeout(() => {
         scheduled = false

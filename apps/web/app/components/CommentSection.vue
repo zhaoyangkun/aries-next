@@ -25,8 +25,9 @@ const { data, status, refresh } = await usePublicApi<PublicCommentPage>(
 // 内联回复目标；-1 表示没有展开中的回复表单
 const replyTargetId = ref(-1)
 
-// 提交结果提示（待审核 / 已发布），可手动关闭
+// 提交结果提示（待审核 / 已发布），区分语义色调，可手动关闭
 const notice = ref('')
+const noticeTone = ref<'approved' | 'pending'>('approved')
 
 function handleReply(comment: PublicComment) {
   // 再点同一条的回复按钮时表单已被替换内容，直接切换目标即可
@@ -35,6 +36,7 @@ function handleReply(comment: PublicComment) {
 
 // 审核制：pending 的评论不做乐观插入，只提示待审核；approved 立即刷新列表
 function handleSubmitted(status: 'pending' | 'approved') {
+  noticeTone.value = status
   if (status === 'pending') {
     notice.value = '评论已提交，待博主审核通过后展示'
   }
@@ -58,7 +60,12 @@ function handleReplied(status: 'pending' | 'approved') {
 
     <p
       v-if="notice"
-      class="mt-4 flex items-center justify-between rounded-md bg-primary/10 px-4 py-2.5 text-sm text-primary"
+      class="mt-4 flex items-center justify-between rounded-xl border px-4 py-2.5 text-sm"
+      :class="
+        noticeTone === 'approved'
+          ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+          : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+      "
     >
       <span>{{ notice }}</span>
       <button

@@ -33,7 +33,10 @@ const cover = computed(() => props.coverUrl || site.value.default_cover_url || '
       <div class="home-hero-overlay" aria-hidden="true" />
     </div>
     <div class="page-hero-content">
-      <p v-if="label" class="page-hero-label">{{ label }}</p>
+      <p v-if="label" class="page-hero-label">
+        <span class="page-hero-label-dot" aria-hidden="true" />
+        <span>{{ label }}</span>
+      </p>
       <h1 class="page-hero-title">{{ title }}</h1>
       <p v-if="description" class="page-hero-desc">{{ description }}</p>
     </div>

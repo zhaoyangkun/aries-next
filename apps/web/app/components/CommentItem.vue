@@ -35,12 +35,12 @@ const isReplyTarget = computed(() => props.replyTargetId === props.comment.id)
         width="36"
         height="36"
         loading="lazy"
-        class="h-9 w-9 shrink-0 rounded-full object-cover"
+        class="h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-border/70"
         @error="avatarFailed = true"
       >
       <span
         v-else
-        class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-muted-foreground"
+        class="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-muted text-sm font-semibold text-muted-foreground ring-1 ring-border/70"
         aria-hidden="true"
       >{{ comment.nickname.charAt(0) }}</span>
 
@@ -57,10 +57,10 @@ const isReplyTarget = computed(() => props.replyTargetId === props.comment.id)
           <span v-else class="text-sm font-medium">{{ comment.nickname }}</span>
           <span
             v-if="comment.is_admin"
-            class="rounded-sm bg-primary/10 px-1.5 py-0.5 text-xs font-medium text-primary"
+            class="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
           >博主</span>
           <!-- 用确定性日期而非相对时间，避免 SSR 与客户端渲染时刻不同导致 hydration 不一致 -->
-          <time :datetime="comment.created_at" class="text-xs text-muted-foreground">
+          <time :datetime="comment.created_at" class="text-xs tabular-nums text-muted-foreground">
             {{ formatDate(comment.created_at) }}
           </time>
         </div>
@@ -70,9 +70,15 @@ const isReplyTarget = computed(() => props.replyTargetId === props.comment.id)
 
         <button
           type="button"
-          class="mt-1 text-xs text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline"
+          class="mt-1.5 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
           @click="emit('reply', comment)"
-        >回复</button>
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="9 17 4 12 9 7" />
+            <path d="M20 18v-2a4 4 0 0 0-4-4H4" />
+          </svg>
+          回复
+        </button>
 
         <CommentForm
           v-if="isReplyTarget"

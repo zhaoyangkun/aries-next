@@ -37,17 +37,21 @@ useCanonical('/archives')
 <template>
   <PageHero title="归档" label="按时间浏览" />
 
-  <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-  <div v-else-if="years.length === 0" class="empty-articles">暂无归档</div>
+  <div v-if="status === 'pending'" class="mx-auto mt-10 max-w-3xl space-y-5" role="status" aria-label="正在加载归档">
+    <div v-for="i in 4" :key="i" class="h-10 w-full animate-pulse rounded-lg bg-muted" aria-hidden="true" />
+  </div>
+  <AppEmptyState v-else-if="years.length === 0" icon="article" message="暂无归档" />
 
-  <div v-else class="mt-10 space-y-12">
+  <div v-else class="mx-auto mt-10 max-w-3xl space-y-12">
     <section v-for="group in years" :key="group.year" :aria-label="`${group.year} 年`">
-      <h2 class="m-0 flex items-baseline gap-3 text-2xl font-semibold">
+      <h2 class="m-0 flex items-baseline gap-3 text-2xl font-semibold tabular-nums">
         {{ group.year }}
-        <span class="text-sm font-normal text-muted-foreground">共 {{ yearCount(group) }} 篇</span>
+        <span class="rounded-full bg-muted px-2.5 py-0.5 text-xs font-normal text-muted-foreground">
+          共 {{ yearCount(group) }} 篇
+        </span>
       </h2>
       <div v-for="month in group.months" :key="month.month" class="mt-6">
-        <h3 class="archive-month">
+        <h3 class="archive-month tabular-nums">
           <span class="shrink-0">{{ month.month }} 月（{{ month.count }} 篇）</span>
           <span class="archive-bar-track" aria-hidden="true">
             <span
@@ -56,22 +60,24 @@ useCanonical('/archives')
             />
           </span>
         </h3>
-        <ul class="mt-3 space-y-2.5 border-l border-border pl-5">
-          <li v-for="item in month.articles" :key="item.slug" class="relative list-none">
+        <ul class="mt-3 space-y-1 border-l border-border pl-4">
+          <li v-for="item in month.articles" :key="item.slug" class="group relative list-none">
             <span
-              class="absolute -left-[25px] top-2 size-2 rounded-full border-2 border-background bg-muted-foreground/50"
+              class="absolute -left-[21px] top-3 size-2 rounded-full border-2 border-background bg-muted-foreground/50 transition-all duration-200 group-hover:scale-125 group-hover:bg-primary"
               aria-hidden="true"
             />
-            <div class="flex items-baseline gap-3">
+            <NuxtLink
+              :to="`/articles/${item.slug}`"
+              class="flex items-baseline gap-3 rounded-lg px-2.5 py-1.5 no-underline transition-colors hover:bg-muted/60"
+            >
               <time
                 class="shrink-0 text-xs tabular-nums text-muted-foreground"
                 :datetime="item.published_at"
               >{{ formatDateShort(item.published_at) }}</time>
-              <NuxtLink
-                :to="`/articles/${item.slug}`"
-                class="min-w-0 truncate no-underline hover:text-primary"
-              >{{ item.title }}</NuxtLink>
-            </div>
+              <span class="min-w-0 flex-1 truncate text-sm text-foreground transition-colors group-hover:text-primary">
+                {{ item.title }}
+              </span>
+            </NuxtLink>
           </li>
         </ul>
       </div>

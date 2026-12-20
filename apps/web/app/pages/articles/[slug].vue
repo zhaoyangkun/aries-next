@@ -176,7 +176,7 @@ useHead(
 </script>
 
 <template>
-  <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
+  <ArticleDetailSkeleton v-if="status === 'pending'" />
 
   <template v-else-if="article">
     <PasswordChallenge v-if="locked" :slug="article.slug" />
@@ -184,40 +184,63 @@ useHead(
     <div v-else class="xl:flex xl:items-start xl:gap-12">
       <article class="mx-auto min-w-0 max-w-3xl flex-1 xl:mx-0">
         <header>
+          <!-- 轻面包屑与置顶/分类胶囊：圆角统一为 full，与列表页保持一致 -->
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span
-              v-if="article.is_pinned"
-              class="rounded-sm bg-primary/10 px-1.5 py-0.5 font-medium text-primary"
-            >置顶</span>
-            <NuxtLink
-              v-if="article.category"
-              :to="`/categories/${article.category.slug}`"
-              class="rounded-sm bg-muted px-1.5 py-0.5 no-underline hover:bg-accent hover:text-accent-foreground"
-            >{{ article.category.name }}</NuxtLink>
+            <NuxtLink to="/" class="no-underline transition-colors hover:text-primary">首页</NuxtLink>
+            <template v-if="article.category">
+              <span aria-hidden="true" class="text-muted-foreground/45">/</span>
+              <NuxtLink
+                :to="`/categories/${article.category.slug}`"
+                class="post-category"
+              >{{ article.category.name }}</NuxtLink>
+            </template>
+            <span v-if="article.is_pinned" class="badge-pinned">置顶</span>
           </div>
-          <h1 class="mt-3 text-4xl font-semibold leading-tight tracking-tight sm:text-5xl">{{ article.title }}</h1>
-          <div class="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <time v-if="article.published_at" :datetime="article.published_at">
+          <h1 class="mt-3 text-3xl font-semibold leading-tight tracking-tight sm:text-4xl lg:text-[2.625rem]">
+            {{ article.title }}
+          </h1>
+          <div class="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground tabular-nums">
+            <time
+              v-if="article.published_at"
+              :datetime="article.published_at"
+              class="inline-flex items-center gap-1.5"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M8 2v4" />
+                <path d="M16 2v4" />
+                <rect width="18" height="18" x="3" y="4" rx="2" />
+                <path d="M3 10h18" />
+              </svg>
               发布于 {{ formatDate(article.published_at) }}
             </time>
-            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-            <span>{{ article.visit_count }} 次阅读</span>
-            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-            <span>约 {{ reading.minutes }} 分钟</span>
-            <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-            <span>{{ reading.count }} 字</span>
-            <template v-if="article.comment_count > 0">
-              <span aria-hidden="true" class="text-muted-foreground/50">·</span>
-              <span>{{ article.comment_count }} 条评论</span>
-            </template>
+            <span class="inline-flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              {{ article.visit_count }} 次阅读
+            </span>
+            <span class="inline-flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="10" />
+                <polyline points="12 6 12 12 16 14" />
+              </svg>
+              约 {{ reading.minutes }} 分钟 · {{ reading.count }} 字
+            </span>
+            <span v-if="article.comment_count > 0" class="inline-flex items-center gap-1.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+              {{ article.comment_count }} 条评论
+            </span>
           </div>
-          <div v-if="article.tags.length > 0" class="mt-3 flex flex-wrap gap-2">
+          <div v-if="article.tags.length > 0" class="mt-4 flex flex-wrap gap-2">
             <NuxtLink
               v-for="tag in article.tags"
               :key="tag.id"
               :to="`/tags/${tag.slug}`"
-              class="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground no-underline hover:border-primary hover:text-primary"
-            >{{ tag.name }}</NuxtLink>
+              class="post-tag"
+            >#{{ tag.name }}</NuxtLink>
           </div>
         </header>
 
@@ -234,17 +257,24 @@ useHead(
           sizes="(max-width: 800px) calc(100vw - 2rem), 768px"
           :alt="article.title"
           :style="{ viewTransitionName: `cover-${article.id}` }"
-          class="mt-8 aspect-[auto_21/9] w-full rounded-lg object-cover"
+          class="mt-8 aspect-[auto_21/9] w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
           @error="onCoverError"
         >
 
-        <!-- AI 导读：后端生成摘要式导读，非空时展示在正文之前 -->
+        <!-- AI 导读：后端生成摘要式导读，非空时以轻光泽 Callout 展示在正文之前 -->
         <div
           v-if="article.ai_brief"
-          class="mt-8 rounded-lg border border-primary/20 bg-primary/5 px-4 py-3"
+          class="ai-brief-card mt-8"
         >
-          <p class="m-0 text-xs font-medium tracking-wide text-primary">AI 导读</p>
-          <p class="m-0 mt-1.5 text-sm leading-relaxed">{{ article.ai_brief }}</p>
+          <p class="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+              <path d="M20 3v4" />
+              <path d="M22 5h-4" />
+            </svg>
+            <span>AI 导读</span>
+          </p>
+          <p class="m-0 mt-2 text-sm leading-relaxed text-foreground/90">{{ article.ai_brief }}</p>
         </div>
 
         <!-- 后端已完成 comrak 渲染与 ammonia 消毒，可直接输出 -->
@@ -252,51 +282,73 @@ useHead(
 
         <!-- 相关阅读：未开启或 Embedding 未配置时后端 404、无相近文章时为空数组，两者都不渲染 -->
         <section v-if="relatedArticles.length > 0" class="mt-14 border-t pt-10" aria-label="相关阅读">
-          <h2 class="m-0 text-lg font-semibold">相关阅读</h2>
-          <div class="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+          <h2 class="m-0 flex items-center gap-2.5 text-lg font-semibold">
+            <span class="inline-block h-4 w-1 rounded-full bg-primary" aria-hidden="true" />
+            相关阅读
+          </h2>
+          <div class="mt-5 grid gap-3.5 sm:grid-cols-2">
             <NuxtLink
               v-for="item in relatedArticles"
               :key="item.slug"
               :to="`/articles/${item.slug}`"
-              class="group flex min-w-0 items-center gap-3 no-underline"
+              class="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border/80 bg-card/60 p-3 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
             >
-              <img
+              <div
                 v-if="item.cover_url && !failedRelatedCovers.has(item.cover_url)"
-                :src="thumbUrl(item.cover_url, 160)"
-                :srcset="thumbSrcset(item.cover_url, [160, 320])"
-                sizes="80px"
-                :alt="item.title"
-                loading="lazy"
-                class="h-14 w-20 shrink-0 rounded-md object-cover"
-                @error="onRelatedCoverError(item.cover_url!)"
+                class="h-14 w-20 shrink-0 overflow-hidden rounded-lg ring-1 ring-border/60"
               >
-              <span class="min-w-0 flex-1 truncate text-sm font-medium text-title transition-colors group-hover:text-primary">{{ item.title }}</span>
+                <img
+                  :src="thumbUrl(item.cover_url, 160)"
+                  :srcset="thumbSrcset(item.cover_url, [160, 320])"
+                  sizes="80px"
+                  :alt="item.title"
+                  loading="lazy"
+                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
+                  @error="onRelatedCoverError(item.cover_url!)"
+                >
+              </div>
+              <div class="min-w-0 flex-1">
+                <span class="line-clamp-2 text-sm font-medium leading-snug text-title transition-colors group-hover:text-primary">{{ item.title }}</span>
+                <time v-if="item.published_at" class="mt-1 block text-xs text-muted-foreground tabular-nums">
+                  {{ formatDate(item.published_at) }}
+                </time>
+              </div>
             </NuxtLink>
           </div>
         </section>
 
         <nav
           v-if="article.previous || article.next"
-          class="mt-14 grid gap-8 border-t pt-10 sm:grid-cols-2"
+          class="mt-12 grid gap-4 border-t pt-10 sm:grid-cols-2"
           aria-label="上一篇 / 下一篇"
         >
           <NuxtLink
             v-if="article.previous"
             :to="`/articles/${article.previous.slug}`"
-            class="group block min-w-0 no-underline"
+            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
             rel="prev"
           >
-            <span class="text-xs tracking-wide text-muted-foreground">← 上一篇</span>
-            <span class="mt-2 block truncate text-lg font-semibold text-title transition-colors group-hover:text-primary">{{ article.previous.title }}</span>
+            <span class="inline-flex items-center gap-1.5 text-xs tracking-wide text-muted-foreground">
+              <span class="inline-block transition-transform duration-200 group-hover:-translate-x-0.5 motion-reduce:transform-none">←</span>
+              上一篇
+            </span>
+            <span class="mt-2 line-clamp-2 text-base font-semibold leading-snug text-title transition-colors group-hover:text-primary">
+              {{ article.previous.title }}
+            </span>
           </NuxtLink>
           <NuxtLink
             v-if="article.next"
             :to="`/articles/${article.next.slug}`"
-            class="group block min-w-0 no-underline sm:col-start-2 sm:text-right"
+            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs sm:col-start-2 sm:items-end sm:text-right"
             rel="next"
           >
-            <span class="text-xs tracking-wide text-muted-foreground">下一篇 →</span>
-            <span class="mt-2 block truncate text-lg font-semibold text-title transition-colors group-hover:text-primary">{{ article.next.title }}</span>
+            <span class="inline-flex items-center gap-1.5 text-xs tracking-wide text-muted-foreground">
+              下一篇
+              <span class="inline-block transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transform-none">→</span>
+            </span>
+            <span class="mt-2 line-clamp-2 text-base font-semibold leading-snug text-title transition-colors group-hover:text-primary">
+              {{ article.next.title }}
+            </span>
           </NuxtLink>
         </nav>
 

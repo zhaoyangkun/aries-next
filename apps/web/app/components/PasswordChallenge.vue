@@ -24,9 +24,15 @@ async function submit() {
 </script>
 
 <template>
-  <div class="mx-auto mt-14 max-w-sm rounded-lg border bg-card p-8 text-center">
-    <p class="text-lg font-semibold">这是一篇受保护的文章</p>
-    <p class="mt-2 text-sm text-muted-foreground">请输入访问密码后继续阅读</p>
+  <div class="mx-auto mt-14 max-w-sm rounded-xl border border-border/80 bg-card p-8 text-center shadow-sm">
+    <div class="mx-auto mb-4 grid size-12 place-items-center rounded-full border border-primary/20 bg-primary/10 text-primary" aria-hidden="true">
+      <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+      </svg>
+    </div>
+    <p class="m-0 text-lg font-semibold text-title">这是一篇受保护的文章</p>
+    <p class="mt-2 mb-0 text-sm text-muted-foreground">请输入访问密码后继续阅读</p>
     <form class="mt-6 flex flex-col gap-3" @submit.prevent="submit">
       <input
         v-model="password"
@@ -35,13 +41,13 @@ async function submit() {
         autocomplete="off"
         placeholder="访问密码"
         aria-label="访问密码"
-        class="w-full rounded-md border bg-background px-3 py-2 text-sm outline-none focus:border-primary"
+        class="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <p v-if="errorMessage" class="m-0 text-sm text-destructive" role="alert">{{ errorMessage }}</p>
       <button
         type="submit"
         :disabled="pending || !password"
-        class="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-opacity disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {{ pending ? '验证中…' : '解锁阅读' }}
       </button>

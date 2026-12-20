@@ -35,17 +35,35 @@ async function loadHighlighter(): Promise<HljsWithLineNumbers> {
   return hljs
 }
 
+const COPY_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
+const CHECK_ICON_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
+
+function setCopyButtonState(button: HTMLButtonElement, state: 'idle' | 'copied' | 'error') {
+  button.classList.toggle('is-copied', state === 'copied')
+  if (state === 'copied') {
+    button.innerHTML = `${CHECK_ICON_SVG}<span>已复制</span>`
+  }
+  else if (state === 'error') {
+    button.textContent = '复制失败'
+  }
+  else {
+    button.innerHTML = `${COPY_ICON_SVG}<span>复制</span>`
+  }
+}
+
 // 行号插件会把代码拆成表格，复制用增强前捕获的原始文本，保证完整且换行不丢
 async function copyCode(rawText: string, button: HTMLButtonElement) {
   try {
     await navigator.clipboard.writeText(rawText)
-    button.textContent = '已复制'
+    setCopyButtonState(button, 'copied')
   }
   catch {
-    button.textContent = '复制失败'
+    setCopyButtonState(button, 'error')
   }
   setTimeout(() => {
-    button.textContent = '复制'
+    setCopyButtonState(button, 'idle')
   }, 1500)
 }
 
@@ -59,17 +77,20 @@ function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
     hljs.lineNumbersBlock(code)
   }
 
-  // 外包一层 Mac 风格窗口：三个圆点 + 语言名 + 复制按钮
+  // 外包一层克制的暗色代码窗口：柔化圆点 + 语言标签 + 图标化复制按钮
   const wrap = document.createElement('div')
   wrap.className = 'code-window'
   const header = document.createElement('div')
   header.className = 'code-window-header'
+  const dots = document.createElement('div')
+  dots.className = 'code-window-dots'
   for (const color of ['#ff5f57', '#febc2e', '#28c840']) {
     const dot = document.createElement('span')
     dot.className = 'code-window-dot'
     dot.style.backgroundColor = color
-    header.append(dot)
+    dots.append(dot)
   }
+  header.append(dots)
   if (language) {
     const lang = document.createElement('span')
     lang.className = 'code-window-lang'
@@ -79,7 +100,8 @@ function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
   const button = document.createElement('button')
   button.type = 'button'
   button.className = 'code-copy'
-  button.textContent = '复制'
+  button.setAttribute('aria-label', '复制代码')
+  setCopyButtonState(button, 'idle')
   button.addEventListener('click', () => copyCode(rawText, button))
   header.append(button)
 

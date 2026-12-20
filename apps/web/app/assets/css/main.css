@@ -182,7 +182,7 @@
     outline-offset: 2px;
   }
 
-  /* 标题用更接近 xue 的深色（暗色下为亮灰），正文保持 --foreground */
+  /* 标题用更接近 xue 的深色（暗色下为亮灰），正文保持 --foreground；balance 避免中文末行孤字 */
   h1,
   h2,
   h3,
@@ -190,7 +190,32 @@
   h5,
   h6 {
     color: var(--title);
+    text-wrap: balance;
   }
+}
+
+/* 细滚动条：用于目录、代码块与搜索弹层，避免 Windows 原生宽滚动条破坏暗色表面 */
+.thin-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: color-mix(in oklab, var(--muted-foreground) 28%, transparent);
+  border-radius: 9999px;
+}
+
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in oklab, var(--muted-foreground) 48%, transparent);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -203,13 +228,20 @@
   min-height: 100vh;
 }
 
-/* header 常驻透明，滚动后加毛玻璃与细边框（xue 顶栏效果的克制版） */
+/* header 常驻通透，滚动后切为高饱和毛玻璃与细微投影 */
 .site-header {
-  @apply sticky top-0 z-20 w-full border-b border-transparent transition-colors duration-300;
+  @apply sticky top-0 z-20 w-full border-b border-transparent transition-all duration-300;
 }
 
 .site-header.is-scrolled {
-  @apply border-border bg-background/85 backdrop-blur;
+  @apply border-border/80 bg-background/80 backdrop-blur-md backdrop-saturate-150;
+  box-shadow: 0 1px 12px rgb(15 23 42 / 0.06);
+}
+
+.dark .site-header.is-scrolled {
+  box-shadow:
+    inset 0 -1px 0 rgb(255 255 255 / 0.05),
+    0 4px 20px rgb(0 0 0 / 0.32);
 }
 
 .site-header-inner {
@@ -217,21 +249,116 @@
 }
 
 .site-name {
-  @apply text-xl font-bold text-title no-underline transition-colors hover:text-primary;
+  @apply text-xl font-bold tracking-tight text-title no-underline transition-colors hover:text-primary;
 }
 
 .site-header nav {
   /* lg 以上展开平铺导航；移除 overflow-x-auto 避免裁切二级下拉菜单 */
-  @apply flex items-center gap-1;
+  @apply flex items-center gap-0.5;
 }
 
 .site-header nav a,
 .site-header nav span {
-  @apply rounded-md px-3 py-2 text-sm whitespace-nowrap text-muted-foreground no-underline transition-colors hover:text-primary;
+  @apply relative rounded-lg px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground no-underline transition-colors hover:bg-muted/70 hover:text-title;
 }
 
 .site-header nav a.router-link-active {
-  @apply font-semibold text-primary;
+  @apply font-semibold text-primary hover:bg-accent/70 hover:text-primary;
+}
+
+/* 顶栏主导航激活态底部珊瑚红微点：下拉菜单子项不绘制 */
+.site-header nav > a.router-link-active::after,
+.site-header nav > .nav-group > a.router-link-active::after {
+  content: '';
+  @apply absolute bottom-0.5 left-1/2 h-0.5 w-3.5 -translate-x-1/2 rounded-full bg-primary;
+}
+
+/* 含 Hero 封面的页面：封面顺滑上延至吸顶导航下方，首屏滚动前顶栏切换为透明白字，
+   消除旧版白底导航与深色封面间的生硬横切缝；纯 CSS :has() 判定，无 Hydration 闪烁 */
+@supports selector(:has(*)) {
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) {
+    background: linear-gradient(to bottom, rgb(12 14 18 / 0.42), rgb(12 14 18 / 0));
+    border-bottom-color: transparent;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .site-name {
+    color: #ffffff;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .site-name:hover {
+    color: rgb(255 255 255 / 0.85);
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > a,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > span,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > a,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > span {
+    color: rgb(255 255 255 / 0.84);
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > a:hover,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > a:hover {
+    background: rgb(255 255 255 / 0.14);
+    color: #ffffff;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > a.router-link-active,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > a.router-link-active {
+    color: #ffffff;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .theme-toggle {
+    color: rgb(255 255 255 / 0.86);
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .theme-toggle:hover {
+    background: rgb(255 255 255 / 0.15);
+    color: #ffffff;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .search-trigger {
+    border-color: rgb(255 255 255 / 0.22);
+    background: rgb(255 255 255 / 0.1);
+    color: rgb(255 255 255 / 0.88);
+    backdrop-filter: blur(8px);
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .search-trigger:hover {
+    border-color: rgb(255 255 255 / 0.4);
+    background: rgb(255 255 255 / 0.18);
+    color: #ffffff;
+  }
+
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) .search-trigger-kbd {
+    border-color: rgb(255 255 255 / 0.24);
+    background: rgb(255 255 255 / 0.12);
+    color: rgb(255 255 255 / 0.9);
+  }
+
+  /* 封面同步上延覆盖 header 高度，视觉上无缝贴顶 */
+  .site-shell:has(.home-hero) .home-hero {
+    margin-top: -6rem;
+    height: 100vh;
+    height: 100svh;
+  }
+
+  .site-shell:has(.page-hero) .page-hero {
+    margin-top: -6rem;
+    padding-top: 3.5rem;
+    min-height: 16.5rem;
+  }
+
+  @media (min-width: 640px) {
+    .site-shell:has(.home-hero) .home-hero {
+      margin-top: -9rem;
+    }
+
+    .site-shell:has(.page-hero) .page-hero {
+      margin-top: -9rem;
+      padding-top: 4rem;
+      min-height: 20rem;
+    }
+  }
 }
 
 /* lg 以下隐藏 header 平铺导航（改用全屏抽屉）；选择器优先级需高于上方 .site-header nav 的 flex */
@@ -270,9 +397,10 @@
   @apply mx-auto w-[min(1040px,calc(100%-2rem))] py-14 sm:py-20;
 }
 
-/* 阅读进度条：吸顶细红线，transform 推进不占布局 */
+/* 阅读进度条：吸顶细红线 + 柔和主色微光，transform 推进不占布局 */
 .reading-progress {
   @apply fixed top-0 left-0 z-50 h-0.5 w-full origin-left bg-primary;
+  box-shadow: 0 0 8px color-mix(in oklab, var(--primary) 55%, transparent);
 }
 
 /* 原生 View Transitions（experimental.viewTransition）：整页截图交叉淡化，时长/缓动在此定制；
@@ -370,9 +498,11 @@
   }
 }
 
-/* 压暗封面保证白色标题在任何配图上的可读性，两种主题下一致 */
+/* 多段电影感暗角蒙版：顶部压暗保顶栏白字可读、中心更通透、底部渐深衔接正文 */
 .home-hero-overlay {
-  background: linear-gradient(rgb(16 16 18 / 0.45), rgb(16 16 18 / 0.55));
+  background:
+    radial-gradient(80% 60% at 50% 42%, rgb(16 18 24 / 0.24) 0%, rgb(12 14 18 / 0.54) 100%),
+    linear-gradient(to bottom, rgb(12 14 18 / 0.56) 0%, rgb(12 14 18 / 0.28) 45%, rgb(12 14 18 / 0.64) 100%);
 }
 
 .home-hero-content {
@@ -385,13 +515,13 @@
 }
 
 .home-hero-slogan {
-  @apply mt-5 text-base tracking-wide text-white/85 sm:text-lg;
+  @apply mx-auto mt-5 max-w-2xl text-base leading-relaxed tracking-wide text-white/85 sm:text-lg;
 }
 
-/* 下滑箭头：纯 CSS 跳动动画，锚点定位到文章列表，无需 JS */
+/* 下滑箭头：磨砂玻璃圆形 cue + 纯 CSS 轻跳动 */
 .hero-arrow {
-  @apply absolute bottom-10 left-1/2 z-10 -translate-x-1/2 text-white/75 transition-colors hover:text-white;
-  animation: hero-bounce 1.8s ease-in-out infinite;
+  @apply absolute bottom-9 left-1/2 z-10 grid size-10 -translate-x-1/2 place-items-center rounded-full border border-white/25 bg-white/10 text-white/85 backdrop-blur-sm transition-colors hover:border-white/45 hover:bg-white/20 hover:text-white;
+  animation: hero-bounce 2s ease-in-out infinite;
 }
 
 @keyframes hero-bounce {
@@ -430,16 +560,20 @@
 }
 
 .page-hero-label {
-  @apply m-0 text-xs font-medium tracking-[0.3em] text-white/70 uppercase;
+  @apply mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-white/10 px-3 py-1 text-[11px] font-medium tracking-[0.22em] text-white/90 uppercase backdrop-blur-sm;
+}
+
+.page-hero-label-dot {
+  @apply size-1.5 rounded-full bg-primary;
 }
 
 .page-hero-title {
-  @apply m-0 mt-2 text-4xl font-bold tracking-tight sm:text-5xl;
+  @apply m-0 text-4xl font-bold tracking-tight drop-shadow-sm sm:text-5xl;
   color: #ffffff;
 }
 
 .page-hero-desc {
-  @apply mx-auto mt-3 max-w-xl text-sm text-white/80;
+  @apply mx-auto mt-3 max-w-xl text-sm leading-relaxed text-white/80;
 }
 
 /* 列表区标题：红色竖条 + 大标题 */
@@ -478,6 +612,15 @@
   @apply grid min-h-64 place-items-center text-sm text-muted-foreground;
 }
 
+/* 克制的编辑风空状态容器 */
+.empty-state {
+  @apply flex min-h-64 flex-col items-center justify-center px-4 py-12 text-center;
+}
+
+.empty-state-icon {
+  @apply mb-3.5 grid size-12 place-items-center rounded-full border border-border/80 bg-muted/70 text-muted-foreground shadow-2xs;
+}
+
 /* 归档页：月份标题行的占比条（按全站最大月文章数归一化） */
 .archive-month {
   @apply m-0 flex items-center gap-4 text-sm font-medium text-muted-foreground;
@@ -508,21 +651,40 @@
   @apply flex flex-wrap items-center gap-2;
 }
 
+/* 独立色调分类胶囊：与下方 #标签 视觉分层，一眼区分归属栏目 */
+.post-category {
+  @apply inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-secondary-foreground no-underline transition-colors hover:bg-primary/12 hover:text-primary;
+}
+
 .post-chip {
   @apply rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground no-underline transition-colors hover:border-primary hover:text-primary;
 }
 
+/* 轻量化 #标签 */
+.post-tag {
+  @apply inline-flex items-center rounded-full border border-border/80 px-2 py-0.5 text-xs text-muted-foreground no-underline transition-colors hover:border-primary/50 hover:bg-primary/[0.04] hover:text-primary;
+}
+
 .badge-pinned {
-  @apply rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary;
+  @apply inline-flex items-center rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary;
 }
 
 .badge-locked {
-  @apply rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground;
+  @apply inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground;
 }
 
-/* 列表卡片尾部的阅读/评论计数：弱化显示但保持可读对比度 */
+/* 列表卡片底部的轻信息行：阅读全文居左，标签与统计弱化靠右 */
+.post-footer {
+  @apply mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5;
+}
+
+.post-footer-meta {
+  @apply flex flex-wrap items-center gap-x-2.5 gap-y-1.5;
+}
+
+/* 列表卡片尾部的阅读/评论计数：图标 + 数字，弱化显示但保持可读对比度 */
 .post-stat {
-  @apply text-xs text-muted-foreground;
+  @apply inline-flex items-center gap-1 text-xs text-muted-foreground;
 }
 
 .post-title {
@@ -538,11 +700,11 @@
 }
 
 .post-more {
-  @apply mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary no-underline;
+  @apply inline-flex items-center gap-1 text-sm font-medium text-primary no-underline;
 }
 
 .post-more svg {
-  @apply size-4 transition-transform duration-300;
+  @apply size-4 transition-transform duration-300 motion-reduce:transition-none;
 }
 
 .post-more:hover svg {
@@ -554,13 +716,13 @@
   @apply rounded-sm bg-primary/15 px-0.5 font-medium text-primary;
 }
 
-/* 封面缩略图：条目右侧，圆角加大，hover 缓慢放大 */
+/* 封面缩略图：条目右侧，圆角 + 细描边防白底图融边，hover 缓慢放大 */
 .post-thumb {
-  @apply block min-w-0 overflow-hidden rounded-lg sm:order-last sm:w-52 sm:shrink-0;
+  @apply block min-w-0 overflow-hidden rounded-xl ring-1 ring-border/70 sm:order-last sm:w-52 sm:shrink-0;
 }
 
 .post-thumb img {
-  @apply aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105;
+  @apply aspect-[3/2] w-full object-cover transition-transform duration-500 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none;
 }
 
 /* 封面加载失败的占位块：与正常缩略图同尺寸（3/2）同圆角，保持列表行高稳定 */
@@ -568,42 +730,26 @@
   @apply grid aspect-[3/2] w-full place-items-center bg-muted text-muted-foreground/40 sm:w-52;
 }
 
-/* 顶栏搜索框：图标 + 可伸缩输入 + 下拉建议 */
-.search-box {
-  @apply relative hidden items-center md:flex;
+/* 顶栏搜索触发按钮（Raycast / Vercel 风格固定宽度胶囊，点击唤起 SearchPalette） */
+.search-trigger {
+  @apply hidden h-8.5 w-36 shrink-0 items-center gap-2 rounded-full border border-border/80 bg-muted/50 px-3 text-xs text-muted-foreground transition-all hover:border-border hover:bg-muted hover:text-foreground md:inline-flex lg:w-44;
 }
 
-.search-box-icon {
-  @apply pointer-events-none absolute left-2.5 text-muted-foreground;
+.search-trigger-icon {
+  @apply shrink-0 opacity-75;
 }
 
-.search-box-input {
-  @apply w-32 rounded-full border bg-transparent py-1.5 pr-3 pl-8 text-sm transition-all outline-none focus:w-52 focus:border-primary lg:pr-12 lg:focus:w-56;
+.search-trigger-placeholder {
+  @apply flex-1 truncate text-left;
 }
 
-.search-box-kbd {
-  @apply pointer-events-none absolute right-2.5 hidden rounded border px-1 text-[10px] text-muted-foreground lg:block;
+.search-trigger-kbd {
+  @apply hidden shrink-0 rounded border border-border/80 bg-background/80 px-1.5 py-0.5 font-sans text-[10px] leading-none text-muted-foreground lg:inline-block;
 }
 
-.search-box-dropdown {
-  @apply absolute top-full right-0 left-0 z-30 mt-2 overflow-hidden rounded-lg border bg-card py-1 shadow-lg;
-}
-
-.search-box-item {
-  @apply block w-full cursor-pointer truncate border-0 bg-transparent px-3 py-2 text-left text-sm text-foreground;
-}
-
-.search-box-item.is-active {
-  @apply bg-muted;
-}
-
-.search-box-hint {
-  @apply border-t px-3 py-1.5 text-[10px] whitespace-nowrap text-muted-foreground;
-}
-
-/* ghost 风分页：无边框圆点，当前页红字淡红底 */
+/* ghost 风分页：圆点 hover 轻灰底，当前页红字淡红底 */
 .page-circle {
-  @apply inline-flex size-10 items-center justify-center rounded-full text-sm text-muted-foreground no-underline transition-colors hover:text-primary;
+  @apply inline-flex size-10 items-center justify-center rounded-full text-sm text-muted-foreground no-underline transition-colors hover:bg-muted hover:text-primary;
 }
 
 .page-circle-current {
@@ -785,33 +931,54 @@
   }
 }
 
-/* 导航下拉：桌面端 hover / 键盘 focus 展开，纯 CSS 实现不引交互依赖 */
+/* 导航下拉：桌面端 hover / 键盘 focus 平滑淡入上浮，毛玻璃浮层 */
 .nav-group {
   @apply relative shrink-0;
 }
 
 .nav-dropdown {
-  @apply absolute left-0 top-full z-30 hidden min-w-40 flex-col gap-0.5 rounded-md border bg-card p-1.5 shadow-md;
+  @apply pointer-events-none invisible absolute left-0 top-full z-30 mt-1.5 flex min-w-44 origin-top-left translate-y-1.5 scale-[0.98] flex-col gap-0.5 rounded-xl border border-border/80 bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-all duration-150;
+}
+
+.dark .nav-dropdown {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 12px 32px rgb(0 0 0 / 0.45);
 }
 
 .nav-group:hover .nav-dropdown,
 .nav-group:focus-within .nav-dropdown {
-  @apply flex;
+  @apply pointer-events-auto visible translate-y-0 scale-100 opacity-100;
+}
+
+/* AI 导读卡片：克制的编辑风 Callout，带极浅主色光泽与左侧细条 */
+.ai-brief-card {
+  @apply relative overflow-hidden rounded-xl border border-primary/20 px-5 py-4;
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--primary) 6%, var(--card)) 0%,
+    var(--card) 72%
+  );
+}
+
+.ai-brief-card::before {
+  content: '';
+  @apply absolute top-3.5 bottom-3.5 left-0 w-0.5 rounded-r-full bg-primary/70;
 }
 
 /* 移动端全屏导航抽屉：z-50 压过 sticky header(20) 与浮动工具栏(40)，
    低于搜索弹层(60) 与灯箱(60)，Teleport 到 body 末尾，同级的阅读进度条(50) 自然被覆盖 */
 .nav-drawer {
-  @apply fixed inset-0 z-50 flex flex-col bg-background;
+  @apply fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-lg;
 }
 
 /* 头部对齐 site-header-inner 的宽度与高度，关闭按钮与汉堡位置一致 */
 .nav-drawer-head {
-  @apply mx-auto flex min-h-14 w-[min(1040px,calc(100%-2rem))] shrink-0 items-center justify-between;
+  @apply mx-auto flex min-h-14 w-[min(1040px,calc(100%-2rem))] shrink-0 items-center justify-between border-b border-border/60;
 }
 
 .nav-drawer-title {
-  @apply text-xl font-bold text-title;
+  @apply text-xl font-bold tracking-tight text-title;
 }
 
 .nav-drawer-nav {
@@ -820,25 +987,25 @@
 
 .nav-drawer-link,
 .nav-drawer-sublink {
-  @apply block rounded-md px-3 no-underline transition-colors hover:text-primary;
+  @apply block rounded-lg px-3 no-underline transition-colors hover:bg-muted/70 hover:text-primary;
 }
 
 .nav-drawer-link {
-  @apply py-3 text-lg text-title;
+  @apply py-3 text-base font-medium text-title;
 }
 
 .nav-drawer-sublink {
-  @apply py-2 text-base text-muted-foreground;
+  @apply py-2 text-sm text-muted-foreground;
 }
 
 .nav-drawer-link.router-link-active,
 .nav-drawer-sublink.router-link-active {
-  @apply font-semibold text-primary;
+  @apply bg-accent font-semibold text-primary;
 }
 
-/* 抽屉内搜索入口：与导航项同宽的整行按钮 */
+/* 抽屉内搜索入口：触感清晰的圆角搜索胶囊 */
 .nav-drawer-search {
-  @apply flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent text-left;
+  @apply mb-3 flex w-full cursor-pointer items-center gap-2.5 rounded-xl border border-border/80 bg-muted/60 px-3.5 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground;
 }
 
 .nav-drawer-group {
@@ -901,11 +1068,25 @@
 }
 
 .article-content h2 {
-  @apply mt-12 mb-4 border-b pb-2 text-2xl;
+  @apply mt-12 mb-4 border-b border-border/70 pb-2 text-2xl;
 }
 
 .article-content h3 {
   @apply mt-8 mb-3 text-xl;
+}
+
+/* 章节锚点（由 useArticleToc 注入）：经 ::before 绘制 # 符号，不改变标题 textContent */
+.article-content .heading-anchor {
+  @apply ml-2 inline-block align-baseline text-[0.8em] font-normal text-muted-foreground/40 no-underline opacity-0 transition-opacity hover:text-primary focus-visible:opacity-100;
+}
+
+.article-content .heading-anchor::before {
+  content: '#';
+}
+
+.article-content h2:hover .heading-anchor,
+.article-content h3:hover .heading-anchor {
+  @apply opacity-100;
 }
 
 .article-content h4,
@@ -957,7 +1138,7 @@
 }
 
 .article-content blockquote {
-  @apply my-6 rounded-r-md border-l-4 border-primary/40 bg-muted/60 py-3 pl-4 pr-4 text-muted-foreground;
+  @apply my-6 rounded-r-xl border-l-[3px] border-primary/55 bg-muted/55 py-3.5 pr-5 pl-4 text-muted-foreground;
 }
 
 .article-content blockquote > :first-child {
@@ -972,9 +1153,11 @@
   @apply rounded border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.875em];
 }
 
-/* 代码块在亮/暗两套主题下都保持深色（atom-one-dark 高亮主题是深色的） */
+/* 代码块在亮/暗两套主题下都保持统一深邃暗色（匹配 atom-one-dark） */
 .article-content pre {
-  @apply my-6 overflow-x-auto rounded-lg bg-neutral-900 p-4 text-sm leading-relaxed text-neutral-100;
+  @apply my-6 overflow-x-auto rounded-xl bg-[#16181d] p-4 text-sm leading-relaxed text-neutral-100;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
 .article-content pre code {
@@ -1004,29 +1187,46 @@
   @apply h-auto max-w-full;
 }
 
-/* Mac 风格代码窗口：结构由 HighlightedContent 在客户端生成（div.code-window > header + pre） */
+/* 现代暗色代码窗口（Linear / Vercel 风格）：柔化圆点 + 亮边 + 图标化复制按钮 */
 .article-content .code-window {
-  @apply my-6 overflow-hidden rounded-lg bg-neutral-900 text-sm;
+  @apply my-6 overflow-hidden rounded-xl border border-black/10 bg-[#16181d] text-sm shadow-md dark:border-white/10;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 8px 24px rgb(15 23 42 / 0.12);
+}
+
+.dark .article-content .code-window {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 10px 28px rgb(0 0 0 / 0.36);
 }
 
 .article-content .code-window-header {
-  @apply flex items-center gap-2 border-b border-neutral-700/60 bg-neutral-800 px-4 py-2;
+  @apply flex items-center gap-2.5 border-b border-white/[0.08] bg-[#1e2128] px-4 py-2.5;
+}
+
+.article-content .code-window-dots {
+  @apply flex items-center gap-1.5;
 }
 
 .article-content .code-window-dot {
-  @apply size-3 shrink-0 rounded-full;
+  @apply size-2.5 shrink-0 rounded-full opacity-80;
 }
 
 .article-content .code-window-lang {
-  @apply ml-1 font-mono text-xs text-neutral-400;
+  @apply ml-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tracking-wider text-neutral-400 uppercase;
 }
 
 .article-content .code-copy {
-  @apply ml-auto rounded px-2 py-0.5 text-xs text-neutral-400 transition-colors hover:bg-neutral-700 hover:text-neutral-100;
+  @apply ml-auto inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs text-neutral-400 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-neutral-100;
+}
+
+.article-content .code-copy.is-copied {
+  @apply border-emerald-500/25 bg-emerald-500/12 text-emerald-400;
 }
 
 .article-content .code-window pre {
-  @apply my-0 rounded-none;
+  @apply my-0 rounded-none bg-transparent;
 }
 
 /* 行号：highlightjs-line-numbers.js 把 code 拆成两列表格，数字列禁止选中以便复制纯净代码 */
@@ -1041,7 +1241,7 @@
 }
 
 .article-content .code-window pre .hljs-ln .hljs-ln-numbers {
-  @apply w-8 border-r border-neutral-700/60 pr-3 text-right text-neutral-500 select-none;
+  @apply w-8 border-r border-white/[0.08] pr-3 text-right text-neutral-500 select-none;
 }
 
 .article-content .code-window pre .hljs-ln .hljs-ln-code {
@@ -1050,29 +1250,37 @@
 }
 
 .article-content img {
-  @apply mx-auto my-6 h-auto max-w-full cursor-zoom-in rounded-md;
+  @apply mx-auto my-6 h-auto max-w-full cursor-zoom-in rounded-lg ring-1 ring-border/60 transition-shadow hover:shadow-md;
 }
 
 .article-content > table {
-  @apply my-6 block max-w-full border-collapse overflow-x-auto text-sm;
+  @apply my-6 block max-w-full border-collapse overflow-x-auto rounded-lg border border-border/80 text-sm;
 }
 
-.article-content th,
-.article-content td {
-  @apply border px-3 py-2 text-left;
+.article-content > table th,
+.article-content > table td {
+  @apply border-b border-border/70 px-3.5 py-2.5 text-left;
 }
 
-.article-content th {
-  @apply bg-muted font-medium;
+.article-content > table tbody tr:last-child td {
+  @apply border-b-0;
+}
+
+.article-content > table tbody tr {
+  @apply transition-colors hover:bg-muted/40;
+}
+
+.article-content > table th {
+  @apply bg-muted/70 font-semibold text-title;
 }
 
 .article-content hr {
-  @apply my-10;
+  @apply my-10 border-border/70;
 }
 
 /* 标签 chips：边框 + hover 浮动，参考 xue 的 post-tag 但更简洁（无边框底色，hover 变主题红并上浮） */
 .tag-chip {
-  @apply inline-flex items-baseline gap-1.5 rounded-md border px-3 py-1.5 text-sm no-underline transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:text-primary hover:shadow-md;
+  @apply inline-flex items-baseline gap-1.5 rounded-full border px-3.5 py-1.5 text-sm no-underline transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:text-primary hover:shadow-sm motion-reduce:transition-none motion-reduce:transform-none;
 }
 
 .tag-chip-count {
@@ -1083,7 +1291,8 @@
   @apply text-primary/70;
 }
 
-/* 日志正文：复用文章排版，但时间线卡片内收紧与头部的间距 */.journal-content {
+/* 日志正文：复用文章排版，但时间线卡片内收紧与头部的间距 */
+.journal-content {
   @apply mt-3;
 }
 

@@ -1,90 +1,25 @@
 <script setup lang="ts">
-// 顶栏搜索框（桌面端）：输入防抖请求 /search/suggest 下拉建议，
-// Enter 进搜索页、↑↓ 选择建议、Esc 关闭。
-// 全局 Ctrl/⌘+K 由 SearchPalette 承接（见 layouts/default.vue），此处不再监听。
-import type { PublicSearchSuggestion } from '~/composables/usePublicApi'
+// 顶栏搜索触发按钮（桌面端）：固定宽度，点击唤起全局 SearchPalette，
+// 避免传统可伸缩输入框聚焦时挤动旁边导航菜单；快捷键由 layouts/default.vue 统一监听。
+const { show } = useSearchPalette()
 
-const keyword = ref('')
-const suggestions = ref<PublicSearchSuggestion[]>([])
-const open = ref(false)
-const activeIndex = ref(-1)
-const inputRef = ref<HTMLInputElement | null>(null)
-
-let timer: ReturnType<typeof setTimeout> | undefined
-let seq = 0
-
-async function fetchSuggestions() {
-  const q = keyword.value.trim()
-  if (!q) {
-    suggestions.value = []
-    open.value = false
-    return
-  }
-  const current = ++seq
-  try {
-    const data = (await $fetch('/search/suggest', {
-      baseURL: '/api/public',
-      query: { q },
-    })) as PublicSearchSuggestion[]
-    // 丢弃过期响应（防抖窗口内输入已变化）
-    if (current !== seq) return
-    suggestions.value = data
-    open.value = data.length > 0
-    activeIndex.value = -1
-  } catch {
-    suggestions.value = []
-    open.value = false
-  }
-}
-
-function onInput() {
-  clearTimeout(timer)
-  timer = setTimeout(fetchSuggestions, 250)
-}
-
-function submit() {
-  const q = keyword.value.trim()
-  open.value = false
-  if (q) navigateTo({ path: '/search', query: { q } })
-}
-
-function goTo(suggestion: PublicSearchSuggestion) {
-  open.value = false
-  keyword.value = ''
-  navigateTo(`/articles/${suggestion.slug}`)
-}
-
-function onKeydown(event: KeyboardEvent) {
-  if (!open.value) return
-  if (event.key === 'ArrowDown') {
-    event.preventDefault()
-    activeIndex.value = (activeIndex.value + 1) % suggestions.value.length
-  } else if (event.key === 'ArrowUp') {
-    event.preventDefault()
-    activeIndex.value =
-      (activeIndex.value - 1 + suggestions.value.length) % suggestions.value.length
-  } else if (event.key === 'Enter' && activeIndex.value >= 0) {
-    event.preventDefault()
-    const target = suggestions.value[activeIndex.value]
-    if (target) goTo(target)
-  } else if (event.key === 'Escape') {
-    open.value = false
-  }
-}
-
-onBeforeUnmount(() => {
-  clearTimeout(timer)
+// SSR 与首帧统一输出 Ctrl K，挂载后再按平台切换为 ⌘K，避免 Hydration 不一致
+const shortcutLabel = ref('Ctrl K')
+onMounted(() => {
+  const isApple = /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent || navigator.platform || '')
+  if (isApple) shortcutLabel.value = '⌘K'
 })
 </script>
 
 <template>
-  <form
-    class="search-box"
-    role="search"
-    @submit.prevent="submit"
+  <button
+    type="button"
+    class="search-trigger"
+    aria-label="打开站内搜索"
+    @click="show()"
   >
     <svg
-      class="search-box-icon"
+      class="search-trigger-icon"
       xmlns="http://www.w3.org/2000/svg"
       width="15"
       height="15"
@@ -99,36 +34,7 @@ onBeforeUnmount(() => {
       <circle cx="11" cy="11" r="8" />
       <path d="m21 21-4.3-4.3" />
     </svg>
-    <input
-      ref="inputRef"
-      v-model="keyword"
-      type="search"
-      maxlength="100"
-      placeholder="搜索…"
-      aria-label="站内搜索"
-      autocomplete="off"
-      class="search-box-input"
-      @input="onInput"
-      @keydown="onKeydown"
-      @blur="open = false"
-    />
-    <kbd class="search-box-kbd" aria-hidden="true">Ctrl K</kbd>
-
-    <div v-if="open" class="search-box-dropdown" role="listbox" aria-label="搜索建议">
-      <button
-        v-for="(suggestion, index) in suggestions"
-        :key="suggestion.slug"
-        type="button"
-        class="search-box-item"
-        :class="{ 'is-active': index === activeIndex }"
-        role="option"
-        :aria-selected="index === activeIndex"
-        @mousedown.prevent="goTo(suggestion)"
-        @mouseenter="activeIndex = index"
-      >
-        <HighlightText :text="suggestion.title" :keywords="[keyword.trim()]" />
-      </button>
-      <div class="search-box-hint">Enter 搜索全文 · ↑↓ 选择 · Esc 关闭</div>
-    </div>
-  </form>
+    <span class="search-trigger-placeholder">搜索…</span>
+    <kbd class="search-trigger-kbd" aria-hidden="true">{{ shortcutLabel }}</kbd>
+  </button>
 </template>

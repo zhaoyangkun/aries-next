@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// 全局搜索弹层（Ctrl/⌘+K 唤起，Esc 关闭）：输入复用 /search/suggest 建议接口
-// （与 AppSearchBox 同源），Enter 进 /search?q=，⌘/Ctrl+Enter 直接切到问 AI Tab。
+// 全局搜索弹层（Ctrl/⌘+K 唤起，Esc 关闭）：输入复用 /search/suggest 建议接口，
+// Enter 进 /search?q=，⌘/Ctrl+Enter 或点击「问 AI」直达对话式搜索。
 import type { PublicSearchSuggestion } from '~/composables/usePublicApi'
 
 const { open, hide } = useSearchPalette()
@@ -116,7 +116,7 @@ onBeforeUnmount(() => {
               v-model="keyword"
               type="search"
               maxlength="100"
-              placeholder="搜索文章…"
+              placeholder="搜索文章或直接提问…"
               aria-label="站内搜索"
               autocomplete="off"
               class="palette-input"
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
             <kbd class="palette-kbd" aria-hidden="true">Esc</kbd>
           </div>
 
-          <div v-if="suggestions.length > 0" class="palette-list" role="listbox" aria-label="搜索建议">
+          <div v-if="suggestions.length > 0" class="palette-list thin-scrollbar" role="listbox" aria-label="搜索建议">
             <button
               v-for="(suggestion, index) in suggestions"
               :key="suggestion.slug"
@@ -138,15 +138,38 @@ onBeforeUnmount(() => {
               @click="goTo(suggestion)"
               @mouseenter="activeIndex = index"
             >
-              <HighlightText :text="suggestion.title" :keywords="[keyword.trim()]" />
+              <span class="palette-item-icon" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+                  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate">
+                <HighlightText :text="suggestion.title" :keywords="[keyword.trim()]" />
+              </span>
+              <span class="palette-item-arrow" aria-hidden="true">↵</span>
             </button>
           </div>
-          <div v-else-if="keyword.trim()" class="palette-empty">无匹配文章</div>
+          <div v-else-if="keyword.trim()" class="palette-empty">无匹配标题，按 Enter 搜索全文</div>
+
+          <!-- 输入关键词时给出「问 AI」快捷入口 -->
+          <div v-if="keyword.trim()" class="palette-quick-actions">
+            <button type="button" class="palette-item" @click="submit(true)">
+              <span class="palette-item-icon palette-item-icon-ai" aria-hidden="true">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate">问 AI：「{{ keyword.trim() }}」</span>
+              <kbd class="palette-kbd" aria-hidden="true">⌘/Ctrl ↵</kbd>
+            </button>
+          </div>
 
           <div class="palette-hint">
-            <span>Enter 搜索全文</span>
-            <span>⌘/Ctrl+Enter 问 AI</span>
-            <span>↑↓ 选择 · Esc 关闭</span>
+            <span class="palette-hint-item"><kbd class="palette-kbd">↵</kbd> 搜索全文</span>
+            <span class="palette-hint-item"><kbd class="palette-kbd">⌘/Ctrl ↵</kbd> 问 AI</span>
+            <span class="palette-hint-item"><kbd class="palette-kbd">↑↓</kbd> 选择</span>
+            <span class="palette-hint-item"><kbd class="palette-kbd">Esc</kbd> 关闭</span>
           </div>
         </div>
       </div>
@@ -163,29 +186,37 @@ onBeforeUnmount(() => {
   align-items: flex-start;
   justify-content: center;
   padding: 12vh 1rem 1rem;
-  background: rgb(0 0 0 / 0.5);
+  background: rgb(15 18 24 / 0.52);
+  backdrop-filter: blur(6px);
 }
 
 .palette-panel {
-  width: min(34rem, 100%);
+  width: min(35rem, 100%);
   overflow: hidden;
   background: var(--card);
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.2);
+  border-radius: 0.875rem;
+  box-shadow: 0 20px 50px rgb(0 0 0 / 0.24);
+}
+
+:global(.dark) .palette-panel {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 24px 60px rgb(0 0 0 / 0.55);
 }
 
 .palette-input-row {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem;
+  gap: 0.625rem;
+  padding: 0.875rem 1rem;
   border-bottom: 1px solid var(--border);
 }
 
 .palette-icon {
   width: 1rem;
   height: 1rem;
+  flex-shrink: 0;
   color: var(--muted-foreground);
 }
 
@@ -204,37 +235,83 @@ onBeforeUnmount(() => {
 }
 
 .palette-kbd {
-  padding: 0 0.375rem;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.125rem 0.375rem;
+  font-family: inherit;
   font-size: 0.625rem;
+  line-height: 1.2;
   color: var(--muted-foreground);
+  background: var(--muted);
   border: 1px solid var(--border);
-  border-radius: 0.25rem;
+  border-radius: 0.3rem;
 }
 
 .palette-list {
-  max-height: 18rem;
-  padding: 0.25rem 0;
+  max-height: 20rem;
+  padding: 0.375rem;
   overflow-y: auto;
 }
 
+.palette-quick-actions {
+  padding: 0.375rem;
+  border-top: 1px solid var(--border);
+}
+
 .palette-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
   width: 100%;
-  padding: 0.5rem 1rem;
+  padding: 0.5rem 0.625rem;
   font-size: 0.875rem;
   text-align: left;
   cursor: pointer;
   background: transparent;
   border: 0;
+  border-radius: 0.5rem;
   color: var(--foreground);
+  transition: background-color 0.15s ease;
 }
 
+.palette-item:hover,
 .palette-item.is-active {
   background: var(--muted);
 }
 
+.palette-item-icon {
+  display: grid;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+}
+
+.palette-item-icon-ai {
+  color: var(--primary);
+  background: var(--accent);
+  border-color: color-mix(in oklab, var(--primary) 24%, transparent);
+}
+
+.palette-item-arrow {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.palette-item:hover .palette-item-arrow,
+.palette-item.is-active .palette-item-arrow {
+  opacity: 0.8;
+}
+
 .palette-empty {
-  padding: 1.25rem 1rem;
+  padding: 1.5rem 1rem;
   font-size: 0.875rem;
   text-align: center;
   color: var(--muted-foreground);
@@ -243,11 +320,19 @@ onBeforeUnmount(() => {
 .palette-hint {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem;
-  padding: 0.5rem 1rem;
-  font-size: 0.625rem;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.55rem 1rem;
+  font-size: 0.6875rem;
   color: var(--muted-foreground);
+  background: color-mix(in oklab, var(--muted) 45%, transparent);
   border-top: 1px solid var(--border);
+}
+
+.palette-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
 }
 
 .palette-enter-active,
@@ -257,7 +342,7 @@ onBeforeUnmount(() => {
 
 .palette-enter-active .palette-panel,
 .palette-leave-active .palette-panel {
-  transition: transform 0.2s ease;
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .palette-enter-from,
@@ -267,7 +352,7 @@ onBeforeUnmount(() => {
 
 .palette-enter-from .palette-panel,
 .palette-leave-to .palette-panel {
-  transform: translateY(-12px);
+  transform: translateY(-10px) scale(0.97);
 }
 
 @media (prefers-reduced-motion: reduce) {

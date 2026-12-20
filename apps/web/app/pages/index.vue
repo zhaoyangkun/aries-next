@@ -45,8 +45,8 @@ useCanonical(computed(() => (page.value > 1 ? `/?page=${page.value}` : '/')))
   <section id="article-list" aria-label="文章列表" aria-live="polite">
     <h2 class="list-heading">最新文章</h2>
     <div class="article-list">
-      <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-      <div v-else-if="!data || data.items.length === 0" class="empty-articles">暂无已发布文章</div>
+      <ArticleListSkeleton v-if="status === 'pending'" :count="4" />
+      <AppEmptyState v-else-if="!data || data.items.length === 0" icon="article" message="暂无已发布文章" />
       <template v-else>
         <ArticleCard
           v-for="article in data.items"

@@ -71,8 +71,10 @@ useCanonical('/tags')
 <template>
   <PageHero title="标签" label="按关键词浏览" />
 
-  <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-  <div v-else-if="cloudTags.length === 0" class="empty-articles">暂无标签</div>
+  <div v-if="status === 'pending'" class="mt-10 flex flex-wrap gap-3" role="status" aria-label="正在加载标签">
+    <div v-for="i in 12" :key="i" class="h-8 animate-pulse rounded-full bg-muted" :style="{ width: `${64 + (i % 4) * 20}px` }" aria-hidden="true" />
+  </div>
+  <AppEmptyState v-else-if="cloudTags.length === 0" icon="tag" message="暂无标签" />
   <TransitionGroup v-else name="tag-cloud" tag="div" class="mt-10 flex flex-wrap items-baseline gap-x-4 gap-y-3">
     <NuxtLink
       v-for="tag in cloudTags"

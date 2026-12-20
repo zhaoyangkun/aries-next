@@ -513,10 +513,10 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <!-- 图片说明（alt · 地点） -->
+        <!-- 图片说明（alt · 地点）：窄屏置于底部缩放条上方，避免与居中缩放栏重叠 -->
         <div
           v-if="caption"
-          class="absolute bottom-4 left-4 z-10 max-w-[40vw] truncate text-xs text-white/60"
+          class="absolute right-4 bottom-16 left-4 z-10 truncate text-center text-xs text-white/70 sm:right-auto sm:bottom-4 sm:max-w-[36vw] sm:text-left"
         >{{ caption }}</div>
 
         <!-- 快捷键提示（触屏手势：双指缩放 · 滑动切换 · 下滑关闭 · 双击放大） -->

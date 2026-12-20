@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 文章列表条目：无卡片包裹，列表分隔线由 .article-list 提供；
-// 结构为 meta 行（日期/置顶/分类/标签）+ 标题 + 摘要 + 阅读全文，封面缩略图居右
+// 结构为顶部眉标（日期/置顶/加密/分类）+ 标题 + 摘要 + 底部轻信息行（标签/计数/阅读全文），封面缩略图居右
 import type { PublicArticleListItem, PublicTaxonomyRef } from '~/composables/usePublicApi'
 
 const props = defineProps<{
@@ -22,29 +22,41 @@ const { failed: coverFailed, onImageError: onCoverError } = useImageError()
 <template>
   <article class="post-item group">
     <div class="post-item-body">
+      <!-- 顶部眉标：日期 + 状态徽章 + 独立色调分类胶囊，与下方标签清晰分层 -->
       <div class="post-meta">
-        <time v-if="dateText" class="post-item-date">{{ dateText }}</time>
+        <time v-if="dateText" class="post-item-date tabular-nums">{{ dateText }}</time>
         <span v-if="article.is_pinned" class="badge-pinned">置顶</span>
-        <span v-if="article.password_protected" class="badge-locked">加密</span>
+        <span v-if="article.password_protected" class="badge-locked">
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            width="11"
+            height="11"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+            <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+          </svg>
+          加密
+        </span>
         <NuxtLink
           v-if="category"
           :to="`/categories/${category.slug}`"
-          class="post-chip"
+          class="post-category"
         >{{ category.name }}</NuxtLink>
-        <NuxtLink
-          v-for="tag in tags"
-          :key="tag.id"
-          :to="`/tags/${tag.slug}`"
-          class="post-chip"
-        >{{ tag.name }}</NuxtLink>
-        <span v-if="article.visit_count > 0" class="post-stat">{{ article.visit_count }} 次阅读</span>
-        <span v-if="article.comment_count > 0" class="post-stat">{{ article.comment_count }} 条评论</span>
       </div>
+
       <h2 class="post-title">
         <NuxtLink :to="`/articles/${article.slug}`">
           <HighlightText :text="article.title" :keywords />
         </NuxtLink>
       </h2>
+
       <!-- 摘要未覆盖的正文命中由后端给出纯文本片段，优先于摘要展示 -->
       <p v-if="article.matched_excerpt" class="post-summary">
         <HighlightText :text="article.matched_excerpt" :keywords />
@@ -52,23 +64,74 @@ const { failed: coverFailed, onImageError: onCoverError } = useImageError()
       <p v-else-if="article.summary" class="post-summary">
         <HighlightText :text="article.summary" :keywords />
       </p>
-      <NuxtLink :to="`/articles/${article.slug}`" class="post-more">
-        阅读全文
-        <svg
-          xmlns="http://www.w3.org/2000/svg"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          aria-hidden="true"
+
+      <!-- 底部轻信息行：标签 + 阅读/评论计数 + 阅读全文 -->
+      <div class="post-footer">
+        <NuxtLink :to="`/articles/${article.slug}`" class="post-more">
+          阅读全文
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </NuxtLink>
+        <div
+          v-if="(tags && tags.length > 0) || article.visit_count > 0 || article.comment_count > 0"
+          class="post-footer-meta"
         >
-          <path d="M5 12h14" />
-          <path d="m12 5 7 7-7 7" />
-        </svg>
-      </NuxtLink>
+          <NuxtLink
+            v-for="tag in tags"
+            :key="tag.id"
+            :to="`/tags/${tag.slug}`"
+            class="post-tag"
+          >#{{ tag.name }}</NuxtLink>
+          <span v-if="article.visit_count > 0" class="post-stat tabular-nums" :title="`${article.visit_count} 次阅读`">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            {{ article.visit_count }}
+          </span>
+          <span v-if="article.comment_count > 0" class="post-stat tabular-nums" :title="`${article.comment_count} 条评论`">
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+            </svg>
+            {{ article.comment_count }}
+          </span>
+        </div>
+      </div>
     </div>
+
     <NuxtLink
       v-if="article.cover_url && !coverFailed"
       :to="`/articles/${article.slug}`"

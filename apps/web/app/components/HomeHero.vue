@@ -31,8 +31,8 @@ const coverUrl = computed(() => site.value.default_cover_url || '')
     <a class="hero-arrow" href="#article-list" aria-label="下滑查看文章列表">
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        width="32"
-        height="32"
+        width="20"
+        height="20"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"

@@ -31,8 +31,10 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
 <template>
   <PageHero title="图库" label="光影记录" />
 
-  <div v-if="status === 'pending'" class="empty-articles">加载中…</div>
-  <div v-else-if="!data || data.items.length === 0" class="empty-articles">暂无图库</div>
+  <div v-if="status === 'pending'" class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="正在加载图库">
+    <div v-for="i in 6" :key="i" class="aspect-[4/3] animate-pulse rounded-xl bg-muted" aria-hidden="true" />
+  </div>
+  <AppEmptyState v-else-if="!data || data.items.length === 0" icon="image" message="暂无图库" />
 
   <template v-else>
     <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -40,28 +42,29 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
         v-for="gallery in data.items"
         :key="gallery.slug"
         :to="`/galleries/${gallery.slug}`"
-        class="group overflow-hidden rounded-lg border bg-card no-underline shadow-xs transition duration-300 hover:-translate-y-0.5 hover:border-primary hover:shadow-md"
+        class="group overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
       >
-        <img
-          v-if="gallery.cover_url && !failedCovers.has(gallery.cover_url)"
-          :src="thumbUrl(gallery.cover_url, 768)"
-          :srcset="thumbSrcset(gallery.cover_url, [480, 768, 1200])"
-          sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 330px"
-          :alt="gallery.title"
-          loading="lazy"
-          class="aspect-[3/2] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          @error="onCoverError(gallery.cover_url!)"
-        >
-        <!-- 未设置封面时用渐变底 + 标题首字占位，保持网格高度一致 -->
-        <div
-          v-else
-          class="grid aspect-[3/2] w-full place-items-center text-3xl font-semibold text-white/70"
-          style="background: linear-gradient(150deg, #3a3d42 0%, #26282b 48%, #141517 100%)"
-          aria-hidden="true"
-        >{{ gallery.title.charAt(0) }}</div>
+        <div class="overflow-hidden">
+          <img
+            v-if="gallery.cover_url && !failedCovers.has(gallery.cover_url)"
+            :src="thumbUrl(gallery.cover_url, 768)"
+            :srcset="thumbSrcset(gallery.cover_url, [480, 768, 1200])"
+            sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 330px"
+            :alt="gallery.title"
+            loading="lazy"
+            class="aspect-[3/2] w-full object-cover transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:transform-none"
+            @error="onCoverError(gallery.cover_url!)"
+          >
+          <!-- 未设置封面时用渐变底 + 标题首字占位，保持网格高度一致 -->
+          <div
+            v-else
+            class="grid aspect-[3/2] w-full place-items-center bg-gradient-to-br from-neutral-700 via-neutral-800 to-neutral-900 text-3xl font-semibold text-white/70"
+            aria-hidden="true"
+          >{{ gallery.title.charAt(0) }}</div>
+        </div>
         <div class="p-4">
-          <h2 class="m-0 truncate text-base font-semibold text-foreground">{{ gallery.title }}</h2>
-          <p v-if="gallery.description" class="mt-1 text-sm text-muted-foreground line-clamp-2">
+          <h2 class="m-0 truncate text-base font-semibold text-title transition-colors group-hover:text-primary">{{ gallery.title }}</h2>
+          <p v-if="gallery.description" class="mt-1.5 mb-0 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
             {{ gallery.description }}
           </p>
         </div>
