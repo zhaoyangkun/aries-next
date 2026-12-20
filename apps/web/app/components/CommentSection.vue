@@ -1,7 +1,15 @@
 <script setup lang="ts">
-// 评论区（Twikoo 式体验，完全自建）：根评论分页列表（两级树）+ 表单 + 内联回复。
-// listPath 为空时只渲染表单——公开端目前只有文章有评论列表接口，页面（page）只能提交
-import type { PublicComment, PublicCommentPage } from '~/composables/usePublicApi'
+// 评论区（对标 Twikoo / Artalk / GitHub）：根评论分页列表（两级树）、总评论数、
+// 最新/最早排序、站点评论策略感知、审核中会话预览、点赞状态持久化与锚点定位高亮。
+import type { PublicComment, PublicCommentCreated, PublicCommentPage } from '~/composables/usePublicApi'
+import {
+  loadLikedCommentIds,
+  loadPendingPreviews,
+  parseCommentAnchorId,
+  pruneApprovedPendingPreviews,
+  saveLikedCommentIds,
+  savePendingPreviews,
+} from '~/utils/comments'
 
 const props = defineProps<{
   targetType: 'article' | 'page'
@@ -11,7 +19,14 @@ const props = defineProps<{
 }>()
 
 const route = useRoute()
+const router = useRouter()
+const site = await useSite()
+
+const commentPolicy = computed(() => site.value.comment_policy)
+const commentsClosed = computed(() => commentPolicy.value === 'closed')
+
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+const sortOrder = ref<'newest' | 'oldest'>(route.query.sort === 'oldest' ? 'oldest' : 'newest')
 
 // 页面无列表接口时用 enabled 跳过请求（data 为 null），与普通条件请求同一语义
 const listEnabled = computed(() => !!props.listPath)
@@ -19,8 +34,10 @@ const listEnabled = computed(() => !!props.listPath)
 const { data, status, refresh } = await usePublicApi<PublicCommentPage>(
   `comments-${props.targetType}-${props.targetSlug}`,
   () => props.listPath ?? '',
-  { query: { page }, watch: [page], enabled: listEnabled },
+  { query: { page, sort: sortOrder }, watch: [page, sortOrder], enabled: listEnabled },
 )
+
+const totalCommentsCount = computed(() => data.value?.total_comments ?? data.value?.total ?? 0)
 
 // 内联回复目标；-1 表示没有展开中的回复表单
 const replyTargetId = ref(-1)
@@ -29,16 +46,109 @@ const replyTargetId = ref(-1)
 const notice = ref('')
 const noticeTone = ref<'approved' | 'pending'>('approved')
 
-function handleReply(comment: PublicComment) {
-  // 再点同一条的回复按钮时表单已被替换内容，直接切换目标即可
-  replyTargetId.value = comment.id
+// 浏览器端状态：点赞集合、待审核本地预览、锚点高亮评论 ID
+const likedIds = ref<Set<number>>(new Set())
+const pendingPreviews = ref<PublicComment[]>([])
+const highlightedId = ref<number | null>(null)
+let highlightTimer: ReturnType<typeof setTimeout> | null = null
+
+function syncPendingPreviews(approvedItems: PublicComment[]) {
+  const pruned = pruneApprovedPendingPreviews(pendingPreviews.value, approvedItems)
+  if (pruned.length !== pendingPreviews.value.length) {
+    pendingPreviews.value = pruned
+    savePendingPreviews(props.targetType, props.targetSlug, pruned)
+  }
 }
 
-// 审核制：pending 的评论不做乐观插入，只提示待审核；approved 立即刷新列表
-function handleSubmitted(status: 'pending' | 'approved') {
-  noticeTone.value = status
-  if (status === 'pending') {
-    notice.value = '评论已提交，待博主审核通过后展示'
+function focusAnchorComment(hash: string) {
+  const targetId = parseCommentAnchorId(hash)
+  if (!targetId) return
+  highlightedId.value = targetId
+  nextTick(() => {
+    const el = document.getElementById(`comment-${targetId}`)
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  })
+  if (highlightTimer) clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => {
+    highlightedId.value = null
+  }, 3500)
+}
+
+onMounted(() => {
+  likedIds.value = loadLikedCommentIds()
+  pendingPreviews.value = loadPendingPreviews(props.targetType, props.targetSlug)
+  if (data.value?.items) {
+    syncPendingPreviews(data.value.items)
+  }
+  if (window.location.hash) {
+    focusAnchorComment(window.location.hash)
+  }
+  window.addEventListener('hashchange', onHashChange)
+})
+
+onBeforeUnmount(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('hashchange', onHashChange)
+  }
+  if (highlightTimer) clearTimeout(highlightTimer)
+})
+
+function onHashChange() {
+  focusAnchorComment(window.location.hash)
+}
+
+watch(() => data.value?.items, (items) => {
+  if (items) syncPendingPreviews(items)
+})
+
+function setSort(next: 'newest' | 'oldest') {
+  if (sortOrder.value === next) return
+  sortOrder.value = next
+  // 切换排序时回到第 1 页，避免停留在旧排序的深页码
+  if (page.value !== 1) {
+    router.replace({ query: { ...route.query, page: undefined } })
+  }
+}
+
+function handleReply(comment: PublicComment) {
+  // 再点同一条的回复按钮时收起表单，否则切换到新目标
+  replyTargetId.value = replyTargetId.value === comment.id ? -1 : comment.id
+}
+
+function handleLikeChanged(payload: { id: number, liked: boolean, likeCount: number }) {
+  const next = new Set(likedIds.value)
+  if (payload.liked) next.add(payload.id)
+  else next.delete(payload.id)
+  likedIds.value = next
+  saveLikedCommentIds(next)
+}
+
+function dismissPendingPreview(id: number) {
+  pendingPreviews.value = pendingPreviews.value.filter(item => item.id !== id)
+  savePendingPreviews(props.targetType, props.targetSlug, pendingPreviews.value)
+}
+
+// 审核制：pending 的评论在本会话展示「审核中 · 仅你可见」预览项；approved 立即刷新列表
+function handleSubmitted(payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }) {
+  noticeTone.value = payload.status
+  if (payload.status === 'pending') {
+    notice.value = '评论已提交，待博主审核通过后公开展示'
+    const preview: PublicComment = {
+      id: payload.comment.id,
+      parent_id: payload.comment.parent_id,
+      reply_to_nickname: payload.comment.reply_to_nickname,
+      nickname: payload.comment.nickname,
+      avatar_url: payload.comment.avatar_url,
+      website: payload.comment.website,
+      content_html: payload.comment.content_html,
+      is_admin: payload.comment.is_admin,
+      is_pinned: false,
+      like_count: 0,
+      created_at: payload.comment.created_at,
+      children: [],
+    }
+    pendingPreviews.value = [preview, ...pendingPreviews.value.filter(item => item.id !== preview.id)]
+    savePendingPreviews(props.targetType, props.targetSlug, pendingPreviews.value)
   }
   else {
     notice.value = '评论已发布'
@@ -46,17 +156,40 @@ function handleSubmitted(status: 'pending' | 'approved') {
   }
 }
 
-function handleReplied(status: 'pending' | 'approved') {
+function handleReplied(payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }) {
   replyTargetId.value = -1
-  handleSubmitted(status)
+  handleSubmitted(payload)
 }
 </script>
 
 <template>
-  <div>
-    <h2 class="m-0 text-lg font-semibold">
-      评论<template v-if="data && data.total > 0">（{{ data.total }}）</template>
-    </h2>
+  <div id="comments">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 class="m-0 text-lg font-semibold">
+        评论<template v-if="totalCommentsCount > 0">（{{ totalCommentsCount }}）</template>
+      </h2>
+
+      <!-- 排序切换：置顶评论始终排在最前 -->
+      <div
+        v-if="listPath && totalCommentsCount > 1"
+        class="inline-flex items-center rounded-lg border border-border/80 bg-muted/40 p-0.5 text-xs"
+        role="group"
+        aria-label="评论排序"
+      >
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 font-medium transition-colors"
+          :class="sortOrder === 'newest' ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+          @click="setSort('newest')"
+        >最新</button>
+        <button
+          type="button"
+          class="rounded-md px-2.5 py-1 font-medium transition-colors"
+          :class="sortOrder === 'oldest' ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+          @click="setSort('oldest')"
+        >最早</button>
+      </div>
+    </div>
 
     <p
       v-if="notice"
@@ -76,13 +209,43 @@ function handleReplied(status: 'pending' | 'approved') {
       >知道了</button>
     </p>
 
-    <!-- 发表评论（根评论表单） -->
+    <!-- 全站关评时隐藏表单并给出明确提示，已公开的历史评论仍正常展示 -->
+    <p
+      v-if="commentsClosed"
+      class="mt-5 mb-0 rounded-xl border border-border/80 bg-muted/35 px-4 py-3 text-sm text-muted-foreground"
+    >
+      全站评论当前已关闭，暂不接受新评论。
+    </p>
     <CommentForm
+      v-else
       class="mt-5"
       :target-type="targetType"
       :target-slug="targetSlug"
+      :comment-policy="commentPolicy"
       @submitted="handleSubmitted"
     />
+
+    <!-- 本会话提交但尚未过审的本地预览：避免访客提交后感觉「内容凭空消失」 -->
+    <div v-if="pendingPreviews.length > 0" class="mt-6 space-y-3">
+      <div
+        v-for="preview in pendingPreviews"
+        :key="`pending-${preview.id}`"
+        class="relative rounded-xl border border-amber-500/30 bg-amber-500/5 p-4"
+      >
+        <button
+          type="button"
+          class="absolute right-3 top-3 text-xs text-muted-foreground transition-colors hover:text-foreground"
+          aria-label="隐藏该预览"
+          @click="dismissPendingPreview(preview.id)"
+        >隐藏</button>
+        <CommentItem
+          :comment="preview"
+          :reply-target-id="-1"
+          :liked-ids="likedIds"
+          pending-preview
+        />
+      </div>
+    </div>
 
     <template v-if="listPath">
       <!-- 加载中骨架：脉冲占位块，避免布局跳动 -->
@@ -98,19 +261,26 @@ function handleReplied(status: 'pending' | 'approved') {
       </div>
 
       <!-- 空态用轻量行内文本：empty-articles 是页面级空态（min-h-64 居中），用于这里会在评论区与 footer 之间制造出大块空白 -->
-      <p v-else-if="!data || data.items.length === 0" class="mt-6 mb-0 text-sm text-muted-foreground">
+      <p
+        v-else-if="(!data || data.items.length === 0) && pendingPreviews.length === 0"
+        class="mt-6 mb-0 text-sm text-muted-foreground"
+      >
         还没有评论，来抢沙发～
       </p>
 
-      <template v-else>
+      <template v-else-if="data && data.items.length > 0">
         <ol class="mt-8 list-none divide-y divide-border border-t p-0">
           <li v-for="comment in data.items" :key="comment.id" class="py-6 first:pt-6 last:pb-0">
             <CommentItem
               :comment="comment"
               :reply-target-id="replyTargetId"
+              :liked-ids="likedIds"
+              :highlighted-id="highlightedId"
+              :comment-policy="commentPolicy"
               @reply="handleReply"
               @replied="handleReplied"
               @cancel-reply="replyTargetId = -1"
+              @like-changed="handleLikeChanged"
             />
           </li>
         </ol>

@@ -47,6 +47,7 @@ describe('useSite', () => {
       police_text: '',
       default_cover_url: '',
       social_links: [],
+      comment_policy: 'moderated',
       created_at: '2026-01-01T00:00:00Z',
     }
     const fetchMock = vi.fn().mockResolvedValue(site)
@@ -76,6 +77,7 @@ describe('useSite', () => {
       police_text: '',
       default_cover_url: '',
       social_links: [],
+      comment_policy: 'moderated',
       created_at: '',
     })
   })
@@ -92,6 +94,7 @@ describe('useSite', () => {
       police_text: '',
       default_cover_url: '',
       social_links: [],
+      comment_policy: 'moderated',
       created_at: '',
     })
     vi.stubGlobal('$fetch', fetchMock)
