@@ -1,20 +1,36 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/shared/api/client'
-import { commentsApi, type Comment } from './comments'
+import { commentsApi, type Comment, type CommentStatusCounts } from './comments'
+
+const counts: CommentStatusCounts = {
+  all: 4,
+  pending: 1,
+  approved: 2,
+  rejected: 0,
+  spam: 1,
+  recycled: 0,
+}
 
 const comment: Comment = {
   id: 1,
   target_type: 'article',
   target_id: 42,
-  root_id: null,
+  target_title: 'Hello World',
+  target_slug: 'hello-world',
+  root_id: 1,
   parent_id: null,
+  parent_author_name: null,
+  parent_content_snippet: null,
   author_name: 'Alice',
   author_email: 'alice@example.com',
-  author_url: null,
+  avatar_url: 'https://cravatar.cn/avatar/abc?d=retro',
+  author_url: 'https://alice.example.com',
   content_markdown: '**hello**',
   content_html: '<p><strong>hello</strong></p>',
   status: 'pending',
   is_admin_reply: false,
+  is_pinned: false,
+  like_count: 3,
   moderation_reason: null,
   ai_risk: 'safe',
   ai_reason: 'looks fine',
@@ -29,9 +45,9 @@ afterEach(() => {
 })
 
 describe('commentsApi', () => {
-  it('lists comments with filters and pagination', async () => {
+  it('lists comments with filters, ai_risk, pagination, and status counts', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
-      data: { items: [comment], total: 1, page: 2, page_size: 50 },
+      data: { items: [comment], total: 1, page: 2, page_size: 50, counts },
     })
 
     const result = await commentsApi.list({
@@ -40,11 +56,13 @@ describe('commentsApi', () => {
       status: 'pending',
       target_type: 'article',
       target_id: 42,
+      ai_risk: 'safe',
       keyword: 'hello',
     })
 
     expect(result.items).toEqual([comment])
     expect(result.total).toBe(1)
+    expect(result.counts).toEqual(counts)
     expect(get).toHaveBeenCalledWith('/api/admin/comments', {
       params: {
         page: 2,
@@ -52,6 +70,7 @@ describe('commentsApi', () => {
         status: 'pending',
         target_type: 'article',
         target_id: 42,
+        ai_risk: 'safe',
         keyword: 'hello',
       },
     })
@@ -94,17 +113,61 @@ describe('commentsApi', () => {
     })
   })
 
-  it('posts an admin reply with markdown content', async () => {
+  it('toggles comment pinned status', async () => {
+    const patch = vi
+      .spyOn(api, 'patch')
+      .mockResolvedValue({ data: { ...comment, is_pinned: true } })
+
+    const result = await commentsApi.pin(1, true)
+
+    expect(result.is_pinned).toBe(true)
+    expect(patch).toHaveBeenCalledWith('/api/admin/comments/1/pin', { is_pinned: true })
+  })
+
+  it('posts an admin reply with optional approve_parent flag', async () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({
       data: { ...comment, is_admin_reply: true, status: 'approved' },
     })
 
-    const result = await commentsApi.reply(1, '**thanks**')
+    const result = await commentsApi.reply(1, '**thanks**', true)
 
     expect(result.is_admin_reply).toBe(true)
     expect(post).toHaveBeenCalledWith('/api/admin/comments/1/reply', {
       content_markdown: '**thanks**',
+      approve_parent: true,
     })
+  })
+
+  it('previews admin reply markdown', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { html: '<p>hi</p>' } })
+
+    const result = await commentsApi.preview('hi')
+
+    expect(result.html).toBe('<p>hi</p>')
+    expect(post).toHaveBeenCalledWith('/api/admin/comments/preview', { content: 'hi' })
+  })
+
+  it('batch updates, batch deletes, and purges comments', async () => {
+    const post = vi.spyOn(api, 'post')
+      .mockResolvedValueOnce({ data: { affected: 2, skipped: 1 } })
+      .mockResolvedValueOnce({ data: { affected: 2, skipped: 0 } })
+      .mockResolvedValueOnce({ data: { deleted: 5 } })
+
+    const batchStatus = await commentsApi.batchChangeStatus([1, 2, 3], 'approved', 'ok')
+    expect(batchStatus).toEqual({ affected: 2, skipped: 1 })
+    expect(post).toHaveBeenNthCalledWith(1, '/api/admin/comments/batch-status', {
+      ids: [1, 2, 3],
+      status: 'approved',
+      reason: 'ok',
+    })
+
+    const batchDel = await commentsApi.batchDelete([4, 5])
+    expect(batchDel).toEqual({ affected: 2, skipped: 0 })
+    expect(post).toHaveBeenNthCalledWith(2, '/api/admin/comments/batch-delete', { ids: [4, 5] })
+
+    const purged = await commentsApi.purge('spam')
+    expect(purged).toEqual({ deleted: 5 })
+    expect(post).toHaveBeenNthCalledWith(3, '/api/admin/comments/purge', { status: 'spam' })
   })
 
   it('deletes a comment without returning data', async () => {

@@ -353,7 +353,13 @@ onMounted(async () => {
                   {{ authorInitial(comment.author_name) }}
                 </span>
                 <div class="min-w-0">
-                  <p class="truncate text-sm font-medium">{{ comment.author_name }}</p>
+                  <div class="flex items-center gap-1.5">
+                    <p class="truncate text-sm font-medium">{{ comment.author_name }}</p>
+                    <span
+                      v-if="comment.target_title"
+                      class="hidden truncate text-[11px] text-muted-foreground sm:inline"
+                    >· {{ comment.target_title }}</span>
+                  </div>
                   <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ comment.content_markdown }}</p>
                 </div>
               </div>

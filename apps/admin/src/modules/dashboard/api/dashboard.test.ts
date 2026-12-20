@@ -16,6 +16,8 @@ const pendingComment: Comment = {
   content_html: '<p>hello</p>',
   status: 'pending',
   is_admin_reply: false,
+  is_pinned: false,
+  like_count: 0,
   moderation_reason: null,
   ai_risk: null,
   ai_reason: null,
