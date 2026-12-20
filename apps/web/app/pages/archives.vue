@@ -1,16 +1,20 @@
 <script setup lang="ts">
 /** 归档页：按月份分组的文章时间线。 */
-import type { PublicArchiveMonth } from '~/composables/usePublicApi'
+import type { PublicArchiveMonth, PublicArchivePage } from '~/composables/usePublicApi'
 
-const { data: archives, status } = await usePublicApi<PublicArchiveMonth[]>(
+const route = useRoute()
+const page = computed(() => Math.max(1, Number(route.query.page) || 1))
+
+const { data: archives, status } = await usePublicApi<PublicArchivePage>(
   'archive-list',
   '/archives',
+  { query: { page }, watch: [page] },
 )
 
 // 后端返回按 year/month 倒序的分组，这里再按年份聚合成时间线
 const years = computed(() => {
   const map = new Map<number, PublicArchiveMonth[]>()
-  for (const month of archives.value ?? []) {
+  for (const month of archives.value?.items ?? []) {
     const list = map.get(month.year) ?? []
     list.push(month)
     map.set(month.year, list)
@@ -28,21 +32,27 @@ function yearCount(group: { months: PublicArchiveMonth[] }): number {
 }
 
 usePageSeo({
-  title: '归档',
+  title: computed(() => page.value > 1 ? `归档 - 第 ${page.value} 页` : '归档'),
   description: '按时间浏览全部文章',
 })
-useCanonical('/archives')
+useCanonical(computed(() => page.value > 1 ? `/archives?page=${page.value}` : '/archives'))
 </script>
 
 <template>
   <PageHero title="归档" label="按时间浏览" />
 
-  <div v-if="status === 'pending'" class="mx-auto mt-10 max-w-3xl space-y-5" role="status" aria-label="正在加载归档">
+  <div v-if="status === 'pending' && !archives" class="mx-auto mt-10 max-w-3xl space-y-5" role="status" aria-label="正在加载归档">
     <div v-for="i in 4" :key="i" class="h-10 w-full animate-pulse rounded-lg bg-muted" aria-hidden="true" />
   </div>
   <AppEmptyState v-else-if="years.length === 0" icon="article" message="暂无归档" />
 
-  <div v-else class="mx-auto mt-10 max-w-3xl space-y-12">
+  <div
+    v-else
+    id="archive-list"
+    class="mx-auto mt-10 max-w-3xl space-y-12 scroll-mt-24"
+    :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
+    :aria-busy="status === 'pending'"
+  >
     <section v-for="group in years" :key="group.year" :aria-label="`${group.year} 年`">
       <h2 class="m-0 flex items-baseline gap-3 text-2xl font-semibold tabular-nums">
         {{ group.year }}
@@ -82,5 +92,12 @@ useCanonical('/archives')
         </ul>
       </div>
     </section>
+    <AppPagination
+      v-if="archives"
+      :page="archives.page"
+      :page-size="archives.page_size"
+      :total="archives.total"
+      hash="#archive-list"
+    />
   </div>
 </template>

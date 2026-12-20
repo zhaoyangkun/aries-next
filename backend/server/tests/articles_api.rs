@@ -353,7 +353,9 @@ impl ContentRepository for MockContentRepository {
 
     async fn list_public_archives(
         &self,
-    ) -> Result<Vec<aries_core::content::ArchiveMonth>, ContentError> {
+        _page: u32,
+        _page_size: u32,
+    ) -> Result<aries_core::content::ArchivePage, ContentError> {
         Err(ContentError::StoreUnavailable)
     }
 

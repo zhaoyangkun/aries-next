@@ -9,6 +9,7 @@ const props = defineProps<{
   open: boolean
   items: PublicNavigationNode[]
   siteName: string
+  logoUrl?: string
 }>()
 
 const emit = defineEmits<{
@@ -93,7 +94,10 @@ function onKeydown(event: KeyboardEvent) {
         @click.self="close"
       >
         <div class="nav-drawer-head">
-          <span class="nav-drawer-title">{{ siteName }}</span>
+          <span class="nav-drawer-title">
+            <SiteLogo :url="logoUrl" />
+            <span class="truncate">{{ siteName }}</span>
+          </span>
           <div class="flex items-center gap-1">
             <button
               type="button"

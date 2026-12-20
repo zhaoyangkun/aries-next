@@ -249,7 +249,11 @@
 }
 
 .site-name {
-  @apply text-xl font-bold tracking-tight text-title no-underline transition-colors hover:text-primary;
+  @apply inline-flex items-center gap-2.5 text-xl font-bold tracking-tight text-title no-underline transition-colors hover:text-primary;
+}
+
+.site-logo {
+  @apply size-8 shrink-0 rounded-md object-contain;
 }
 
 .site-header nav {
@@ -978,7 +982,7 @@
 }
 
 .nav-drawer-title {
-  @apply text-xl font-bold tracking-tight text-title;
+  @apply flex min-w-0 items-center gap-2.5 text-xl font-bold tracking-tight text-title;
 }
 
 .nav-drawer-nav {

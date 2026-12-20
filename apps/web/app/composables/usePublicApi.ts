@@ -3,6 +3,7 @@
 import type {
   CreatePublicCommentRequest,
   PublicArchiveMonth,
+  PublicArchivePage,
   PublicArticleDetail,
   PublicArticleListItem,
   PublicArticlePage,
@@ -34,6 +35,7 @@ import type { Ref, WatchSource } from 'vue'
 export type {
   CreatePublicCommentRequest as CreateCommentPayload,
   PublicArchiveMonth,
+  PublicArchivePage,
   PublicArticleDetail,
   PublicArticleListItem,
   PublicArticlePage,

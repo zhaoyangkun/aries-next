@@ -77,6 +77,9 @@ useHead(
     meta: [{ name: 'description', content: site.value.site_description || 'Aries blog' }],
     // RSS 自动发现：阅读器与爬虫经此找到订阅源
     link: [
+      ...(site.value.logo_url
+        ? [{ key: 'site-favicon', rel: 'icon' as const, href: site.value.logo_url }]
+        : []),
       {
         rel: 'alternate',
         type: 'application/rss+xml',
@@ -93,7 +96,10 @@ useHead(
     <ReadingProgress />
     <header class="site-header" :class="{ 'is-scrolled': scrolled }">
       <div class="site-header-inner">
-        <NuxtLink class="site-name" to="/">{{ site.site_name }}</NuxtLink>
+        <NuxtLink class="site-name" to="/">
+          <SiteLogo :url="site.logo_url" />
+          <span>{{ site.site_name }}</span>
+        </NuxtLink>
         <div class="flex min-w-0 items-center gap-1">
           <nav aria-label="主导航">
             <template v-for="(item, index) in navItems" :key="index">
@@ -194,7 +200,12 @@ useHead(
     <!-- 右下角浮动工具栏 + 全局搜索弹层 + 移动端导航抽屉（状态经 useSearchPalette/useTocDrawer 共享） -->
     <AppToolbar />
     <SearchPalette />
-    <AppNavDrawer v-model:open="navOpen" :items="navItems" :site-name="site.site_name" />
+    <AppNavDrawer
+      v-model:open="navOpen"
+      :items="navItems"
+      :site-name="site.site_name"
+      :logo-url="site.logo_url"
+    />
     <footer class="site-footer">
       <div class="site-footer-inner">
         <!-- 品牌区：站名 + 简介 + 运行天数胶囊 -->

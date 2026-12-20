@@ -4,13 +4,13 @@ use std::str::FromStr;
 use crate::like::{like_pattern, prefix_pattern};
 use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
 use aries_core::content::{
-    ArchiveArticle, ArchiveMonth, Article, ArticleListQuery, ArticleNeighbor, ArticleNeighbors,
-    ArticlePage, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate, Category,
-    CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError, ContentRepository,
-    MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery, RevisionMetadata,
-    RevisionRestore, SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag, TagPage, TagSummary,
-    TagUpdate, TaxonomyListQuery, normalize_slug, validate_draft, validate_publish,
-    validate_taxonomy_name,
+    ArchiveArticle, ArchiveMonth, ArchivePage, Article, ArticleListQuery, ArticleNeighbor,
+    ArticleNeighbors, ArticlePage, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate,
+    Category, CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError,
+    ContentRepository, MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery,
+    RevisionMetadata, RevisionRestore, SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag,
+    TagPage, TagSummary, TagUpdate, TaxonomyListQuery, normalize_slug, validate_draft,
+    validate_publish, validate_taxonomy_name,
 };
 use aries_core::search;
 use async_trait::async_trait;
@@ -708,8 +708,12 @@ impl ContentRepository for PostgresContentRepository {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    /// 归档：SQL 已按年月排序，应用层顺序扫描分组。
-    async fn list_public_archives(&self) -> Result<Vec<ArchiveMonth>, ContentError> {
+    /// 归档：窗口函数保留全站与月份总数，LIMIT/OFFSET 后按年月顺序扫描分组。
+    async fn list_public_archives(
+        &self,
+        page: u32,
+        page_size: u32,
+    ) -> Result<ArchivePage, ContentError> {
         #[derive(FromRow)]
         struct ArchiveRow {
             slug: String,
@@ -717,18 +721,30 @@ impl ContentRepository for PostgresContentRepository {
             published_at: OffsetDateTime,
             year: i32,
             month: i32,
+            month_count: i64,
+            total_count: i64,
         }
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 100);
+        let offset = page.saturating_sub(1).saturating_mul(page_size);
         let rows = logged_query_as::<ArchiveRow>(
             "SELECT slug::text AS slug, title, published_at, \
                  EXTRACT(YEAR FROM published_at)::int AS year, \
-                 EXTRACT(MONTH FROM published_at)::int AS month \
+                 EXTRACT(MONTH FROM published_at)::int AS month, \
+                 COUNT(*) OVER (PARTITION BY \
+                     EXTRACT(YEAR FROM published_at), EXTRACT(MONTH FROM published_at)) AS month_count, \
+                 COUNT(*) OVER () AS total_count \
              FROM articles WHERE status = 'published' AND deleted_at IS NULL \
-             ORDER BY year DESC, month DESC, published_at DESC, id DESC",
+             ORDER BY year DESC, month DESC, published_at DESC, id DESC \
+             LIMIT $1 OFFSET $2",
         )
+        .bind(i64::from(page_size))
+        .bind(i64::from(offset))
         .fetch_all(&self.pool)
         .await
         .map_err(map_sqlx)?;
-        // 按 (year, month) 保序分组：SQL 已按组排序，顺序扫描即可。
+        let total = rows.first().map_or(0, |row| row.total_count);
+        // SQL 已按 (year, month) 排序；count 是完整月份总数，不受当前页截断影响。
         let mut months: Vec<ArchiveMonth> = Vec::new();
         for row in rows {
             let entry = ArchiveArticle {
@@ -738,18 +754,22 @@ impl ContentRepository for PostgresContentRepository {
             };
             match months.last_mut() {
                 Some(month) if month.year == row.year && month.month == row.month => {
-                    month.count += 1;
                     month.articles.push(entry);
                 }
                 _ => months.push(ArchiveMonth {
                     year: row.year,
                     month: row.month,
-                    count: 1,
+                    count: row.month_count,
                     articles: vec![entry],
                 }),
             }
         }
-        Ok(months)
+        Ok(ArchivePage {
+            months,
+            total,
+            page,
+            page_size,
+        })
     }
 
     /// 乐观锁更新：锁行比对 version；已发布文章先用新值跑发布校验；密码列三态（None 不改动），省略子句时占位符前移。

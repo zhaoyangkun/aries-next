@@ -303,7 +303,10 @@ async fn ordering_scenario(app: &TestApp) -> anyhow::Result<()> {
     // 归档：当前 year/month 分组含 3 篇 Published，不含 Draft。
     let archives = app.get("/api/public/archives").await?;
     ensure!(archives.status == StatusCode::OK, "{}", archives.body);
-    let groups = archives.body.as_array().context("archives must be array")?;
+    ensure!(archives.body["total"] == 3);
+    let groups = archives.body["items"]
+        .as_array()
+        .context("archives items must be array")?;
     let current = groups.first().context("archive group missing")?;
     ensure!(
         current["count"] == 3,
@@ -317,6 +320,95 @@ async fn ordering_scenario(app: &TestApp) -> anyhow::Result<()> {
         .await?;
     ensure!(hidden.status == StatusCode::NOT_FOUND);
     Ok(())
+}
+
+#[tokio::test]
+async fn public_archives_use_configured_page_size() -> anyhow::Result<()> {
+    let Some(app) = common::maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = async {
+        let cookie = app.bootstrap_owner().await?;
+        let updated = app
+            .admin_put(
+                "/api/admin/site-settings",
+                serde_json::json!({
+                    "site_name": "Archive pagination",
+                    "page_size_index": 10,
+                    "page_size_archive": 2,
+                    "page_size_search": 10,
+                }),
+                &cookie,
+            )
+            .await?;
+        ensure!(updated.status == StatusCode::OK, "{}", updated.body);
+
+        let mut articles = Vec::new();
+        for index in 1..=5 {
+            let article = create_article(
+                &app,
+                &cookie,
+                serde_json::json!({
+                    "title": format!("Archive {index}"),
+                    "markdown_source": format!("# Archive {index}"),
+                }),
+            )
+            .await?;
+            publish_article(&app, &cookie, &article).await?;
+            sqlx::query("UPDATE articles SET published_at = $1::timestamptz WHERE id = $2")
+                .bind(format!("2026-01-0{index}T00:00:00Z"))
+                .bind(article["id"].as_i64().context("missing article id")?)
+                .execute(&app.state.database)
+                .await?;
+            articles.push(article);
+        }
+        create_article(
+            &app,
+            &cookie,
+            serde_json::json!({ "title": "Archive Draft", "markdown_source": "# Hidden" }),
+        )
+        .await?;
+
+        let mut seen = Vec::new();
+        for (page, expected_len) in [(1, 2), (2, 2), (3, 1)] {
+            let response = app
+                .get(&format!("/api/public/archives?page={page}"))
+                .await?;
+            ensure!(response.status == StatusCode::OK, "{}", response.body);
+            ensure!(response.body["total"] == 5);
+            ensure!(response.body["page"] == page);
+            ensure!(response.body["page_size"] == 2);
+            let groups = response.body["items"]
+                .as_array()
+                .context("missing groups")?;
+            ensure!(groups.len() == 1, "unexpected groups: {groups:?}");
+            // 月份计数是完整月份总数，不受当前页只展示部分文章影响。
+            ensure!(groups[0]["count"] == 5);
+            let slugs: Vec<&str> = groups
+                .iter()
+                .flat_map(|group| group["articles"].as_array().into_iter().flatten())
+                .filter_map(|article| article["slug"].as_str())
+                .collect();
+            ensure!(slugs.len() == expected_len, "page {page}: {slugs:?}");
+            seen.extend(slugs.into_iter().map(str::to_owned));
+        }
+
+        let mut expected = Vec::new();
+        for article in articles.iter().rev() {
+            expected.push(slug_of(article)?.to_owned());
+        }
+        ensure!(seen == expected, "archive pages differ: {seen:?}");
+
+        let out_of_range = app.get("/api/public/archives?page=4").await?;
+        ensure!(out_of_range.status == StatusCode::NOT_FOUND);
+        ensure!(out_of_range.body["error"]["code"] == "PAGE_OUT_OF_RANGE");
+        Ok(())
+    }
+    .await;
+
+    let cleanup = app.cleanup().await;
+    scenario?;
+    cleanup
 }
 
 #[tokio::test]

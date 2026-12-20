@@ -336,6 +336,15 @@ pub struct ArchiveMonth {
     pub articles: Vec<ArchiveArticle>,
 }
 
+/// 一页公开归档：当前页文章按年月分组，`total` 为全部已发布文章数。
+#[derive(Debug, Clone)]
+pub struct ArchivePage {
+    pub months: Vec<ArchiveMonth>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+}
+
 /// 分类实体；`parent_id` 预留层级，当前各端按单层展示。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Category {
@@ -648,8 +657,12 @@ pub trait ContentRepository: Send + Sync {
     async fn find_category(&self, category_id: i64) -> Result<Option<Category>, ContentError>;
     /// 文章关联的标签列表，供公开详情页投影。
     async fn list_tags_of_article(&self, article_id: i64) -> Result<Vec<Tag>, ContentError>;
-    /// 归档聚合：Published 文章按 year/month 分组，组内按发布时间倒序。
-    async fn list_public_archives(&self) -> Result<Vec<ArchiveMonth>, ContentError>;
+    /// 分页归档：Published 文章按 year/month 倒序分页，页内按年月分组，组内按发布时间倒序。
+    async fn list_public_archives(
+        &self,
+        page: u32,
+        page_size: u32,
+    ) -> Result<ArchivePage, ContentError>;
 
     /// 管理端分类列表（按 kind 过滤，全量，供内部与公开端投影复用）。
     async fn list_categories(&self, kind: CategoryKind) -> Result<Vec<Category>, ContentError>;

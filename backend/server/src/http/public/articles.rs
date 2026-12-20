@@ -190,6 +190,12 @@ struct SuggestParams {
     limit: Option<u32>,
 }
 
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+struct ArchiveParams {
+    #[serde(default = "crate::http::default_page")]
+    page: u32,
+}
+
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 struct SearchSuggestionResponse {
     slug: String,
@@ -230,6 +236,14 @@ impl From<ArchiveMonth> for ArchiveMonthResponse {
                 .collect(),
         }
     }
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArchivePageResponse {
+    items: Vec<ArchiveMonthResponse>,
+    total: i64,
+    page: u32,
+    page_size: u32,
 }
 
 /// 公开文章分页列表：固定置顶排序，支持分类/标签/关键词过滤；分页大小缺省取站点设置。
@@ -1021,21 +1035,42 @@ async fn search_suggest(
     Ok(json_with_cache(&body, CACHE_NO_STORE))
 }
 
-/// 归档聚合：已发布文章按年/月分组，组内按发布时间倒序。
+/// 分页归档：按站点设置截取已发布文章，当前页按年/月分组，组内按发布时间倒序。
 #[utoipa::path(
     get,
     path = "/api/public/archives",
     tag = "Public Articles",
     operation_id = "listPublicArchives",
-    summary = "文章归档聚合",
-    description = "Published 文章按 year/month 聚合，组间倒序、组内按发布时间倒序。",
+    summary = "文章归档分页",
+    description = "Published 文章按 year/month 倒序分页，页内按年月分组、组内按发布时间倒序；分页大小取站点设置 `page_size_archive`，月份 count 为完整月份文章数。`page > 1` 且当前页无文章时返回 404 `PAGE_OUT_OF_RANGE`。",
+    params(ArchiveParams),
     responses(
-        (status = 200, description = "归档分组列表", body = [ArchiveMonthResponse]),
+        (status = 200, description = "当前页归档分组与全站文章总数", body = ArchivePageResponse),
+        (status = 404, description = "分页越界（PAGE_OUT_OF_RANGE）", body = crate::openapi::ErrorResponse),
     )
 )]
-async fn list_public_archives(State(state): State<AppState>) -> Result<Response, ApiError> {
-    let months = state.content.list_public_archives().await?;
-    let body: Vec<ArchiveMonthResponse> = months.into_iter().map(Into::into).collect();
+async fn list_public_archives(
+    State(state): State<AppState>,
+    Query(params): Query<ArchiveParams>,
+) -> Result<Response, ApiError> {
+    let settings = state.site_settings.get().await?;
+    let page_size = u32::try_from(settings.page_size_archive.clamp(1, 100)).unwrap_or(20);
+    let archives = state
+        .content
+        .list_public_archives(params.page, page_size)
+        .await?;
+    let item_count = archives
+        .months
+        .iter()
+        .map(|month| month.articles.len())
+        .sum();
+    reject_out_of_range_page(archives.page, item_count)?;
+    let body = ArchivePageResponse {
+        items: archives.months.into_iter().map(Into::into).collect(),
+        total: archives.total,
+        page: archives.page,
+        page_size: archives.page_size,
+    };
     Ok(json_with_cache(&body, CACHE_AGGREGATE))
 }
 

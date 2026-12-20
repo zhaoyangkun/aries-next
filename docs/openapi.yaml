@@ -5964,18 +5964,30 @@ paths:
     get:
       tags:
       - Public Articles
-      summary: 文章归档聚合
-      description: Published 文章按 year/month 聚合，组间倒序、组内按发布时间倒序。
+      summary: 文章归档分页
+      description: Published 文章按 year/month 倒序分页，页内按年月分组、组内按发布时间倒序；分页大小取站点设置 `page_size_archive`，月份 count 为完整月份文章数。`page > 1` 且当前页无文章时返回 404 `PAGE_OUT_OF_RANGE`。
       operationId: listPublicArchives
+      parameters:
+      - name: page
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
       responses:
         '200':
-          description: 归档分组列表
+          description: 当前页归档分组与全站文章总数
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ArchiveMonthResponse'
+                $ref: '#/components/schemas/ArchivePageResponse'
+        '404':
+          description: 分页越界（PAGE_OUT_OF_RANGE）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/public/articles:
     get:
       tags:
@@ -7041,6 +7053,29 @@ components:
         year:
           type: integer
           format: int32
+    ArchivePageResponse:
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArchiveMonthResponse'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        page_size:
+          type: integer
+          format: int32
+          minimum: 0
+        total:
+          type: integer
+          format: int64
     ArticlePageResponse:
       type: object
       required:

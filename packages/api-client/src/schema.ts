@@ -1829,8 +1829,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 文章归档聚合
-         * @description Published 文章按 year/month 聚合，组间倒序、组内按发布时间倒序。
+         * 文章归档分页
+         * @description Published 文章按 year/month 倒序分页，页内按年月分组、组内按发布时间倒序；分页大小取站点设置 `page_size_archive`，月份 count 为完整月份文章数。`page > 1` 且当前页无文章时返回 404 `PAGE_OUT_OF_RANGE`。
          */
         get: operations["listPublicArchives"];
         put?: never;
@@ -2454,6 +2454,15 @@ export interface components {
             month: number;
             /** Format: int32 */
             year: number;
+        };
+        ArchivePageResponse: {
+            items: components["schemas"]["ArchiveMonthResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
         };
         ArticlePageResponse: {
             /** @description 当前页文章列表。 */
@@ -11304,18 +11313,29 @@ export interface operations {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                page: number;
+            };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 归档分组列表 */
+            /** @description 当前页归档分组与全站文章总数 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ArchiveMonthResponse"][];
+                    "application/json": components["schemas"]["ArchivePageResponse"];
+                };
+            };
+            /** @description 分页越界（PAGE_OUT_OF_RANGE） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
