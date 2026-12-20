@@ -203,27 +203,37 @@ fn trim_sql_field(name: &str, value: &str) -> String {
     }
 }
 
+/// Span 扩展：后台任务 Span 携带的任务上下文（`job_id` / `job_kind`）。
+/// 事件落库时注入 `job.id` / `job.kind`，便于在运行日志页直接识别并追踪后台任务。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct SpanJobContext {
+    job_id: Option<i64>,
+    job_kind: Option<String>,
+}
+
 /// 携带 SQL 参数调试信息的 Span 扩展。
 /// 由 `logged_query` 在执行前写入，`on_event` 读取后注入 `db.parameters`。
 #[derive(Clone)]
 pub(crate) struct SqlParams(pub String);
 
-/// Span 属性提取：请求 Span 的 request_id/method/path/query 字段，
-/// 以及 `sql_params` Span 的 `db.parameters` 字段。
+/// Span 属性提取：请求 Span 的 request_id/method/path/query 字段、
+/// 后台任务 Span 的 job_id/job_kind 字段，以及 `sql_params` Span 的 `db.parameters` 字段。
 #[derive(Default)]
 struct SpanVisitor {
     context: SpanHttpContext,
+    job: SpanJobContext,
     db_params: Option<String>,
 }
 
 impl Visit for SpanVisitor {
-    /// 提取 HTTP 上下文（request_id/method/path/query）与 db.parameters 两类 Span 字段。
+    /// 提取 HTTP 上下文、后台任务上下文与 db.parameters 三类 Span 字段。
     fn record_str(&mut self, field: &Field, value: &str) {
         match field.name() {
             "request_id" => self.context.request_id = Some(value.to_owned()),
             "method" => self.context.method = Some(value.to_owned()),
             "path" => self.context.path = Some(value.to_owned()),
             "query" => self.context.query = Some(value.to_owned()),
+            "job_kind" => self.job.job_kind = Some(value.to_owned()),
             "db.parameters" => self.db_params = Some(value.to_owned()),
             _ => {}
         }
@@ -237,8 +247,23 @@ impl Visit for SpanVisitor {
             "method" => self.context.method = Some(rendered),
             "path" => self.context.path = Some(rendered),
             "query" => self.context.query = Some(rendered),
+            "job_kind" => self.job.job_kind = Some(rendered),
             "db.parameters" => self.db_params = Some(rendered),
             _ => {}
+        }
+    }
+
+    /// 提取后台任务 Span 的整型 job_id。
+    fn record_i64(&mut self, field: &Field, value: i64) {
+        if field.name() == "job_id" {
+            self.job.job_id = Some(value);
+        }
+    }
+
+    /// 兼容无符号整型的 job_id。
+    fn record_u64(&mut self, field: &Field, value: u64) {
+        if field.name() == "job_id" {
+            self.job.job_id = i64::try_from(value).ok();
         }
     }
 }
@@ -324,6 +349,9 @@ where
             if visitor.context != SpanHttpContext::default() {
                 span.extensions_mut().insert(visitor.context);
             }
+            if visitor.job != SpanJobContext::default() {
+                span.extensions_mut().insert(visitor.job);
+            }
             if let Some(params) = visitor.db_params {
                 span.extensions_mut().insert(SqlParams(params));
             }
@@ -340,10 +368,11 @@ where
             return;
         }
 
-        // 沿 Span 栈向上找最近的 HTTP 上下文与 SQL 参数；span_name 取最近 Span。
+        // 沿 Span 栈向上找最近的 HTTP 上下文、后台任务上下文与 SQL 参数；span_name 取最近 Span。
         // sql_params Span（logged_query 注入参数用）不算来源 Span，取 span_name 时跳过。
         let mut span_name = None;
         let mut http_context: Option<SpanHttpContext> = None;
+        let mut job_context: Option<SpanJobContext> = None;
         let mut sql_params: Option<String> = None;
         if let Some(scope) = ctx.event_scope(event) {
             for span in scope {
@@ -355,33 +384,62 @@ where
                         http_context = Some(context.clone());
                     }
                 }
+                if job_context.is_none() {
+                    if let Some(context) = span.extensions().get::<SpanJobContext>() {
+                        job_context = Some(context.clone());
+                    }
+                }
                 if sql_params.is_none() {
                     if let Some(params) = span.extensions().get::<SqlParams>() {
                         sql_params = Some(params.0.clone());
                     }
                 }
-                if span_name.is_some() && http_context.is_some() && sql_params.is_some() {
+                if span_name.is_some()
+                    && http_context.is_some()
+                    && job_context.is_some()
+                    && sql_params.is_some()
+                {
                     break;
                 }
             }
         }
 
-        // 沿 Span 栈向上收集：最近的 HTTP 上下文、SQL 参数与来源 Span 名（sql_params 辅助 Span 不算来源）。
+        // 沿 Span 栈向上收集：最近的 HTTP/任务上下文、SQL 参数与来源 Span 名（sql_params 辅助 Span 不算来源）。
         let mut fields = visitor.fields;
         let mut request_id = None;
         if let Some(context) = http_context {
             request_id = context.request_id.clone();
-            // HTTP 上下文注入 fields；事件自身已有同名字段时不覆盖。
+            // 后台任务 Span 复用 request_id 列做链路索引，但不注入误导性的 http.request_id 字段。
+            let include_http_request_id =
+                job_context.is_none() || context.method.is_some() || context.path.is_some();
             let inject = [
                 ("http.method", context.method),
                 ("http.path", context.path),
                 ("http.query", context.query),
-                ("http.request_id", context.request_id),
+                (
+                    "http.request_id",
+                    include_http_request_id
+                        .then_some(context.request_id)
+                        .flatten(),
+                ),
             ];
             for (key, value) in inject {
                 if let Some(value) = value {
                     fields.entry(key.to_owned()).or_insert(Value::String(value));
                 }
+            }
+        }
+        // 后台任务上下文注入；事件自身已有同名字段时不覆盖。
+        if let Some(job) = job_context {
+            if let Some(job_id) = job.job_id {
+                fields
+                    .entry("job.id".to_owned())
+                    .or_insert(Value::from(job_id));
+            }
+            if let Some(job_kind) = job.job_kind {
+                fields
+                    .entry("job.kind".to_owned())
+                    .or_insert(Value::String(job_kind));
             }
         }
         // SQL 参数注入；事件自身已有同名字段时不覆盖。
@@ -878,5 +936,39 @@ mod tests {
 
         // 没有更多记录（递归过滤生效）。
         assert!(rx.try_recv().is_err());
+    }
+
+    /// 后台任务 Span：request_id 写入 `job-<id>` 走索引，job.id / job.kind 注入 fields，
+    /// 不注入 http.request_id。
+    #[test]
+    fn background_job_span_populates_request_id_and_job_fields() {
+        use tracing_subscriber::layer::SubscriberExt;
+
+        let (tx, mut rx) = mpsc::channel(16);
+        let subscriber = tracing_subscriber::registry().with(DbLogLayer::new(tx));
+        let dispatch = tracing::Dispatch::new(subscriber);
+
+        tracing::dispatcher::with_default(&dispatch, || {
+            let span = tracing::info_span!(
+                "background_job",
+                request_id = "job-42",
+                job_id = 42_i64,
+                job_kind = "media_cleanup",
+            );
+            let _guard = span.enter();
+            tracing::error!(error = "disk full", "background job attempt failed");
+        });
+        drop(dispatch);
+
+        let record = rx.try_recv().expect("job error record");
+        assert_eq!(record.level, "ERROR");
+        assert_eq!(record.span_name.as_deref(), Some("background_job"));
+        assert_eq!(record.request_id.as_deref(), Some("job-42"));
+        assert_eq!(record.fields["job.id"], serde_json::json!(42));
+        assert_eq!(
+            record.fields["job.kind"],
+            serde_json::json!("media_cleanup")
+        );
+        assert!(record.fields.get("http.request_id").is_none());
     }
 }

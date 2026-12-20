@@ -248,11 +248,14 @@ async fn dashboard_aggregates_article_comment_and_job_stats() -> anyhow::Result<
         ensure!(failed[1]["kind"] == "media_cleanup");
         ensure!(failed[1]["attempts"].as_i64() == Some(3));
         ensure!(failed[1]["last_error"] == "disk full");
-        // updated_at 为 time 默认 serde 数组形式 [year, ordinal, hour, …]。
-        let updated_at = failed[0]["updated_at"]
-            .as_array()
-            .context("updated_at is not an array")?;
-        ensure!(updated_at[0].as_i64() >= Some(2000), "{failed:?}");
+        // created_at / updated_at 必须以 RFC 3339 字符串返回，前端 dayjs 可直接解析展示。
+        for field in ["created_at", "updated_at"] {
+            let raw = failed[0][field]
+                .as_str()
+                .with_context(|| format!("{field} is not an RFC 3339 string: {failed:?}"))?;
+            time::OffsetDateTime::parse(raw, &time::format_description::well_known::Rfc3339)
+                .with_context(|| format!("invalid RFC 3339 {field}: {raw}"))?;
+        }
         Ok(())
     }
     .await;
@@ -291,6 +294,132 @@ async fn dashboard_requires_authentication_and_is_open_to_all_roles() -> anyhow:
             moderator_view.status == StatusCode::OK,
             "{}",
             moderator_view.body
+        );
+        Ok(())
+    }
+    .await;
+
+    let cleanup_result = app.cleanup().await;
+    scenario?;
+    cleanup_result
+}
+
+#[tokio::test]
+async fn dashboard_failed_job_retry_and_dismiss_enforce_owner_and_status() -> anyhow::Result<()> {
+    let Some(app) = common::maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = async {
+        let owner_cookie = app.bootstrap_owner().await?;
+        let editor_cookie =
+            create_user_and_login(&app, "editor-jobs", "editor", "editor-pass-1").await?;
+        let now = time::OffsetDateTime::now_utc();
+
+        let retry_target =
+            insert_job(&app, "media_cleanup", "failed", 3, Some("boom"), now).await?;
+        let dismiss_target = insert_job(
+            &app,
+            "comment_notification",
+            "failed",
+            3,
+            Some("smtp down"),
+            now,
+        )
+        .await?;
+        let done_job = insert_job(&app, "media_cleanup", "done", 1, None, now).await?;
+
+        // 非 Owner 无 settings:manage 权限：重试与忽略均返回 403。
+        let forbidden_retry = app
+            .admin_post(
+                &format!("/api/admin/dashboard/failed-jobs/{retry_target}/retry"),
+                serde_json::json!({}),
+                Some(&editor_cookie),
+            )
+            .await?;
+        ensure!(
+            forbidden_retry.status == StatusCode::FORBIDDEN,
+            "{}",
+            forbidden_retry.body
+        );
+        let forbidden_dismiss = app
+            .admin_delete(
+                &format!("/api/admin/dashboard/failed-jobs/{dismiss_target}"),
+                &editor_cookie,
+            )
+            .await?;
+        ensure!(
+            forbidden_dismiss.status == StatusCode::FORBIDDEN,
+            "{}",
+            forbidden_dismiss.body
+        );
+
+        // 非 failed 状态或不存在的任务返回 404。
+        let not_failed_retry = app
+            .admin_post(
+                &format!("/api/admin/dashboard/failed-jobs/{done_job}/retry"),
+                serde_json::json!({}),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(
+            not_failed_retry.status == StatusCode::NOT_FOUND,
+            "{}",
+            not_failed_retry.body
+        );
+        let not_failed_dismiss = app
+            .admin_delete(
+                &format!("/api/admin/dashboard/failed-jobs/{done_job}"),
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(
+            not_failed_dismiss.status == StatusCode::NOT_FOUND,
+            "{}",
+            not_failed_dismiss.body
+        );
+
+        // Owner 重试失败任务：204，重置为 pending / attempts=0 / last_error=NULL。
+        let retried = app
+            .admin_post(
+                &format!("/api/admin/dashboard/failed-jobs/{retry_target}/retry"),
+                serde_json::json!({}),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(retried.status == StatusCode::NO_CONTENT, "{}", retried.body);
+        let reloaded = app
+            .state
+            .jobs
+            .find(retry_target)
+            .await?
+            .context("retried job must still exist")?;
+        ensure!(reloaded.status == aries_core::jobs::JobStatus::Pending);
+        ensure!(reloaded.attempts == 0);
+        ensure!(reloaded.last_error.is_none());
+
+        // Owner 忽略失败任务：204，物理移除记录并从 Dashboard 消失。
+        let dismissed = app
+            .admin_delete(
+                &format!("/api/admin/dashboard/failed-jobs/{dismiss_target}"),
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(
+            dismissed.status == StatusCode::NO_CONTENT,
+            "{}",
+            dismissed.body
+        );
+        ensure!(app.state.jobs.find(dismiss_target).await?.is_none());
+
+        let dashboard = app.admin_get("/api/admin/dashboard", &owner_cookie).await?;
+        ensure!(dashboard.status == StatusCode::OK, "{}", dashboard.body);
+        ensure!(
+            dashboard.body["recent_failed_jobs"]
+                .as_array()
+                .map(Vec::is_empty)
+                == Some(true),
+            "{}",
+            dashboard.body
         );
         Ok(())
     }

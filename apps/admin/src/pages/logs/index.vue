@@ -78,6 +78,7 @@ import {
 import { currentPage, cursorForPage, goToNextPage, goToPreviousPage } from '@/modules/logs/utils/cursor-pagination'
 import { highlightJson, highlightKeyword, highlightSql } from '@/modules/logs/utils/highlight'
 import { pushTailEntry } from '@/modules/logs/utils/tail'
+import { JOB_TRACE_PREFIX } from '@/modules/dashboard/utils/failed-jobs'
 import { getApiError } from '@/shared/api/client'
 import { rfc3339ToLocalInput, toRfc3339 } from '@/utils/to-rfc3339'
 import { toast } from 'vue-sonner'
@@ -128,6 +129,7 @@ const expandedIds = ref<Set<number>>(new Set())
 
 // 请求链路视图 & 上下文视图（互斥）。
 const traceRequestId = ref('')
+const isJobTrace = computed(() => traceRequestId.value.startsWith(JOB_TRACE_PREFIX))
 const contextAnchor = ref<LogEntry | null>(null)
 
 // 联动分桶直方图。
@@ -946,6 +948,15 @@ function httpRequestParts(entry: LogEntry): { method: string, path: string, quer
   return { method, path, query }
 }
 
+function backgroundJobParts(entry: LogEntry): { kind: string, id: number | null } | null {
+  const kind = entry.fields['job.kind']
+  if (typeof kind !== 'string' || !kind)
+    return null
+  const rawId = entry.fields['job.id']
+  const id = typeof rawId === 'number' && Number.isFinite(rawId) ? rawId : null
+  return { kind, id }
+}
+
 function rowMessage(entry: LogEntry) {
   if (entry.message)
     return entry.message
@@ -1001,6 +1012,7 @@ const logRows = computed(() => {
     const fields = displayFields(entry, Boolean(sql))
     const message = rowMessage(entry)
     const http = httpRequestParts(entry)
+    const job = backgroundJobParts(entry)
     const status = extractHttpStatus(entry)
     const latencyMs = extractLatencyMs(entry)
     const entryMs = dayjs(entry.ts).valueOf()
@@ -1015,6 +1027,7 @@ const logRows = computed(() => {
       message,
       highlightedMessage: highlightKeyword(message, kw),
       http,
+      job,
       status,
       latencyMs,
       sql,
@@ -1429,14 +1442,14 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- 请求链路追踪横幅 -->
+        <!-- 请求 / 后台任务链路追踪横幅 -->
         <div
           v-if="traceRequestId"
           class="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-blue-500/5 px-4 py-2.5 text-xs"
         >
           <span class="flex items-center gap-1.5 font-medium text-blue-700 dark:text-blue-400">
             <WaypointsIcon class="size-3.5" />
-            正在追踪请求链路
+            {{ isJobTrace ? '正在追踪后台任务链路' : '正在追踪请求链路' }}
             <code class="rounded bg-background px-1.5 py-0.5 font-mono">{{ traceRequestId }}</code>
             （共 {{ total }} 条，按时间正序 · 含相对起点 +Δms 瀑布）
           </span>
@@ -1593,6 +1606,12 @@ onBeforeUnmount(() => {
                           :title="`${row.http.method} ${row.http.path}${row.http.query ? `?${row.http.query}` : ''}`"
                         >
                           {{ row.http.method }} {{ row.http.path }}
+                        </span>
+                        <span
+                          v-if="row.job"
+                          class="rounded bg-blue-500/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-blue-700 dark:text-blue-300"
+                        >
+                          {{ row.job.kind }}<template v-if="row.job.id !== null"> #{{ row.job.id }}</template>
                         </span>
                         <span
                           class="min-w-0 flex-1 truncate text-xs"
@@ -1755,9 +1774,20 @@ onBeforeUnmount(() => {
                   <AppEmptyState
                     :icon="SquareTerminalIcon"
                     title="没有匹配的日志"
-                    description="尝试放宽时间范围或调整筛选条件后重试。"
+                    :description="isJobTrace
+                      ? '未找到该任务的链路日志（可能已超日志保留期，或任务运行于链路追踪上线前）。'
+                      : '尝试放宽时间范围或调整筛选条件后重试。'"
                     class="min-h-56"
-                  />
+                  >
+                    <Button
+                      v-if="isJobTrace && (customStart || customEnd)"
+                      variant="outline"
+                      size="sm"
+                      @click="exitTrace"
+                    >
+                      退出链路，按当前时间窗查看
+                    </Button>
+                  </AppEmptyState>
                 </TableCell>
               </TableRow>
             </TableBody>

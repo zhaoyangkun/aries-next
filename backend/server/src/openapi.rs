@@ -70,6 +70,8 @@ use utoipa::{Modify, OpenApi};
         crate::http::comments::delete_comment,
         // Admin Dashboard / Audit
         crate::http::dashboard::get_dashboard,
+        crate::http::dashboard::retry_failed_job,
+        crate::http::dashboard::dismiss_failed_job,
         crate::http::audit::list_audit_logs,
         // Admin Pages
         crate::http::pages::list_pages,

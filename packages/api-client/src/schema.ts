@@ -645,6 +645,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/dashboard/failed-jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 忽略失败的后台任务
+         * @description 删除指定 `failed` 状态的后台任务记录，仅 Owner 可执行。
+         */
+        delete: operations["dismissFailedJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/dashboard/failed-jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 重试失败的后台任务
+         * @description 将指定 `failed` 状态的后台任务重置为 `pending` 并立即重新调度，仅 Owner 可执行。
+         */
+        post: operations["retryFailedJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/email-deliveries": {
         parameters: {
             query?: never;
@@ -2762,13 +2802,21 @@ export interface components {
         FailedJobResponse: {
             /** Format: int32 */
             attempts: number;
+            /**
+             * Format: date-time
+             * @description 首次入队时间（RFC 3339），用于界定日志追踪时间窗起点。
+             */
+            created_at: string;
             /** Format: int64 */
             id: number;
             kind: string;
             last_error?: string | null;
             /** Format: int32 */
             max_attempts: number;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 最后一次失败时间（RFC 3339）。
+             */
             updated_at: string;
         };
         FilterOverrideResponse: {
@@ -6409,6 +6457,102 @@ export interface operations {
             };
             /** @description 无 dashboard:view 权限 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    dismissFailedJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 后台任务 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 settings:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 任务不存在或非 failed 状态 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    retryFailedJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 后台任务 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已重新入队 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 settings:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 任务不存在或非 failed 状态 */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

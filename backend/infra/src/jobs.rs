@@ -185,6 +185,40 @@ impl JobRepository for PostgresJobRepository {
             page_size,
         })
     }
+
+    /// 重置失败任务为 Pending 并立即调度；仅允许 `status = 'failed'`，防止干扰运行中或已完成任务。
+    async fn retry_failed(&self, job_id: i64) -> Result<BackgroundJob, JobError> {
+        let query = format!(
+            "UPDATE background_jobs \
+             SET status = 'pending', attempts = 0, last_error = NULL, \
+                 run_at = now(), updated_at = now() \
+             WHERE id = $1 AND status = 'failed' \
+             RETURNING {JOB_COLUMNS}"
+        );
+        let row = logged_query_as::<JobRow>(&query)
+            .bind(job_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+            .ok_or(JobError::NotFound)?;
+        row.try_into()
+    }
+
+    /// 删除失败任务（忽略历史告警）；仅允许 `status = 'failed'`，返回被删行供审计记录 kind。
+    async fn delete_failed(&self, job_id: i64) -> Result<BackgroundJob, JobError> {
+        let query = format!(
+            "DELETE FROM background_jobs \
+             WHERE id = $1 AND status = 'failed' \
+             RETURNING {JOB_COLUMNS}"
+        );
+        let row = logged_query_as::<JobRow>(&query)
+            .bind(job_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+            .ok_or(JobError::NotFound)?;
+        row.try_into()
+    }
 }
 
 /// SQLx 错误到 JobError 的映射（存储故障记日志后归为 StoreUnavailable）。

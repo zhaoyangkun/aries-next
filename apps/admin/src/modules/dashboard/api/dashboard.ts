@@ -1,27 +1,10 @@
+import type { DashboardResponse, FailedJobResponse } from '@aries/api-client'
 import { api } from '@/shared/api/client'
 import type { Comment } from '@/modules/comments/api/comments'
 
-export interface DashboardArticles {
-  total: number
-  draft: number
-  published: number
-  recycled: number
-}
-
-export interface DashboardComments {
-  total: number
-  pending: number
-  today: number
-}
-
-export interface FailedJob {
-  id: number
-  kind: string
-  attempts: number
-  max_attempts: number
-  last_error: string | null
-  updated_at: string
-}
+export type DashboardArticles = DashboardResponse['articles']
+export type DashboardComments = DashboardResponse['comments']
+export type FailedJob = FailedJobResponse
 
 export interface DashboardData {
   articles: DashboardArticles
@@ -35,5 +18,15 @@ export const dashboardApi = {
   async get() {
     const { data } = await api.get<DashboardData>('/api/admin/dashboard')
     return data
+  },
+
+  /** 将指定失败的后台任务重置为 Pending 并立即重新调度（仅 Owner 可执行）。 */
+  async retryFailedJob(jobId: number) {
+    await api.post(`/api/admin/dashboard/failed-jobs/${jobId}/retry`)
+  },
+
+  /** 忽略并删除指定失败的后台任务记录（仅 Owner 可执行）。 */
+  async dismissFailedJob(jobId: number) {
+    await api.delete(`/api/admin/dashboard/failed-jobs/${jobId}`)
   },
 }

@@ -655,6 +655,14 @@ impl JobRepository for UnusedJobRepository {
     async fn list(&self, _query: JobListQuery) -> Result<JobPage, JobError> {
         Err(JobError::StoreUnavailable)
     }
+
+    async fn retry_failed(&self, _job_id: i64) -> Result<BackgroundJob, JobError> {
+        Err(JobError::StoreUnavailable)
+    }
+
+    async fn delete_failed(&self, _job_id: i64) -> Result<BackgroundJob, JobError> {
+        Err(JobError::StoreUnavailable)
+    }
 }
 
 struct UnusedSiteSettingsRepository;

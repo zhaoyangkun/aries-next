@@ -171,4 +171,10 @@ pub trait JobRepository: Send + Sync {
     async fn fail(&self, job_id: i64, error: &str) -> Result<BackgroundJob, JobError>;
     /// 分页查询任务列表（Admin 端）。
     async fn list(&self, query: JobListQuery) -> Result<JobPage, JobError>;
+    /// 将已失败的任务重置为立即执行的 Pending（清零 attempts 与 last_error）；
+    /// 不存在或非 `failed` 状态返回 `JobError::NotFound`。
+    async fn retry_failed(&self, job_id: i64) -> Result<BackgroundJob, JobError>;
+    /// 删除已失败的任务（忽略/消除历史告警）；
+    /// 不存在或非 `failed` 状态返回 `JobError::NotFound`。
+    async fn delete_failed(&self, job_id: i64) -> Result<BackgroundJob, JobError>;
 }

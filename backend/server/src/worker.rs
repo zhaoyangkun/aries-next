@@ -79,15 +79,17 @@ pub async fn run_pending_jobs(state: &AppState) {
         match claimed {
             Ok(Some(job)) => {
                 // 任务执行与 finalize 包在同一个 Span 内：span_name=background_job、
-                // job_id/kind 入 fields，任务内的业务日志与 SQL 日志可整体追踪。
+                // request_id=job-<id>（复用 server_logs 既有部分索引支持一键链路追踪）、
+                // job_id/job_kind 入 fields，任务内的业务日志与 SQL 日志可整体追踪。
                 // 不能用 quiet_internal（那是静默例行噪音），任务日志需要被记录。
+                let trace_id = format!("job-{}", job.id);
                 async {
                     let result = match AssertUnwindSafe(execute(state, &job)).catch_unwind().await {
                         Ok(result) => result,
                         Err(_) => {
                             tracing::error!(
                                 job_id = job.id,
-                                kind = ?job.kind,
+                                job_kind = job.kind.as_str(),
                                 "background job panicked; marking as failed"
                             );
                             Err("background job panicked".to_owned())
@@ -95,10 +97,20 @@ pub async fn run_pending_jobs(state: &AppState) {
                     };
                     let outcome = match result {
                         Ok(()) => state.jobs.complete(job.id).await.map_err(|e| e.to_string()),
-                        Err(error) => match state.jobs.fail(job.id, &error).await {
-                            Ok(_) => Ok(()),
-                            Err(e) => Err(e.to_string()),
-                        },
+                        Err(error) => {
+                            tracing::error!(
+                                job_id = job.id,
+                                job_kind = job.kind.as_str(),
+                                attempt = job.attempts + 1,
+                                max_attempts = job.max_attempts,
+                                error = %error,
+                                "background job attempt failed"
+                            );
+                            match state.jobs.fail(job.id, &error).await {
+                                Ok(_) => Ok(()),
+                                Err(e) => Err(e.to_string()),
+                            }
+                        }
                     };
                     if let Err(error) = outcome {
                         tracing::error!(
@@ -110,8 +122,9 @@ pub async fn run_pending_jobs(state: &AppState) {
                 }
                 .instrument(tracing::info_span!(
                     "background_job",
+                    request_id = %trace_id,
                     job_id = job.id,
-                    kind = ?job.kind,
+                    job_kind = job.kind.as_str(),
                 ))
                 .await;
             }

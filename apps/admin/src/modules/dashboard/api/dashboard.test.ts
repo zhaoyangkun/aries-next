@@ -36,6 +36,7 @@ const dashboard: DashboardData = {
       attempts: 3,
       max_attempts: 5,
       last_error: 'smtp timeout',
+      created_at: '2026-09-06T10:58:00Z',
       updated_at: '2026-09-06T11:00:00Z',
     },
   ],
@@ -56,5 +57,16 @@ describe('dashboardApi', () => {
     expect(result.recent_pending_comments).toEqual([pendingComment])
     expect(result.recent_failed_jobs[0]?.kind).toBe('comment_notification')
     expect(get).toHaveBeenCalledWith('/api/admin/dashboard')
+  })
+
+  it('retries and dismisses failed jobs via dedicated endpoints', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: null })
+    const del = vi.spyOn(api, 'delete').mockResolvedValue({ data: null })
+
+    await dashboardApi.retryFailedJob(9)
+    await dashboardApi.dismissFailedJob(9)
+
+    expect(post).toHaveBeenCalledWith('/api/admin/dashboard/failed-jobs/9/retry')
+    expect(del).toHaveBeenCalledWith('/api/admin/dashboard/failed-jobs/9')
   })
 })

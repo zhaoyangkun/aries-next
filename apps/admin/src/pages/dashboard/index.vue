@@ -7,20 +7,32 @@ import {
   ArrowRightIcon,
   FileTextIcon,
   ImageIcon,
+  LoaderCircleIcon,
   MessageSquareTextIcon,
   PenLineIcon,
+  RotateCwIcon,
   TagIcon,
+  Trash2Icon,
   TrendingUpIcon,
+  WaypointsIcon,
 } from '@lucide/vue'
+import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { BasicPage } from '@/components/global-layout'
 import { articlesApi, type AdminArticle } from '@/modules/articles/api/articles'
+import { useSessionStore } from '@/modules/auth/stores/session'
 import { mediaApi } from '@/modules/media/api/media'
-import { dashboardApi } from '@/modules/dashboard/api/dashboard'
+import { dashboardApi, type FailedJob } from '@/modules/dashboard/api/dashboard'
+import {
+  buildFailedJobLogsLocation,
+  formatFailedJobFullTime,
+  formatFailedJobShortTime,
+} from '@/modules/dashboard/utils/failed-jobs'
 import { getApiError } from '@/shared/api/client'
+import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
 
 type ServiceStatus = 'checking' | 'online' | 'offline'
@@ -97,6 +109,72 @@ const metrics = computed(() => {
     },
   ]
 })
+
+const session = useSessionStore()
+const canManageJobs = computed(() => session.hasPermission('settings:manage'))
+
+const retryingJobIds = ref<Set<number>>(new Set())
+const pendingDismissJob = ref<FailedJob | null>(null)
+const dismissingJob = ref(false)
+
+function removeFailedJobLocally(jobId: number) {
+  if (!dashboard.value)
+    return
+  dashboard.value = {
+    ...dashboard.value,
+    recent_failed_jobs: dashboard.value.recent_failed_jobs.filter(item => item.id !== jobId),
+  }
+}
+
+async function handleRetryJob(job: FailedJob) {
+  if (retryingJobIds.value.has(job.id))
+    return
+  const next = new Set(retryingJobIds.value)
+  next.add(job.id)
+  retryingJobIds.value = next
+  try {
+    await dashboardApi.retryFailedJob(job.id)
+    removeFailedJobLocally(job.id)
+    toast.success(`任务 ${job.kind} #${job.id} 已重新入队，后台将尽快执行`)
+  }
+  catch (e) {
+    toast.error(getApiError(e, '重试后台任务失败'))
+  }
+  finally {
+    const done = new Set(retryingJobIds.value)
+    done.delete(job.id)
+    retryingJobIds.value = done
+  }
+}
+
+function requestDismissJob(job: FailedJob) {
+  pendingDismissJob.value = job
+}
+
+async function confirmDismissJob() {
+  const job = pendingDismissJob.value
+  if (!job || dismissingJob.value)
+    return
+  dismissingJob.value = true
+  try {
+    await dashboardApi.dismissFailedJob(job.id)
+    removeFailedJobLocally(job.id)
+    pendingDismissJob.value = null
+    toast.success(`已忽略失败任务 ${job.kind} #${job.id}`)
+  }
+  catch (e) {
+    toast.error(getApiError(e, '忽略失败任务失败'))
+  }
+  finally {
+    dismissingJob.value = false
+  }
+}
+
+function failedJobTimeTitle(job: FailedJob) {
+  const created = formatFailedJobFullTime(job.created_at)
+  const updated = formatFailedJobFullTime(job.updated_at)
+  return `入队：${created}\n最后失败：${updated}`
+}
 
 function formatTime(value: string) {
   const parsed = dayjs(value)
@@ -360,26 +438,90 @@ onMounted(async () => {
           <AlertTriangleIcon :stroke-width="1.75" class="size-4" />
           失败的后台任务
         </CardTitle>
-        <CardDescription class="mt-0.5 text-xs">以下任务重试次数已达上限，需要检查。</CardDescription>
+        <CardDescription class="mt-0.5 text-xs">
+          以下任务重试次数已达上限，可跳转运行日志排查根因，修复后重试或忽略移除。
+        </CardDescription>
       </CardHeader>
       <CardContent class="p-0">
         <ul class="divide-y divide-border/70">
           <li
             v-for="job in dashboard.recent_failed_jobs"
             :key="job.id"
-            class="flex items-start justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
+            class="flex flex-col gap-3 px-5 py-3.5 transition-colors hover:bg-muted/40 sm:flex-row sm:items-center sm:justify-between"
           >
-            <div class="min-w-0">
-              <p class="font-mono text-sm font-medium">{{ job.kind }}</p>
-              <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ job.last_error ?? '未知错误' }}</p>
+            <div class="min-w-0 space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <p class="font-mono text-sm font-medium">{{ job.kind }}</p>
+                <Badge variant="outline" class="h-5 px-1.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                  #{{ job.id }}
+                </Badge>
+                <span class="text-xs tabular-nums text-muted-foreground">
+                  重试 {{ job.attempts }}/{{ job.max_attempts }} 次
+                </span>
+                <span
+                  class="text-xs tabular-nums text-muted-foreground"
+                  :title="failedJobTimeTitle(job)"
+                >
+                  · 失败于 {{ formatFailedJobShortTime(job.updated_at) }}
+                </span>
+              </div>
+              <p
+                class="truncate text-xs text-destructive/90"
+                :title="job.last_error ?? '未知错误'"
+              >
+                {{ job.last_error ?? '未知错误' }}
+              </p>
             </div>
-            <div class="flex shrink-0 items-center gap-3 text-xs tabular-nums text-muted-foreground">
-              <span>{{ job.attempts }}/{{ job.max_attempts }} 次</span>
-              <span>{{ formatTime(job.updated_at) }}</span>
+            <div
+              v-if="canManageJobs"
+              class="flex shrink-0 flex-wrap items-center gap-1.5"
+            >
+              <Button variant="outline" size="sm" class="h-7 gap-1 px-2.5 text-xs" as-child>
+                <RouterLink :to="buildFailedJobLogsLocation(job)">
+                  <WaypointsIcon :stroke-width="1.75" class="size-3.5" />
+                  追踪日志
+                </RouterLink>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-7 gap-1 px-2.5 text-xs"
+                :disabled="retryingJobIds.has(job.id)"
+                @click="handleRetryJob(job)"
+              >
+                <LoaderCircleIcon
+                  v-if="retryingJobIds.has(job.id)"
+                  class="size-3.5 animate-spin"
+                />
+                <RotateCwIcon v-else :stroke-width="1.75" class="size-3.5" />
+                重试
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-destructive"
+                @click="requestDismissJob(job)"
+              >
+                <Trash2Icon :stroke-width="1.75" class="size-3.5" />
+                忽略
+              </Button>
             </div>
           </li>
         </ul>
       </CardContent>
     </Card>
+
+    <AppConfirmDialog
+      :open="pendingDismissJob !== null"
+      title="忽略失败任务"
+      :description="pendingDismissJob
+        ? `确定要移除失败任务 ${pendingDismissJob.kind} #${pendingDismissJob.id} 吗？该操作仅删除失败记录，不会回滚任务已产生的变更。`
+        : ''"
+      confirm-label="确认忽略"
+      destructive
+      :busy="dismissingJob"
+      @update:open="(open) => { if (!open) pendingDismissJob = null }"
+      @confirm="confirmDismissJob"
+    />
   </BasicPage>
 </template>

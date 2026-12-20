@@ -1787,6 +1787,82 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/dashboard/failed-jobs/{id}:
+    delete:
+      tags:
+      - Admin Dashboard
+      summary: 忽略失败的后台任务
+      description: 删除指定 `failed` 状态的后台任务记录，仅 Owner 可执行。
+      operationId: dismissFailedJob
+      parameters:
+      - name: id
+        in: path
+        description: 后台任务 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: 已删除
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无 settings:manage 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 任务不存在或非 failed 状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/dashboard/failed-jobs/{id}/retry:
+    post:
+      tags:
+      - Admin Dashboard
+      summary: 重试失败的后台任务
+      description: 将指定 `failed` 状态的后台任务重置为 `pending` 并立即重新调度，仅 Owner 可执行。
+      operationId: retryFailedJob
+      parameters:
+      - name: id
+        in: path
+        description: 后台任务 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: 已重新入队
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无 settings:manage 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 任务不存在或非 failed 状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/email-deliveries:
     get:
       tags:
@@ -7514,11 +7590,16 @@ components:
       - kind
       - attempts
       - max_attempts
+      - created_at
       - updated_at
       properties:
         attempts:
           type: integer
           format: int32
+        created_at:
+          type: string
+          format: date-time
+          description: 首次入队时间（RFC 3339），用于界定日志追踪时间窗起点。
         id:
           type: integer
           format: int64
@@ -7534,6 +7615,7 @@ components:
         updated_at:
           type: string
           format: date-time
+          description: 最后一次失败时间（RFC 3339）。
     FilterOverrideResponse:
       type: object
       required:
