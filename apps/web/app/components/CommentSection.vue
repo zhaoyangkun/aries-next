@@ -104,9 +104,9 @@ watch(() => data.value?.items, (items) => {
 function setSort(next: 'newest' | 'oldest') {
   if (sortOrder.value === next) return
   sortOrder.value = next
-  // 切换排序时回到第 1 页，避免停留在旧排序的深页码
+  // 切换排序时回到第 1 页并保留 #comments 锚点，避免清空既有 hash 触发滚回页顶
   if (page.value !== 1) {
-    router.replace({ query: { ...route.query, page: undefined } })
+    router.replace({ query: { ...route.query, page: undefined }, hash: '#comments' })
   }
 }
 
@@ -163,7 +163,8 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
 </script>
 
 <template>
-  <div id="comments">
+  <!-- scroll-mt-24 避开吸顶导航栏，确保分页或锚点跳转至 #comments 时标题不被遮挡 -->
+  <div id="comments" class="scroll-mt-24">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="m-0 text-lg font-semibold">
         评论<template v-if="totalCommentsCount > 0">（{{ totalCommentsCount }}）</template>
@@ -248,8 +249,8 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
     </div>
 
     <template v-if="listPath">
-      <!-- 加载中骨架：脉冲占位块，避免布局跳动 -->
-      <div v-if="status === 'pending'" class="mt-8 space-y-5" aria-hidden="true">
+      <!-- 仅首屏无数据时展示骨架：翻页/切排序复用旧列表并降透明，防止列表高度骤缩把视口顶回页面上方 -->
+      <div v-if="status === 'pending' && !data" class="mt-8 space-y-5" aria-hidden="true">
         <div v-for="i in 3" :key="i" class="flex items-start gap-3">
           <div class="h-9 w-9 shrink-0 animate-pulse rounded-full bg-muted" />
           <div class="flex-1 space-y-2">
@@ -268,7 +269,12 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
         还没有评论，来抢沙发～
       </p>
 
-      <template v-else-if="data && data.items.length > 0">
+      <div
+        v-else-if="data && data.items.length > 0"
+        class="transition-opacity duration-150"
+        :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
+        :aria-busy="status === 'pending'"
+      >
         <ol class="mt-8 list-none divide-y divide-border border-t p-0">
           <li v-for="comment in data.items" :key="comment.id" class="py-6 first:pt-6 last:pb-0">
             <CommentItem
@@ -284,9 +290,9 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
             />
           </li>
         </ol>
-        <!-- 分页只作用于根评论（?page=N，与全站分页同一语义） -->
-        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
-      </template>
+        <!-- 分页只作用于根评论（?page=N#comments）：锚定评论区顶部，避免离开评论区或回滚页顶 -->
+        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" hash="#comments" />
+      </div>
     </template>
   </div>
 </template>

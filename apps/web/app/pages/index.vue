@@ -42,10 +42,14 @@ useCanonical(computed(() => (page.value > 1 ? `/?page=${page.value}` : '/')))
   <!-- 全屏封面：站点名 + slogan + 下滑箭头（xue 式首页） -->
   <HomeHero />
 
-  <section id="article-list" aria-label="文章列表" aria-live="polite">
+  <section id="article-list" class="scroll-mt-24" aria-label="文章列表" aria-live="polite">
     <h2 class="list-heading">最新文章</h2>
-    <div class="article-list">
-      <ArticleListSkeleton v-if="status === 'pending'" :count="4" />
+    <div
+      class="article-list transition-opacity duration-150"
+      :class="status === 'pending' && data ? 'pointer-events-none opacity-60' : ''"
+      :aria-busy="status === 'pending'"
+    >
+      <ArticleListSkeleton v-if="status === 'pending' && !data" :count="4" />
       <AppEmptyState v-else-if="!data || data.items.length === 0" icon="article" message="暂无已发布文章" />
       <template v-else>
         <ArticleCard
@@ -55,7 +59,7 @@ useCanonical(computed(() => (page.value > 1 ? `/?page=${page.value}` : '/')))
           :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
           :tags="resolveTags(article.tag_ids)"
         />
-        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" hash="#article-list" />
       </template>
     </div>
   </section>

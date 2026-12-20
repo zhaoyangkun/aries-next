@@ -1,10 +1,14 @@
 <script setup lang="ts">
+import { buildPaginationLink } from '~/utils/pagination'
+
 // 通用分页：通过 URL query (?page=N) 导航，保证分页地址可分享、可被爬虫索引。
 // ghost 风格：无边框圆点，当前页红字淡红底（样式见 main.css 的 .page-circle）
 const props = defineProps<{
   page: number
   pageSize: number
   total: number
+  /** 分页切换后定位的目标锚点（如 `#comments`、`#article-list`），避免清空 hash 触发滚回页顶 */
+  hash?: string
 }>()
 
 const route = useRoute()
@@ -21,11 +25,7 @@ const pages = computed(() => {
 })
 
 function pageLink(target: number) {
-  // 第 1 页回到无参地址，保持 canonical 干净
-  return {
-    path: route.path,
-    query: { ...route.query, page: target > 1 ? target : undefined },
-  }
+  return buildPaginationLink(route.path, route.query, target, props.hash)
 }
 </script>
 

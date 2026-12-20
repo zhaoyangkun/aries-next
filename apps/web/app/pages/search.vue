@@ -250,21 +250,26 @@ useCanonical('/search')
       >搜索</button>
     </form>
 
-    <div class="mx-auto max-w-3xl" aria-live="polite">
+    <div id="search-results" class="mx-auto max-w-3xl scroll-mt-24" aria-live="polite">
       <AppEmptyState
         v-if="!hasKeyword"
         icon="search"
         message="输入关键词开始搜索"
         description="支持按标题与正文检索，也可切换上方「问 AI」直接提问。"
       />
-      <ArticleListSkeleton v-else-if="status === 'pending'" :count="3" class="mt-4" />
+      <ArticleListSkeleton v-else-if="status === 'pending' && !data" :count="3" class="mt-4" />
       <AppEmptyState
         v-else-if="!data || data.items.length === 0"
         icon="search"
         :message="`没有找到与「${q}」相关的文章`"
         description="试试换个更简短的关键词，或切换到「问 AI」提问。"
       />
-      <template v-else>
+      <div
+        v-else
+        class="transition-opacity duration-150"
+        :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
+        :aria-busy="status === 'pending'"
+      >
         <!-- 命中总数放在 .article-list 外部，避免被 divide-y 在文字紧下方画出局促分割线 -->
         <p class="mt-6 mb-0 text-xs text-muted-foreground tabular-nums">
           共找到 <strong class="font-semibold text-foreground">{{ data.total }}</strong> 篇与「{{ q }}」相关的文章
@@ -277,9 +282,9 @@ useCanonical('/search')
             :tags="resolveTags(article.tag_ids)"
             :keywords="keywords"
           />
-          <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+          <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" hash="#search-results" />
         </section>
-      </template>
+      </div>
     </div>
   </template>
 </template>

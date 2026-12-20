@@ -21,30 +21,37 @@ useCanonical(computed(() => (page.value > 1 ? `/journals?page=${page.value}` : '
 <template>
   <PageHero title="日志" label="只言片语" />
 
-  <div v-if="status === 'pending'" class="mx-auto mt-10 max-w-3xl space-y-4" role="status" aria-label="正在加载日志">
-    <div v-for="i in 3" :key="i" class="h-28 w-full animate-pulse rounded-xl bg-muted" aria-hidden="true" />
-  </div>
-  <AppEmptyState v-else-if="!data || data.items.length === 0" icon="journal" message="暂无日志" />
-
-  <template v-else>
-    <!-- 微博式时间线：收敛至 3xl 阅读宽度，左边线 + 柔环圆点 + 精致卡片 -->
-    <ol class="mx-auto mt-10 max-w-3xl list-none space-y-6 border-l border-border pl-6">
-      <li v-for="journal in data.items" :key="journal.id" class="group relative">
-        <span
-          class="absolute -left-[29px] top-6 size-2.5 rounded-full bg-primary/80 ring-4 ring-background transition-transform duration-200 group-hover:scale-110"
-          aria-hidden="true"
-        />
-        <article class="rounded-xl border border-border/80 bg-card p-5 shadow-xs transition-colors group-hover:border-border">
-          <time
-            class="text-xs font-medium tabular-nums text-muted-foreground"
-            :datetime="journal.created_at"
-          >{{ formatDateTime(journal.created_at) }}</time>
-          <HighlightedContent class="journal-content" :html="journal.content_html" />
-        </article>
-      </li>
-    </ol>
-    <div class="mx-auto max-w-3xl">
-      <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" />
+  <section id="journal-list" class="scroll-mt-24" aria-label="日志列表">
+    <div v-if="status === 'pending' && !data" class="mx-auto mt-10 max-w-3xl space-y-4" role="status" aria-label="正在加载日志">
+      <div v-for="i in 3" :key="i" class="h-28 w-full animate-pulse rounded-xl bg-muted" aria-hidden="true" />
     </div>
-  </template>
+    <AppEmptyState v-else-if="!data || data.items.length === 0" icon="journal" message="暂无日志" />
+
+    <div
+      v-else
+      class="transition-opacity duration-150"
+      :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
+      :aria-busy="status === 'pending'"
+    >
+      <!-- 微博式时间线：收敛至 3xl 阅读宽度，左边线 + 柔环圆点 + 精致卡片 -->
+      <ol class="mx-auto mt-10 max-w-3xl list-none space-y-6 border-l border-border pl-6">
+        <li v-for="journal in data.items" :key="journal.id" class="group relative">
+          <span
+            class="absolute -left-[29px] top-6 size-2.5 rounded-full bg-primary/80 ring-4 ring-background transition-transform duration-200 group-hover:scale-110"
+            aria-hidden="true"
+          />
+          <article class="rounded-xl border border-border/80 bg-card p-5 shadow-xs transition-colors group-hover:border-border">
+            <time
+              class="text-xs font-medium tabular-nums text-muted-foreground"
+              :datetime="journal.created_at"
+            >{{ formatDateTime(journal.created_at) }}</time>
+            <HighlightedContent class="journal-content" :html="journal.content_html" />
+          </article>
+        </li>
+      </ol>
+      <div class="mx-auto max-w-3xl">
+        <AppPagination :page="data.page" :page-size="data.page_size" :total="data.total" hash="#journal-list" />
+      </div>
+    </div>
+  </section>
 </template>
