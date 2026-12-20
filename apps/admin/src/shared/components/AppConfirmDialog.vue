@@ -1,6 +1,6 @@
 <script setup lang="ts">
-/** 业务通用确认对话框：Promise 风格的二次确认封装。 */
-import { LoaderCircleIcon } from '@lucide/vue'
+/** 业务通用确认对话框：支持危险操作语义图标徽章与异步加载态锁定。 */
+import { LoaderCircleIcon, TriangleAlertIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -41,8 +41,19 @@ function handleOpenChange(open: boolean) {
   <Dialog :open="open" @update:open="handleOpenChange">
     <DialogContent class="max-w-md">
       <DialogHeader>
-        <DialogTitle>{{ title }}</DialogTitle>
-        <DialogDescription>{{ description }}</DialogDescription>
+        <div class="flex items-start gap-3">
+          <span
+            v-if="destructive"
+            class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg border border-destructive/20 bg-destructive/10 text-destructive"
+            aria-hidden="true"
+          >
+            <TriangleAlertIcon :stroke-width="1.75" class="size-4.5" />
+          </span>
+          <div class="min-w-0 space-y-1.5">
+            <DialogTitle>{{ title }}</DialogTitle>
+            <DialogDescription>{{ description }}</DialogDescription>
+          </div>
+        </div>
       </DialogHeader>
       <DialogFooter>
         <Button variant="outline" :disabled="busy" @click="emit('update:open', false)">取消</Button>

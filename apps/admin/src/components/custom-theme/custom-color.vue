@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** 主题色选择器：预设色板与自定义色值。 */
+/** 主题色选择器：预设色板与选中态视觉反馈。 */
+import { CheckIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 
 import { Button } from '@/components/ui/button'
@@ -30,17 +31,16 @@ const THEME_LABELS: Record<string, string> = {
       <Button
         v-for="theme in THEME_PRIMARY_COLORS" :key="theme.theme"
         variant="outline"
-        class="justify-center h-8 px-3"
-        :class="t === theme.theme ? 'border-primary ring-1 ring-primary' : ''"
+        class="h-8 justify-start gap-2 px-2.5"
+        :class="t === theme.theme ? 'border-primary bg-primary/5 ring-1 ring-primary' : ''"
         @click="setTheme(theme.theme)"
       >
         <span
-          :style="{
-            '--theme-primary': theme.primaryColor,
-          }"
-          class="size-2 rounded-full bg-(--theme-primary)"
+          :style="{ '--theme-primary': theme.primaryColor }"
+          class="size-3 shrink-0 rounded-full bg-(--theme-primary) ring-1 ring-black/10 dark:ring-white/15"
         />
-        <span class="text-xs">{{ THEME_LABELS[theme.theme] ?? theme.theme }}</span>
+        <span class="flex-1 text-left text-xs">{{ THEME_LABELS[theme.theme] ?? theme.theme }}</span>
+        <CheckIcon v-if="t === theme.theme" :stroke-width="2" class="size-3 shrink-0 text-primary" />
       </Button>
     </div>
   </div>

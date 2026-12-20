@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -427,15 +428,19 @@ function dimensionText(asset: MediaAsset) {
     >
       <div
         v-if="dragOver"
-        class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-lg border-2 border-dashed border-primary bg-primary/10"
+        class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10 backdrop-blur-[2px]"
       >
-        <p class="flex items-center gap-2 text-sm font-medium text-primary">
-          <UploadIcon class="size-4" />
-          松开以上传文件（最多 5 个，单个不超过 5MB）
-        </p>
+        <div class="flex flex-col items-center gap-2 rounded-xl border border-primary/25 bg-background/95 px-6 py-4 shadow-md">
+          <span class="flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <UploadIcon :stroke-width="1.75" class="size-5" />
+          </span>
+          <p class="text-sm font-medium text-primary">
+            松开以上传文件（最多 5 个，单个不超过 5MB）
+          </p>
+        </div>
       </div>
 
-      <Card class="gap-0 overflow-hidden py-0 shadow-none">
+      <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
         <CardHeader class="gap-3 border-b p-3 sm:p-4">
           <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div class="relative w-full lg:max-w-sm">
@@ -452,26 +457,29 @@ function dimensionText(asset: MediaAsset) {
                 <XIcon />
               </Button>
             </div>
-            <div class="flex items-center gap-2">
+            <!-- 分段式视图切换器，与 TabsList 视觉语言一致 -->
+            <div class="inline-flex w-fit items-center rounded-lg border border-border/70 bg-muted/60 p-0.5">
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
+                class="size-7 rounded-md"
                 aria-label="网格视图"
                 :aria-pressed="viewMode === 'grid'"
-                :class="viewMode === 'grid' ? 'bg-accent' : ''"
+                :class="viewMode === 'grid' ? 'bg-background text-foreground shadow-2xs hover:bg-background' : 'text-muted-foreground hover:text-foreground'"
                 @click="viewMode = 'grid'"
               >
-                <LayoutGridIcon />
+                <LayoutGridIcon :stroke-width="1.75" class="size-4" />
               </Button>
               <Button
-                variant="outline"
+                variant="ghost"
                 size="icon-sm"
+                class="size-7 rounded-md"
                 aria-label="列表视图"
                 :aria-pressed="viewMode === 'list'"
-                :class="viewMode === 'list' ? 'bg-accent' : ''"
+                :class="viewMode === 'list' ? 'bg-background text-foreground shadow-2xs hover:bg-background' : 'text-muted-foreground hover:text-foreground'"
                 @click="viewMode = 'list'"
               >
-                <ListIcon />
+                <ListIcon :stroke-width="1.75" class="size-4" />
               </Button>
             </div>
           </div>
@@ -524,9 +532,22 @@ function dimensionText(asset: MediaAsset) {
         </CardHeader>
 
         <CardContent class="p-0" :aria-busy="loading">
-          <div v-if="loading" class="flex h-48 items-center justify-center text-sm text-muted-foreground">
-            <LoaderCircleIcon class="mr-2 size-5 animate-spin" />
-            正在加载媒体库
+          <div
+            v-if="loading && viewMode === 'grid'"
+            class="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 sm:p-4 md:grid-cols-4 xl:grid-cols-6"
+            role="status"
+            aria-label="正在加载媒体库"
+          >
+            <div v-for="index in 12" :key="index" class="overflow-hidden rounded-lg border">
+              <Skeleton class="aspect-4/3 w-full rounded-none" />
+              <div class="space-y-1.5 p-2">
+                <Skeleton class="h-3.5 w-3/4" />
+                <Skeleton class="h-3 w-1/2" />
+              </div>
+            </div>
+          </div>
+          <div v-else-if="loading" class="space-y-2.5 p-4" role="status" aria-label="正在加载媒体库">
+            <Skeleton v-for="index in 6" :key="index" class="h-12 w-full rounded-lg" />
           </div>
           <div v-else-if="error" class="flex h-48 flex-col items-center justify-center">
             <p class="text-sm font-medium">{{ error }}</p>
@@ -557,32 +578,33 @@ function dimensionText(asset: MediaAsset) {
             <li v-for="asset in assets" :key="asset.id" class="relative">
               <button
                 type="button"
-                class="group w-full overflow-hidden rounded-lg border bg-background text-left outline-none transition-colors hover:border-primary focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+                class="group w-full overflow-hidden rounded-lg border border-border/80 bg-background text-left outline-none transition-all hover:border-primary/60 hover:shadow-xs focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
                 :class="isAssetSelected(asset.id) ? 'border-primary ring-2 ring-primary/30' : ''"
                 :aria-label="`查看 ${asset.alt || asset.original_name}`"
                 @click="openDetail(asset)"
               >
-                <div class="relative aspect-4/3 w-full overflow-hidden bg-muted">
+                <div class="bg-checkerboard relative aspect-4/3 w-full overflow-hidden">
                   <img
                     :src="asset.url"
                     :alt="asset.alt || asset.original_name"
                     loading="lazy"
-                    class="size-full object-cover transition-transform group-hover:scale-105"
+                    class="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                   />
-                  <!-- 选择框叠在卡片左上角：点击不触发打开详情 -->
+                  <!-- 选择框叠在卡片左上角：选中常驻，未选中悬停浮现 -->
                   <Checkbox
                     :model-value="isAssetSelected(asset.id)"
                     aria-label="选择该文件"
-                    class="absolute left-1.5 top-1.5 z-10 size-4 border-background/60 bg-background/80 shadow-sm"
+                    class="absolute left-1.5 top-1.5 z-10 size-4 border-background/70 bg-background/90 shadow-sm transition-opacity"
+                    :class="isAssetSelected(asset.id) ? 'opacity-100' : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100'"
                     @click.stop
                     @update:model-value="(value: boolean | 'indeterminate') => toggleAssetSelected(asset.id, value === true)"
                   />
                 </div>
-                <div class="space-y-1 px-2 py-1.5">
+                <div class="space-y-1 px-2.5 py-2">
                   <p class="truncate text-xs font-medium">{{ asset.alt || asset.original_name }}</p>
-                  <p class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <p class="flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
                     <span>{{ formatFileSize(asset.size_bytes) }}</span>
-                    <Badge variant="secondary" class="px-1 py-0 text-[10px]">{{ providerText(asset.provider) }}</Badge>
+                    <Badge variant="secondary" class="px-1.5 py-0 text-[10px]">{{ providerText(asset.provider) }}</Badge>
                   </p>
                 </div>
               </button>

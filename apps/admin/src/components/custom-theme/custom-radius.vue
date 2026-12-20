@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 圆角设置：预设档位写入 --radius。 */
+/** 圆角设置：预设档位写入 --radius，附直观转角示意图。 */
 import { storeToRefs } from 'pinia'
 
 import { Button } from '@/components/ui/button'
@@ -27,11 +27,16 @@ const RADIUS_LABELS: Record<number, string> = {
       <Button
         v-for="rayon in RADIUS" :key="rayon"
         variant="outline"
-        class="justify-center h-8 px-1"
-        :class="rayon === radius ? 'border-primary ring-1 ring-primary' : ''"
+        class="h-9 flex-col justify-center gap-0.5 px-1"
+        :class="rayon === radius ? 'border-primary bg-primary/5 ring-1 ring-primary' : ''"
         @click="setRadius(rayon)"
       >
-        <span class="text-xs">{{ RADIUS_LABELS[rayon] ?? rayon }}</span>
+        <span
+          class="block size-2.5 border-t-2 border-l-2 border-current opacity-65"
+          :style="{ borderTopLeftRadius: `${Math.min(rayon * 8, 8)}px` }"
+          aria-hidden="true"
+        />
+        <span class="text-[11px] leading-none">{{ RADIUS_LABELS[rayon] ?? rayon }}</span>
       </Button>
     </div>
   </div>

@@ -30,6 +30,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   AppDataTablePagination,
 } from '@/shared/components/data-table'
@@ -238,18 +239,29 @@ function actionsFor(comment: Comment) {
 const hasFilter = computed(
   () => status.value !== 'all' || Boolean(keyword.value.trim()),
 )
+
+function authorInitial(name: string) {
+  const trimmed = name.trim()
+  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '?'
+}
+
+function rowAccentClass(commentStatus: string) {
+  if (commentStatus === 'pending') return 'border-l-2 border-l-warning'
+  if (commentStatus === 'spam') return 'border-l-2 border-l-destructive'
+  return ''
+}
 </script>
 
 <template>
-  <BasicPage title="评论管理" description="审核访客评论、回复并管理回收站。">
-    <Card>
-      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+  <BasicPage title="评论管理" description="审核访客评论、回复并管理回收站。" sticky>
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader class="flex flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
         <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
             placeholder="搜索评论内容或评论者"
-            class="h-8 pl-8 text-sm"
+            class="h-9 pl-8 text-sm"
             @keyup.enter="page = 1; loadComments()"
           />
         </div>
@@ -267,8 +279,8 @@ const hasFilter = computed(
       <CardContent class="p-0">
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-12 w-full" />
+        <div v-if="loading" class="space-y-2.5 p-4">
+          <Skeleton v-for="index in 5" :key="index" class="h-16 w-full rounded-lg" />
         </div>
 
         <AppEmptyState
@@ -278,16 +290,28 @@ const hasFilter = computed(
           :description="hasFilter ? '尝试修改关键词或切换状态筛选。' : '访客在文章下提交评论后会出现在这里。'"
         />
 
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-border/70">
           <li
             v-for="comment in comments"
             :key="comment.id"
-            class="flex items-start gap-3 px-4 py-3"
+            class="flex items-start gap-3 px-4 py-3.5 transition-colors hover:bg-muted/45"
+            :class="rowAccentClass(comment.status)"
           >
+            <span
+              class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full border text-xs font-semibold"
+              :class="comment.is_admin_reply
+                ? 'border-primary/25 bg-primary/10 text-primary'
+                : comment.status === 'pending'
+                  ? 'border-warning/25 bg-warning/10 text-warning'
+                  : 'border-border bg-muted text-muted-foreground'"
+            >
+              {{ authorInitial(comment.author_name) }}
+            </span>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-medium">{{ comment.author_name }}</span>
                 <Badge :variant="statusMeta[comment.status as CommentStatus].variant">
+                  <span v-if="comment.status === 'approved'" class="mr-1 size-1.5 rounded-full bg-current" />
                   {{ statusMeta[comment.status as CommentStatus].label }}
                 </Badge>
                 <Badge v-if="comment.ai_risk" :class="aiRiskMeta[comment.ai_risk].badgeClass">
@@ -300,48 +324,58 @@ const hasFilter = computed(
               <p class="mt-1 line-clamp-2 text-sm text-muted-foreground">
                 {{ comment.content_markdown }}
               </p>
-              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span class="font-mono">{{ comment.author_email }}</span>
                 <span>文章 #{{ comment.target_id }}</span>
                 <span v-if="comment.moderation_reason">审核备注：{{ comment.moderation_reason }}</span>
               </div>
             </div>
             <div class="flex shrink-0 items-center gap-1">
-              <Button
-                v-if="comment.status === 'pending'"
-                variant="ghost"
-                size="icon-sm"
-                class="text-success hover:bg-success/10 hover:text-success"
-                :aria-label="`通过评论：${comment.author_name}`"
-                title="通过"
-                @click="handleStatusChange(comment, 'approved')"
-              >
-                <CheckIcon />
-              </Button>
-              <Button
-                v-if="comment.status === 'pending'"
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                :aria-label="`拒绝评论：${comment.author_name}`"
-                title="拒绝"
-                @click="handleStatusChange(comment, 'rejected')"
-              >
-                <BanIcon />
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                :aria-label="`查看评论详情：${comment.author_name}`"
-                title="查看详情"
-                @click="openDetail(comment)"
-              >
-                <EyeIcon />
-              </Button>
+              <Tooltip v-if="comment.status === 'pending'">
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="text-success hover:bg-success/10 hover:text-success"
+                    :aria-label="`通过评论：${comment.author_name}`"
+                    @click="handleStatusChange(comment, 'approved')"
+                  >
+                    <CheckIcon :stroke-width="1.75" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>通过</TooltipContent>
+              </Tooltip>
+              <Tooltip v-if="comment.status === 'pending'">
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                    :aria-label="`拒绝评论：${comment.author_name}`"
+                    @click="handleStatusChange(comment, 'rejected')"
+                  >
+                    <BanIcon :stroke-width="1.75" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>拒绝</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    :aria-label="`查看评论详情：${comment.author_name}`"
+                    @click="openDetail(comment)"
+                  >
+                    <EyeIcon :stroke-width="1.75" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>查看详情</TooltipContent>
+              </Tooltip>
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
                   <Button variant="ghost" size="icon-sm" :aria-label="`操作评论：${comment.author_name}`">
-                    <EllipsisIcon />
+                    <EllipsisIcon :stroke-width="1.75" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="w-36">
@@ -399,7 +433,7 @@ const hasFilter = computed(
           </li>
         </ul>
       </CardContent>
-      <CardFooter class="h-auto">
+      <CardFooter class="justify-end border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"

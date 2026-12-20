@@ -29,7 +29,7 @@ function isActive(url: string) {
 <template>
   <BasicPage :title="title" :description="description" sticky>
     <div class="flex flex-col gap-6 lg:flex-row">
-      <aside class="shrink-0 lg:w-48">
+      <aside class="shrink-0 lg:sticky lg:top-28 lg:w-48 lg:self-start">
         <nav class="flex gap-1 overflow-x-auto lg:flex-col" aria-label="设置导航">
           <RouterLink
             v-for="item in items"

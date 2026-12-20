@@ -70,8 +70,8 @@ const featureMeta: Record<AiFeature, string> = {
   comment_moderation: '评论自动审核',
 }
 
-const statusMeta: Record<AiRequestStatus, { label: string, variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
-  success: { label: '成功', variant: 'default' },
+const statusMeta: Record<AiRequestStatus, { label: string, variant: 'success' | 'secondary' | 'destructive' | 'outline' }> = {
+  success: { label: '成功', variant: 'success' },
   failed: { label: '失败', variant: 'destructive' },
   cancelled: { label: '已取消', variant: 'outline' },
 }

@@ -7,9 +7,11 @@ import { toast } from 'vue-sonner'
 import type Vditor from 'vditor'
 import {
   ArrowLeftIcon,
+  CheckIcon,
   ChevronDownIcon,
   CircleAlertIcon,
   HistoryIcon,
+  ImagePlusIcon,
   LoaderCircleIcon,
   LockIcon,
   PlusIcon,
@@ -29,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Kbd } from '@/components/ui/kbd'
 import {
   Select,
   SelectContent,
@@ -863,8 +866,8 @@ function formatRevisionTime(value: string) {
 
 <template>
   <div class="flex min-h-[calc(100dvh-7.5rem)] flex-col">
-    <!-- 顶部粘性操作栏 -->
-    <header class="sticky top-14 z-10 flex flex-wrap items-center justify-between gap-3 border-b bg-background/95 py-2.5 backdrop-blur">
+    <!-- 顶部粘性操作栏：-mx-4 px-4 贴满内容区边缘，防止滚动正文从两侧缝隙透出 -->
+    <header class="sticky top-14 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md supports-[backdrop-filter]:bg-background/80">
       <div class="flex min-w-0 items-center gap-2.5">
         <Button variant="ghost" size="sm" class="h-8 gap-1 px-2" @click="goBack">
           <ArrowLeftIcon class="size-4" />
@@ -914,7 +917,7 @@ function formatRevisionTime(value: string) {
           <LoaderCircleIcon v-if="saveIntent === 'draft'" class="animate-spin" />
           <SaveIcon v-else />
           {{ saveIntent === 'draft' ? '正在保存' : '保存草稿' }}
-          <span class="ml-1 hidden text-xs text-muted-foreground sm:inline">{{ saveShortcutHint }}</span>
+          <Kbd class="ml-1 hidden text-[10px] sm:inline-flex">{{ saveShortcutHint }}</Kbd>
         </Button>
         <Button
           v-if="currentStatus === 'draft'"
@@ -931,7 +934,7 @@ function formatRevisionTime(value: string) {
           <LoaderCircleIcon v-if="saveIntent === 'draft'" class="animate-spin" />
           <SaveIcon v-else />
           {{ saving ? '正在保存' : '保存修改' }}
-          <span class="ml-1 hidden text-xs opacity-75 sm:inline">{{ saveShortcutHint }}</span>
+          <Kbd class="ml-1 hidden bg-primary-foreground/15 text-[10px] text-primary-foreground sm:inline-flex">{{ saveShortcutHint }}</Kbd>
         </Button>
       </div>
     </header>
@@ -986,7 +989,7 @@ function formatRevisionTime(value: string) {
           <Input
             id="article-title"
             v-model="title"
-            class="h-12 border-0 border-b bg-transparent px-0 text-2xl font-semibold shadow-none focus-visible:border-primary focus-visible:ring-0"
+            class="h-14 border-0 border-b border-border/80 bg-transparent px-0 text-2xl font-bold tracking-tight shadow-none placeholder:text-muted-foreground/45 focus-visible:border-primary focus-visible:ring-0 sm:text-3xl"
             placeholder="输入文章标题…"
             :aria-invalid="Boolean(titleError)"
             aria-label="文章标题"
@@ -1042,20 +1045,30 @@ function formatRevisionTime(value: string) {
 
             <div class="space-y-2">
               <span class="text-xs font-medium">封面</span>
-              <div v-if="coverUrl" class="overflow-hidden rounded-lg border bg-muted">
+              <div
+                v-if="coverUrl"
+                class="group relative overflow-hidden rounded-lg border bg-muted"
+              >
                 <img :src="coverUrl" alt="封面预览" class="aspect-[16/9] w-full object-cover" />
+                <div class="absolute inset-0 flex items-center justify-center gap-2 bg-black/50 opacity-0 backdrop-blur-[2px] transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                  <Button type="button" variant="secondary" size="sm" class="h-7 text-xs" :disabled="saving" @click="coverPickerOpen = true">
+                    更换封面
+                  </Button>
+                  <Button type="button" variant="destructive" size="sm" class="h-7 text-xs" :disabled="saving" @click="coverUrl = ''">
+                    清除
+                  </Button>
+                </div>
               </div>
-              <p v-else class="rounded-lg border border-dashed px-3 py-6 text-center text-xs text-muted-foreground">
-                暂未设置封面
-              </p>
-              <div class="flex gap-2">
-                <Button type="button" variant="outline" size="sm" :disabled="saving" @click="coverPickerOpen = true">
-                  从媒体库选择
-                </Button>
-                <Button v-if="coverUrl" type="button" variant="ghost" size="sm" :disabled="saving" @click="coverUrl = ''">
-                  清除封面
-                </Button>
-              </div>
+              <button
+                v-else
+                type="button"
+                class="flex aspect-[16/9] w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/80 bg-muted/25 text-xs text-muted-foreground transition-colors hover:border-primary/50 hover:bg-muted/45 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                :disabled="saving"
+                @click="coverPickerOpen = true"
+              >
+                <ImagePlusIcon :stroke-width="1.75" class="size-5 opacity-75" />
+                <span>从媒体库选择封面</span>
+              </button>
             </div>
 
             <div class="space-y-2">
@@ -1086,7 +1099,12 @@ function formatRevisionTime(value: string) {
 
             <div class="space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-medium">标签</span>
+                <span class="flex items-center gap-1.5 text-xs font-medium">
+                  标签
+                  <Badge v-if="tagIds.length > 0" variant="secondary" class="h-4 px-1.5 text-[10px] tabular-nums">
+                    {{ tagIds.length }}
+                  </Badge>
+                </span>
                 <Button
                   type="button"
                   variant="outline"
@@ -1103,9 +1121,10 @@ function formatRevisionTime(value: string) {
                 <label
                   v-for="tag in tags"
                   :key="tag.id"
-                  class="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:text-primary"
+                  class="inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:border-primary/40 has-[:checked]:border-primary has-[:checked]:bg-primary/10 has-[:checked]:font-medium has-[:checked]:text-primary"
                 >
                   <input v-model="tagIds" type="checkbox" class="sr-only" :value="tag.id" :disabled="saving" />
+                  <CheckIcon v-if="tagIds.includes(tag.id)" :stroke-width="2" class="size-3 shrink-0" />
                   {{ tag.name }}
                 </label>
               </div>

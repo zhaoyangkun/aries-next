@@ -4,6 +4,7 @@ import { LoaderCircleIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { siteSettingsApi, type UpdateSiteSettingsPayload } from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
@@ -67,39 +68,58 @@ async function save() {
           <CardTitle class="text-base">基础信息</CardTitle>
           <CardDescription>站点名称、描述与公开 URL，用于 SEO 与页脚展示。</CardDescription>
         </CardHeader>
-        <CardContent class="grid max-w-2xl gap-5">
-          <div class="grid gap-2">
-            <label for="site-name" class="text-sm font-medium leading-none">站点名称</label>
-            <Input id="site-name" v-model="form.site_name" :disabled="loading || saving" />
+        <CardContent v-if="loading" class="grid max-w-2xl gap-5" role="status" aria-label="正在加载站点设置">
+          <Skeleton v-for="index in 5" :key="index" class="h-10 w-full rounded-md" />
+        </CardContent>
+        <CardContent v-else class="grid max-w-2xl gap-5">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid gap-2">
+              <label for="site-name" class="text-sm font-medium leading-none">站点名称</label>
+              <Input id="site-name" v-model="form.site_name" :disabled="saving" />
+            </div>
+            <div class="grid gap-2">
+              <label for="site-url" class="text-sm font-medium leading-none">站点 URL</label>
+              <Input id="site-url" v-model="form.site_url" type="url" placeholder="https://example.com" :disabled="saving" />
+            </div>
           </div>
           <div class="grid gap-2">
             <label for="site-description" class="text-sm font-medium leading-none">站点描述</label>
-            <Textarea id="site-description" v-model="form.site_description" rows="3" :disabled="loading || saving" />
-          </div>
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="grid gap-2">
-              <label for="site-url" class="text-sm font-medium leading-none">站点 URL</label>
-              <Input id="site-url" v-model="form.site_url" type="url" placeholder="https://example.com" :disabled="loading || saving" />
-            </div>
+            <Textarea id="site-description" v-model="form.site_description" rows="3" :disabled="saving" />
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="grid gap-2">
               <label for="icp-text" class="text-sm font-medium leading-none">ICP 备案号</label>
-              <Input id="icp-text" v-model="form.icp_text" placeholder="京ICP备xxxxxxxx号" :disabled="loading || saving" />
+              <Input id="icp-text" v-model="form.icp_text" placeholder="京ICP备xxxxxxxx号" :disabled="saving" />
             </div>
             <div class="grid gap-2">
               <label for="police-text" class="text-sm font-medium leading-none">公安备案号</label>
-              <Input id="police-text" v-model="form.police_text" placeholder="京公网安备 110105020xxxxx号" :disabled="loading || saving" />
+              <Input id="police-text" v-model="form.police_text" placeholder="京公网安备 110105020xxxxx号" :disabled="saving" />
             </div>
           </div>
           <div class="grid gap-4 sm:grid-cols-2">
             <div class="grid gap-2">
               <label for="logo-url" class="text-sm font-medium leading-none">Logo URL</label>
-              <Input id="logo-url" v-model="form.logo_url" :disabled="loading || saving" />
+              <div class="flex items-center gap-2.5">
+                <img
+                  v-if="form.logo_url?.trim()"
+                  :src="form.logo_url.trim()"
+                  alt="Logo 预览"
+                  class="bg-checkerboard size-9 shrink-0 rounded-md border object-contain p-1"
+                />
+                <Input id="logo-url" v-model="form.logo_url" class="flex-1" :disabled="saving" />
+              </div>
             </div>
             <div class="grid gap-2">
               <label for="default-cover" class="text-sm font-medium leading-none">默认封面 URL</label>
-              <Input id="default-cover" v-model="form.default_cover_url" :disabled="loading || saving" />
+              <div class="flex items-center gap-2.5">
+                <img
+                  v-if="form.default_cover_url?.trim()"
+                  :src="form.default_cover_url.trim()"
+                  alt="默认封面预览"
+                  class="bg-checkerboard h-9 w-14 shrink-0 rounded-md border object-cover"
+                />
+                <Input id="default-cover" v-model="form.default_cover_url" class="flex-1" :disabled="saving" />
+              </div>
             </div>
           </div>
 

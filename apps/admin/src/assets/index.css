@@ -78,11 +78,82 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground antialiased;
   }
   button:not(:disabled) {
     cursor: pointer;
   }
+}
+
+/* 透明图棋盘格底衬：用于媒体库与媒体选择器，确保白色/浅色 PNG 与 Logo 清晰可见 */
+.bg-checkerboard {
+  background-color: var(--muted);
+  background-image:
+    linear-gradient(45deg, color-mix(in oklch, var(--foreground) 5%, transparent) 25%, transparent 25%),
+    linear-gradient(-45deg, color-mix(in oklch, var(--foreground) 5%, transparent) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, color-mix(in oklch, var(--foreground) 5%, transparent) 75%),
+    linear-gradient(-45deg, transparent 75%, color-mix(in oklch, var(--foreground) 5%, transparent) 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Vditor 主题桥接：把默认灰底/直角边框映射到当前语义变量，确保 8 套色板与暗黑模式一致 */
+.vditor {
+  --border-color: var(--border);
+  --second-color: var(--muted-foreground);
+  --panel-background-color: var(--card);
+  --panel-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  --toolbar-background-color: color-mix(in oklch, var(--muted) 55%, var(--card));
+  --toolbar-icon-color: var(--muted-foreground);
+  --toolbar-icon-hover-color: var(--primary);
+  --toolbar-height: 38px;
+  --toolbar-divider-margin-top: 9px;
+  --textarea-background-color: var(--card);
+  --textarea-text-color: var(--foreground);
+  --resize-icon-color: var(--muted-foreground);
+  --resize-background-color: var(--muted);
+  --resize-hover-icon-color: var(--foreground);
+  --resize-hover-background-color: var(--accent);
+  --count-background-color: color-mix(in oklch, var(--muted) 80%, transparent);
+  --heading-border-color: var(--border);
+  --blockquote-color: var(--muted-foreground);
+  --ir-heading-color: var(--primary);
+  --ir-title-color: var(--muted-foreground);
+  --ir-bi-color: var(--primary);
+  --ir-link-color: var(--primary);
+  --ir-bracket-color: var(--muted-foreground);
+  --ir-paren-color: var(--muted-foreground);
+  border-color: var(--border) !important;
+  border-radius: var(--radius) !important;
+  overflow: hidden;
+  background-color: var(--card) !important;
+}
+
+.vditor-toolbar {
+  border-bottom-color: var(--border) !important;
+  background-color: color-mix(in oklch, var(--muted) 50%, var(--card)) !important;
+  padding-left: 10px !important;
+  padding-right: 10px !important;
+}
+
+.vditor-toolbar__divider {
+  border-left-color: var(--border) !important;
+}
+
+.vditor-ir pre.vditor-reset,
+.vditor-sv pre.vditor-reset,
+.vditor-wysiwyg pre.vditor-reset {
+  background-color: var(--card) !important;
+  color: var(--foreground) !important;
+}
+
+.vditor-reset {
+  font-family: inherit !important;
+  color: var(--foreground) !important;
+}
+
+.vditor-reset:focus {
+  background-color: var(--card) !important;
 }
 
 /* 轻量 prose 排版（替代未安装的 @tailwindcss/typography），用于日志/评论详情等已消毒 Markdown HTML 渲染 */

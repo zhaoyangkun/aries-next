@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 多页签栏：已访问页面的页签展示、切换与关闭。 */
+/** 多页签栏：已访问页面的页签展示、图标映射、切换与关闭。 */
 import { ChevronDownIcon, XIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
 import { Button } from '@/components/ui/button'
@@ -9,10 +9,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { resolveNavRoute } from '@/shared/utils/nav-route'
 import { useTabsStore, type PageTab } from '@/stores/tabs'
-import { navData } from '@/constants/sidebar-data'
-
-import type { NavGroup } from '../app-sidebar/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,45 +18,22 @@ const tabsStore = useTabsStore()
 
 const { tabs } = storeToRefs(tabsStore)
 
-// 标题解析顺序：路由 meta.title → 导航配置（含设置子页）→ 兜底。
-const links = (() => {
-  const flat: { title: string, url: string }[] = []
-  const walk = (groups: NavGroup[]) =>
-    groups.forEach(group => group.items.forEach((item) => {
-      if (item.items)
-        walk([item as unknown as NavGroup])
-      else if (item.url)
-        flat.push({ title: item.title, url: item.url })
-    }))
-  walk(navData)
-  return flat
-})()
-
-function resolveTitle(path: string): string {
-  const metaTitle = route.meta.title
-  if (typeof metaTitle === 'string' && metaTitle)
-    return metaTitle
-  const normalize = (url: string) => url.replace(/\/+$/, '')
-  const exact = links.find(link => normalize(link.url) === normalize(path))
-  if (exact)
-    return exact.title
-  const candidates = links.filter(link => link.url !== '/dashboard' && path.startsWith(`${normalize(link.url)}/`))
-  if (candidates.length)
-    return candidates.sort((a, b) => b.url.length - a.url.length)[0].title
-  return '页面'
-}
-
 // 访问即开标签；概览固定不可关闭。
 watch(() => route.fullPath, () => {
+  const resolved = resolveNavRoute(route.path, route.meta.title)
   tabsStore.open({
     path: route.path,
-    title: resolveTitle(route.path),
+    title: resolved.title,
     closable: route.path !== '/dashboard',
   })
 }, { immediate: true })
 
 function isActive(tab: PageTab) {
   return route.path === tab.path
+}
+
+function tabIcon(path: string) {
+  return resolveNavRoute(path).icon
 }
 
 function go(tab: PageTab) {
@@ -90,41 +65,48 @@ const anyClosable = computed(() => tabs.value.some(tab => tab.closable))
 </script>
 
 <template>
-  <div class="flex h-10 shrink-0 items-center gap-1 border-b bg-background px-3" aria-label="页面标签">
-    <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist">
+  <div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/80 bg-muted/35 px-3" aria-label="页面标签">
+    <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1" role="tablist">
       <div
         v-for="tab in tabs"
         :key="tab.path"
         role="tab"
         tabindex="0"
         :aria-selected="isActive(tab)"
-        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1 rounded-md border px-2.5 text-xs transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         :class="isActive(tab)
-          ? 'border-border bg-accent font-medium text-accent-foreground'
-          : 'border-transparent text-muted-foreground hover:bg-accent/50 hover:text-foreground'"
+          ? 'border-border/80 bg-background font-medium text-foreground shadow-2xs'
+          : 'border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground'"
         @click="go(tab)"
         @keydown.enter.self.prevent="go(tab)"
         @keydown.space.self.prevent="go(tab)"
         @auxclick.middle.prevent="tab.closable && closeTab(tab)"
       >
+        <component
+          :is="tabIcon(tab.path)"
+          v-if="tabIcon(tab.path)"
+          :stroke-width="1.75"
+          class="size-3.5 shrink-0"
+          :class="isActive(tab) ? 'text-primary' : 'text-muted-foreground/75'"
+        />
         <span class="max-w-32 truncate">{{ tab.title }}</span>
         <button
           v-if="tab.closable"
           type="button"
-          class="hover:bg-background/80 -mr-1 rounded-sm p-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-          :class="isActive(tab) ? 'opacity-60 sm:opacity-60 hover:opacity-100' : 'opacity-40 sm:opacity-0'"
+          class="-mr-1 rounded-sm p-0.5 transition-all hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          :class="isActive(tab) ? 'opacity-65 sm:opacity-65 hover:opacity-100' : 'opacity-40 sm:opacity-0'"
           :aria-label="`关闭标签：${tab.title}`"
           @click.stop="closeTab(tab)"
         >
-          <XIcon class="size-3" />
+          <XIcon :stroke-width="1.75" class="size-3" />
         </button>
       </div>
     </div>
 
     <DropdownMenu>
       <DropdownMenuTrigger as-child>
-        <Button variant="ghost" size="icon-sm" class="size-7 shrink-0" aria-label="标签操作">
-          <ChevronDownIcon />
+        <Button variant="ghost" size="icon-sm" class="size-7 shrink-0 text-muted-foreground hover:text-foreground" aria-label="标签操作">
+          <ChevronDownIcon :stroke-width="1.75" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" class="w-36">

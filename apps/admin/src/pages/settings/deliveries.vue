@@ -5,8 +5,8 @@ import type { ColumnDef } from '@tanstack/vue-table'
 import dayjs from 'dayjs'
 import { InboxIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
 import { emailDeliveryApi, type EmailDelivery, type EmailDeliveryStatus } from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
@@ -129,20 +129,23 @@ onMounted(loadDeliveries)
 
 <template>
   <SettingsLayout title="邮件投递" description="查看评论通知等邮件的投递记录与失败原因。">
-    <Card class="gap-0 overflow-hidden py-0 shadow-none">
-      <CardHeader class="gap-3 border-b p-4">
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            v-for="option in statusOptions"
-            :key="option.value"
-            :variant="status === option.value ? 'default' : 'outline'"
-            size="sm"
-            class="h-8"
-            @click="applyFilter(option.value)"
-          >
-            {{ option.label }}
-          </Button>
-        </div>
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader class="gap-3 border-b p-3 sm:p-4">
+        <Tabs
+          :model-value="status || '__all__'"
+          class="overflow-x-auto"
+          @update:model-value="(val) => applyFilter(val === '__all__' ? '' : (String(val) as EmailDeliveryStatus))"
+        >
+          <TabsList>
+            <TabsTrigger
+              v-for="option in statusOptions"
+              :key="option.value || '__all__'"
+              :value="option.value || '__all__'"
+            >
+              {{ option.label }}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       </CardHeader>
       <CardContent class="p-0">
         <AppDataTable

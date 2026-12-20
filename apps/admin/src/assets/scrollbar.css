@@ -1,25 +1,23 @@
+/* 细滚动条：透明轨道 + 圆润半透明滑块，在 8 套主题与暗黑模式下均保持克制 */
 * {
-  scrollbar-color: #8885 var(--border);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--muted-foreground) 30%, transparent) transparent;
 }
 
 ::-webkit-scrollbar {
-  width: 8px;
-}
-
-::-webkit-scrollbar:horizontal {
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--border);
-  border-radius: 1px;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #8885;
-  border-radius: 1px;
+  background: color-mix(in oklch, var(--muted-foreground) 26%, transparent);
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #8886;
+  background: color-mix(in oklch, var(--muted-foreground) 46%, transparent);
 }

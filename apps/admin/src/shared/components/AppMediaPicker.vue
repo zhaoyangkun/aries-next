@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   MEDIA_UPLOAD_ACCEPT,
   mediaApi,
@@ -165,9 +166,19 @@ function handleSelect(asset: MediaAsset) {
       </p>
 
       <div class="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5" :aria-busy="loading">
-        <div v-if="loading" class="flex h-full items-center justify-center text-sm text-muted-foreground">
-          <LoaderCircleIcon class="mr-2 size-4 animate-spin" />
-          正在加载媒体库
+        <div
+          v-if="loading"
+          class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
+          role="status"
+          aria-label="正在加载媒体库"
+        >
+          <div v-for="index in 8" :key="index" class="overflow-hidden rounded-lg border">
+            <Skeleton class="aspect-4/3 w-full rounded-none" />
+            <div class="space-y-1.5 p-2">
+              <Skeleton class="h-3.5 w-3/4" />
+              <Skeleton class="h-3 w-1/3" />
+            </div>
+          </div>
         </div>
         <div v-else-if="error" class="flex h-full flex-col items-center justify-center">
           <p class="text-sm font-medium">{{ error }}</p>
@@ -198,17 +209,17 @@ function handleSelect(asset: MediaAsset) {
               :aria-label="`选择 ${asset.alt || asset.original_name}`"
               @click="handleSelect(asset)"
             >
-              <div class="aspect-4/3 w-full overflow-hidden bg-muted">
+              <div class="bg-checkerboard aspect-4/3 w-full overflow-hidden">
                 <img
                   :src="asset.url"
                   :alt="asset.alt || asset.original_name"
                   loading="lazy"
-                  class="size-full object-cover transition-transform group-hover:scale-105"
+                  class="size-full object-cover transition-transform duration-300 group-hover:scale-105"
                 />
               </div>
-              <div class="px-2 py-1.5">
+              <div class="px-2.5 py-1.5">
                 <p class="truncate text-xs font-medium">{{ asset.alt || asset.original_name }}</p>
-                <p class="text-[11px] text-muted-foreground">{{ formatFileSize(asset.size_bytes) }}</p>
+                <p class="text-[11px] tabular-nums text-muted-foreground">{{ formatFileSize(asset.size_bytes) }}</p>
               </div>
             </button>
           </li>

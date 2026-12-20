@@ -133,7 +133,21 @@ async function savePassword() {
             </div>
             <div class="grid gap-2">
               <label for="profile-avatar" class="text-sm font-medium leading-none">头像 URL</label>
-              <Input id="profile-avatar" v-model="avatarUrl" type="url" placeholder="https://example.com/avatar.png" :disabled="loading" :aria-invalid="Boolean(profileFields.avatarUrl)" @update:model-value="profileFields.avatarUrl = ''" />
+              <div class="flex items-center gap-3">
+                <img
+                  v-if="avatarUrl.trim()"
+                  :src="avatarUrl.trim()"
+                  alt="头像预览"
+                  class="bg-checkerboard size-10 shrink-0 rounded-full border object-cover"
+                />
+                <span
+                  v-else
+                  class="flex size-10 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground"
+                >
+                  {{ (displayName.trim() || 'A').slice(0, 1).toUpperCase() }}
+                </span>
+                <Input id="profile-avatar" v-model="avatarUrl" type="url" placeholder="https://example.com/avatar.png" class="flex-1" :disabled="loading" :aria-invalid="Boolean(profileFields.avatarUrl)" @update:model-value="profileFields.avatarUrl = ''" />
+              </div>
               <FieldMessage :message="profileFields.avatarUrl || '可留空，仅支持 HTTP 或 HTTPS 地址。'" :error="Boolean(profileFields.avatarUrl)" />
             </div>
             <FieldMessage :message="profileError" error />

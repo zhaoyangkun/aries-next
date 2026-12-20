@@ -1,13 +1,15 @@
 <script setup lang="ts">
-/** 仪表盘页：内容/评论统计、待审评论与失败任务聚合。 */
+/** 仪表盘页：可跳转内容统计 KPI、待审评论快捷处理、最近更新与失败任务聚合。 */
 import axios from 'axios'
 import dayjs from 'dayjs'
 import {
   AlertTriangleIcon,
+  ArrowRightIcon,
   FileTextIcon,
-  ImagesIcon,
-  MessageSquareIcon,
-  TagsIcon,
+  ImageIcon,
+  MessageSquareTextIcon,
+  PenLineIcon,
+  TagIcon,
   TrendingUpIcon,
 } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
@@ -19,6 +21,7 @@ import { articlesApi, type AdminArticle } from '@/modules/articles/api/articles'
 import { mediaApi } from '@/modules/media/api/media'
 import { dashboardApi } from '@/modules/dashboard/api/dashboard'
 import { getApiError } from '@/shared/api/client'
+import AppEmptyState from '@/shared/components/AppEmptyState.vue'
 
 type ServiceStatus = 'checking' | 'online' | 'offline'
 
@@ -40,12 +43,60 @@ const recentArticles = ref<AdminArticle[]>([])
 const loadingRecent = ref(true)
 const dashboardError = ref('')
 
-const metrics = computed(() => [
-  { label: '文章', value: articleTotal.value, description: dashboard.value ? `已发布 ${dashboard.value.articles.published} · 草稿 ${dashboard.value.articles.draft}` : '全部状态文章总数', icon: FileTextIcon },
-  { label: '待审核评论', value: dashboard.value?.comments.pending ?? null, description: dashboard.value ? `今日新增 ${dashboard.value.comments.today} · 累计 ${dashboard.value.comments.total}` : '等待人工审核的评论', icon: MessageSquareIcon },
-  { label: '媒体文件', value: mediaTotal.value, description: '媒体库资产总数', icon: ImagesIcon },
-  { label: '标签', value: tagTotal.value, description: '内容标签总数', icon: TagsIcon },
-])
+const publishedRatio = computed(() => {
+  const pub = dashboard.value?.articles.published ?? 0
+  const draft = dashboard.value?.articles.draft ?? 0
+  const sum = pub + draft
+  if (sum <= 0) return 0
+  return Math.round((pub / sum) * 100)
+})
+
+const metrics = computed(() => {
+  const pendingCount = dashboard.value?.comments.pending ?? null
+  const hasPending = (pendingCount ?? 0) > 0
+  return [
+    {
+      label: '文章',
+      to: '/articles',
+      value: articleTotal.value,
+      description: dashboard.value
+        ? `已发布 ${dashboard.value.articles.published} · 草稿 ${dashboard.value.articles.draft}`
+        : '全部状态文章总数',
+      icon: FileTextIcon,
+      tone: 'primary' as const,
+      showRatio: dashboard.value !== null,
+    },
+    {
+      label: '待审核评论',
+      to: '/comments?status=pending',
+      value: pendingCount,
+      description: dashboard.value
+        ? `今日新增 ${dashboard.value.comments.today} · 累计 ${dashboard.value.comments.total}`
+        : '等待人工审核的评论',
+      icon: MessageSquareTextIcon,
+      tone: hasPending ? ('warning' as const) : ('primary' as const),
+      showRatio: false,
+    },
+    {
+      label: '媒体文件',
+      to: '/media',
+      value: mediaTotal.value,
+      description: '媒体库资产总数',
+      icon: ImageIcon,
+      tone: 'info' as const,
+      showRatio: false,
+    },
+    {
+      label: '标签',
+      to: '/tags',
+      value: tagTotal.value,
+      description: '内容标签总数',
+      icon: TagIcon,
+      tone: 'success' as const,
+      showRatio: false,
+    },
+  ]
+})
 
 function formatTime(value: string) {
   const parsed = dayjs(value)
@@ -58,6 +109,11 @@ function statusText(article: AdminArticle) {
   if (article.status === 'recycled')
     return '回收站'
   return '草稿'
+}
+
+function authorInitial(name: string) {
+  const trimmed = name.trim()
+  return trimmed ? trimmed.slice(0, 1).toUpperCase() : '?'
 }
 
 onMounted(async () => {
@@ -95,75 +151,137 @@ onMounted(async () => {
 <template>
   <BasicPage title="概览" description="查看内容状态、待处理评论和最近更新。" sticky>
     <template #actions>
-      <Badge variant="secondary" class="h-7 gap-2 px-2.5 font-normal">
-        <span
-          class="size-1.5 rounded-full"
-          :class="[
-            serviceStatus === 'online'
-              ? 'bg-green-500'
-              : serviceStatus === 'offline'
-                ? 'bg-destructive'
-                : 'animate-pulse bg-muted-foreground',
-          ]"
-        />
+      <Badge variant="outline" class="h-8 gap-2 border-border/80 bg-card px-3 font-normal text-foreground">
+        <span class="relative flex size-2">
+          <span
+            v-if="serviceStatus === 'online'"
+            class="absolute inline-flex h-full w-full animate-ping rounded-full bg-success opacity-70"
+          />
+          <span
+            class="relative inline-flex size-2 rounded-full"
+            :class="[
+              serviceStatus === 'online'
+                ? 'bg-success'
+                : serviceStatus === 'offline'
+                  ? 'bg-destructive'
+                  : 'animate-pulse bg-muted-foreground',
+            ]"
+          />
+        </span>
         {{ serviceLabel }}
       </Badge>
+      <Button size="sm" as-child>
+        <RouterLink to="/articles/new">
+          <PenLineIcon :stroke-width="1.75" class="size-4" />
+          写文章
+        </RouterLink>
+      </Button>
     </template>
 
     <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="内容统计">
-      <Card v-for="metric in metrics" :key="metric.label">
-        <CardHeader class="flex flex-row items-start justify-between gap-3">
-          <div class="space-y-1.5">
-            <CardDescription>{{ metric.label }}</CardDescription>
-            <CardTitle class="text-2xl tabular-nums">
-              <Skeleton v-if="metric.value === null" class="h-8 w-12" />
-              <template v-else>{{ metric.value }}</template>
-            </CardTitle>
-          </div>
-          <span class="flex size-9 items-center justify-center rounded-md bg-primary/10 text-primary">
-            <component :is="metric.icon" class="size-4" />
-          </span>
-        </CardHeader>
-        <CardContent>
-          <p class="text-xs text-muted-foreground">{{ metric.description }}</p>
-        </CardContent>
-      </Card>
+      <RouterLink
+        v-for="metric in metrics"
+        :key="metric.label"
+        :to="metric.to"
+        class="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      >
+        <Card class="h-full gap-4 py-5 shadow-2xs transition-all duration-200 hover:border-primary/40 hover:shadow-sm">
+          <CardHeader class="flex flex-row items-start justify-between gap-3 px-5 pb-0">
+            <div class="space-y-1">
+              <CardDescription class="flex items-center gap-1.5 text-xs font-medium">
+                {{ metric.label }}
+              </CardDescription>
+              <CardTitle
+                class="text-3xl font-semibold tracking-tight tabular-nums"
+                :class="metric.tone === 'warning' ? 'text-warning' : ''"
+              >
+                <Skeleton v-if="metric.value === null" class="mt-1 h-8 w-14" />
+                <template v-else>{{ metric.value }}</template>
+              </CardTitle>
+            </div>
+            <span
+              class="flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors"
+              :class="{
+                'border-primary/20 bg-primary/10 text-primary': metric.tone === 'primary',
+                'border-warning/25 bg-warning/15 text-warning': metric.tone === 'warning',
+                'border-info/20 bg-info/10 text-info': metric.tone === 'info',
+                'border-success/20 bg-success/10 text-success': metric.tone === 'success',
+              }"
+            >
+              <component :is="metric.icon" :stroke-width="1.75" class="size-4" />
+            </span>
+          </CardHeader>
+          <CardContent class="px-5 pt-0">
+            <div class="flex items-center justify-between gap-2">
+              <p class="truncate text-xs text-muted-foreground">{{ metric.description }}</p>
+              <ArrowRightIcon
+                :stroke-width="1.75"
+                class="size-3.5 shrink-0 text-muted-foreground/50 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-primary"
+              />
+            </div>
+            <!-- 文章发布占比极细进度条 -->
+            <div v-if="metric.showRatio" class="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-muted">
+              <div
+                class="h-full rounded-full bg-primary/75 transition-all duration-500"
+                :style="{ width: `${publishedRatio}%` }"
+              />
+            </div>
+          </CardContent>
+        </Card>
+      </RouterLink>
     </section>
 
-    <p v-if="dashboardError" class="mt-4 rounded-md border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+    <p v-if="dashboardError" class="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
       {{ dashboardError }}
     </p>
 
     <div class="mt-4 grid gap-4 lg:grid-cols-2">
       <!-- 待审核评论：直接进入评论管理页处理 -->
-      <Card class="gap-0 overflow-hidden py-0" aria-labelledby="pending-comments-heading">
-        <CardHeader class="border-b py-5">
-          <CardTitle id="pending-comments-heading" class="flex items-center gap-2 text-base">
-            <MessageSquareIcon class="size-4 text-muted-foreground" />
-            待审核评论
-          </CardTitle>
-          <CardDescription>最新等待处理的访客评论。</CardDescription>
+      <Card class="gap-0 overflow-hidden py-0 shadow-2xs" aria-labelledby="pending-comments-heading">
+        <CardHeader class="flex flex-row items-center justify-between gap-3 border-b px-5 py-4">
+          <div class="min-w-0">
+            <CardTitle id="pending-comments-heading" class="flex items-center gap-2 text-base">
+              <MessageSquareTextIcon :stroke-width="1.75" class="size-4 text-primary" />
+              待审核评论
+            </CardTitle>
+            <CardDescription class="mt-0.5 text-xs">最新等待处理的访客评论。</CardDescription>
+          </div>
+          <Button variant="ghost" size="sm" class="h-7 shrink-0 text-xs text-muted-foreground hover:text-foreground" as-child>
+            <RouterLink to="/comments?status=pending">
+              查看全部
+              <ArrowRightIcon :stroke-width="1.75" class="size-3.5" />
+            </RouterLink>
+          </Button>
         </CardHeader>
         <CardContent class="p-0">
-          <div v-if="loadingRecent" class="space-y-2 p-4">
-            <Skeleton v-for="index in 3" :key="index" class="h-10 w-full" />
+          <div v-if="loadingRecent" class="space-y-2.5 p-4">
+            <Skeleton v-for="index in 3" :key="index" class="h-12 w-full rounded-lg" />
           </div>
-          <div v-else-if="(dashboard?.recent_pending_comments ?? []).length === 0" class="p-8 text-center text-sm text-muted-foreground">
-            当前没有待审核的评论。
-          </div>
-          <ul v-else class="divide-y">
+          <AppEmptyState
+            v-else-if="(dashboard?.recent_pending_comments ?? []).length === 0"
+            :icon="MessageSquareTextIcon"
+            title="暂无待审核评论"
+            description="访客提交的新评论会汇总到这里。"
+            class="py-10"
+          />
+          <ul v-else class="divide-y divide-border/70">
             <li
               v-for="comment in dashboard?.recent_pending_comments"
               :key="comment.id"
-              class="flex items-center justify-between gap-3 px-4 py-3"
+              class="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/45"
             >
-              <div class="min-w-0">
-                <p class="truncate text-sm font-medium">{{ comment.author_name }}</p>
-                <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ comment.content_markdown }}</p>
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-full border border-warning/25 bg-warning/10 text-xs font-semibold text-warning">
+                  {{ authorInitial(comment.author_name) }}
+                </span>
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium">{{ comment.author_name }}</p>
+                  <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ comment.content_markdown }}</p>
+                </div>
               </div>
               <div class="flex shrink-0 items-center gap-2">
                 <span class="text-xs tabular-nums text-muted-foreground">{{ formatTime(comment.created_at) }}</span>
-                <Button variant="ghost" size="sm" class="h-7 text-xs" as-child>
+                <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" as-child>
                   <RouterLink to="/comments?status=pending">去处理</RouterLink>
                 </Button>
               </div>
@@ -173,35 +291,53 @@ onMounted(async () => {
       </Card>
 
       <!-- 最近更新文章 -->
-      <Card class="gap-0 overflow-hidden py-0" aria-labelledby="recent-heading">
-        <CardHeader class="border-b py-5">
-          <CardTitle id="recent-heading" class="flex items-center gap-2 text-base">
-            <TrendingUpIcon class="size-4 text-muted-foreground" />
-            最近更新
-          </CardTitle>
-          <CardDescription>最近编辑或发布的文章。</CardDescription>
+      <Card class="gap-0 overflow-hidden py-0 shadow-2xs" aria-labelledby="recent-heading">
+        <CardHeader class="flex flex-row items-center justify-between gap-3 border-b px-5 py-4">
+          <div class="min-w-0">
+            <CardTitle id="recent-heading" class="flex items-center gap-2 text-base">
+              <TrendingUpIcon :stroke-width="1.75" class="size-4 text-primary" />
+              最近更新
+            </CardTitle>
+            <CardDescription class="mt-0.5 text-xs">最近编辑或发布的文章。</CardDescription>
+          </div>
+          <Button variant="ghost" size="sm" class="h-7 shrink-0 text-xs text-muted-foreground hover:text-foreground" as-child>
+            <RouterLink to="/articles">
+              查看全部
+              <ArrowRightIcon :stroke-width="1.75" class="size-3.5" />
+            </RouterLink>
+          </Button>
         </CardHeader>
         <CardContent class="p-0">
-          <div v-if="loadingRecent" class="space-y-2 p-4">
-            <Skeleton v-for="index in 3" :key="index" class="h-10 w-full" />
+          <div v-if="loadingRecent" class="space-y-2.5 p-4">
+            <Skeleton v-for="index in 3" :key="index" class="h-12 w-full rounded-lg" />
           </div>
-          <div v-else-if="recentArticles.length === 0" class="p-8 text-center text-sm text-muted-foreground">
-            还没有文章，去
-            <RouterLink to="/articles/new" class="text-primary hover:underline">写第一篇</RouterLink>
-            吧。
-          </div>
-          <ul v-else class="divide-y">
+          <AppEmptyState
+            v-else-if="recentArticles.length === 0"
+            :icon="FileTextIcon"
+            title="还没有文章"
+            description="点击下方按钮开始创作第一篇内容。"
+            class="py-10"
+          >
+            <Button size="sm" as-child>
+              <RouterLink to="/articles/new">写第一篇</RouterLink>
+            </Button>
+          </AppEmptyState>
+          <ul v-else class="divide-y divide-border/70">
             <li v-for="article in recentArticles" :key="article.id">
               <RouterLink
                 :to="`/articles/${article.id}`"
-                class="flex items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-accent/50"
+                class="flex items-center justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/45"
               >
                 <div class="min-w-0">
                   <p class="truncate text-sm font-medium">{{ article.title }}</p>
-                  <p class="mt-0.5 truncate text-xs text-muted-foreground">/{{ article.slug }}</p>
+                  <p class="mt-0.5 truncate font-mono text-xs text-muted-foreground">/{{ article.slug }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-3">
                   <Badge :variant="article.status === 'published' ? 'success' : article.status === 'recycled' ? 'outline' : 'secondary'">
+                    <span
+                      v-if="article.status === 'published'"
+                      class="mr-1 size-1.5 rounded-full bg-current"
+                    />
                     {{ statusText(article) }}
                   </Badge>
                   <span class="text-xs tabular-nums text-muted-foreground">{{ formatTime(article.updated_at) }}</span>
@@ -216,21 +352,25 @@ onMounted(async () => {
     <!-- 失败 Job：需要人工关注时才展示 -->
     <Card
       v-if="dashboard && dashboard.recent_failed_jobs.length > 0"
-      class="mt-4 gap-0 overflow-hidden border-destructive/40 py-0"
+      class="mt-4 gap-0 overflow-hidden border-destructive/40 py-0 shadow-2xs"
       aria-labelledby="failed-jobs-heading"
     >
-      <CardHeader class="border-b py-5">
+      <CardHeader class="border-b border-destructive/20 bg-destructive/[0.04] px-5 py-4">
         <CardTitle id="failed-jobs-heading" class="flex items-center gap-2 text-base text-destructive">
-          <AlertTriangleIcon class="size-4" />
+          <AlertTriangleIcon :stroke-width="1.75" class="size-4" />
           失败的后台任务
         </CardTitle>
-        <CardDescription>以下任务重试次数已达上限，需要检查。</CardDescription>
+        <CardDescription class="mt-0.5 text-xs">以下任务重试次数已达上限，需要检查。</CardDescription>
       </CardHeader>
       <CardContent class="p-0">
-        <ul class="divide-y">
-          <li v-for="job in dashboard.recent_failed_jobs" :key="job.id" class="flex items-start justify-between gap-3 px-4 py-3">
+        <ul class="divide-y divide-border/70">
+          <li
+            v-for="job in dashboard.recent_failed_jobs"
+            :key="job.id"
+            class="flex items-start justify-between gap-3 px-5 py-3 transition-colors hover:bg-muted/40"
+          >
             <div class="min-w-0">
-              <p class="text-sm font-medium font-mono">{{ job.kind }}</p>
+              <p class="font-mono text-sm font-medium">{{ job.kind }}</p>
               <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ job.last_error ?? '未知错误' }}</p>
             </div>
             <div class="flex shrink-0 items-center gap-3 text-xs tabular-nums text-muted-foreground">

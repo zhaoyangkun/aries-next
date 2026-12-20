@@ -77,8 +77,8 @@ const deleteConfirmOpen = ref(false)
 const pendingDelete = ref<Link | null>(null)
 const deleting = ref(false)
 
-const statusMeta: Record<LinkStatus, { label: string, variant: 'default' | 'secondary' }> = {
-  active: { label: '启用', variant: 'default' },
+const statusMeta: Record<LinkStatus, { label: string, variant: 'success' | 'secondary' }> = {
+  active: { label: '启用', variant: 'success' },
   inactive: { label: '停用', variant: 'secondary' },
 }
 
@@ -267,22 +267,22 @@ const hasFilter = computed(
 </script>
 
 <template>
-  <BasicPage title="友情链接" description="管理公开站展示的友情链接，按分类分组。">
+  <BasicPage title="友情链接" description="管理公开站展示的友情链接，按分类分组。" sticky>
     <template #actions>
-      <Button @click="openCreate">
+      <Button size="sm" @click="openCreate">
         <PlusIcon class="size-4" />
         新增友链
       </Button>
     </template>
 
-    <Card>
-      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader class="flex flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
         <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
             placeholder="搜索友链名称或 URL"
-            class="h-8 pl-8 text-sm"
+            class="h-9 pl-8 text-sm"
             @keyup.enter="page = 1; loadLinks()"
           />
         </div>
@@ -290,7 +290,7 @@ const hasFilter = computed(
           :model-value="categoryFilter == null ? '__all__' : String(categoryFilter)"
           @update:model-value="(val) => handleCategoryFilter(val === '__all__' ? '' : String(val ?? ''))"
         >
-          <SelectTrigger size="sm" aria-label="按分类筛选" class="w-36">
+          <SelectTrigger aria-label="按分类筛选" class="h-9 w-36">
             <SelectValue placeholder="全部分类" />
           </SelectTrigger>
           <SelectContent>
@@ -311,8 +311,8 @@ const hasFilter = computed(
       <CardContent class="p-0">
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-12 w-full" />
+        <div v-if="loading" class="space-y-2.5 p-4">
+          <Skeleton v-for="index in 5" :key="index" class="h-14 w-full rounded-lg" />
         </div>
 
         <AppEmptyState
@@ -322,26 +322,27 @@ const hasFilter = computed(
           :description="hasFilter ? '尝试修改筛选条件。' : '点击「新增友链」添加第一个链接。'"
         />
 
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-border/70">
           <li
             v-for="link in links"
             :key="link.id"
-            class="flex items-center gap-3 px-4 py-3"
+            class="flex items-center gap-3.5 px-4 py-3.5 transition-colors hover:bg-muted/45"
           >
             <img
               v-if="link.icon_url"
               :src="link.icon_url"
               :alt="`${link.title} 图标`"
-              class="size-8 shrink-0 rounded border object-cover"
+              class="size-9 shrink-0 rounded-lg border object-cover"
               loading="lazy"
             />
-            <div v-else class="flex size-8 shrink-0 items-center justify-center rounded border bg-muted text-muted-foreground">
-              <LinkIcon class="size-4" />
+            <div v-else class="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted/70 text-muted-foreground">
+              <LinkIcon :stroke-width="1.75" class="size-4" />
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-medium">{{ link.title }}</span>
                 <Badge :variant="statusMeta[link.status].variant">
+                  <span v-if="link.status === 'active'" class="mr-1 size-1.5 rounded-full bg-current" />
                   {{ statusMeta[link.status].label }}
                 </Badge>
                 <Badge variant="outline">
@@ -350,13 +351,13 @@ const hasFilter = computed(
                 </Badge>
               </div>
               <p class="mt-0.5 truncate text-xs text-muted-foreground">
-                <a :href="link.url" target="_blank" rel="noopener noreferrer" class="hover:underline">{{ link.url }}</a>
+                <a :href="link.url" target="_blank" rel="noopener noreferrer" class="hover:text-primary hover:underline">{{ link.url }}</a>
                 <template v-if="link.description"> · {{ link.description }}</template>
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-1">
               <Button variant="ghost" size="icon-sm" :aria-label="`编辑友链：${link.title}`" @click="openEdit(link)">
-                <PencilIcon />
+                <PencilIcon :stroke-width="1.75" />
               </Button>
               <Button
                 variant="ghost"
@@ -365,13 +366,13 @@ const hasFilter = computed(
                 :aria-label="`删除友链：${link.title}`"
                 @click="confirmDelete(link)"
               >
-                <Trash2Icon />
+                <Trash2Icon :stroke-width="1.75" />
               </Button>
             </div>
           </li>
         </ul>
       </CardContent>
-      <CardFooter class="h-auto">
+      <CardFooter class="justify-end border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"

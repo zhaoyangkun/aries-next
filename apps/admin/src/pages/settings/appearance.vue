@@ -8,6 +8,7 @@ import ToggleColorMode from '@/components/custom-theme/toggle-color-mode.vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Select,
   SelectContent,
@@ -94,15 +95,34 @@ async function saveSiteAppearance() {
             <CardTitle class="text-base">站点外观</CardTitle>
             <CardDescription>公开站的 Logo、Favicon 与默认展示偏好，保存后立即生效。</CardDescription>
           </CardHeader>
-          <CardContent class="grid max-w-2xl gap-5">
+          <CardContent v-if="siteLoading" class="grid max-w-2xl gap-5" role="status" aria-label="正在加载站点外观">
+            <Skeleton v-for="index in 2" :key="index" class="h-10 w-full rounded-md" />
+          </CardContent>
+          <CardContent v-else class="grid max-w-2xl gap-5">
             <div class="grid gap-4 sm:grid-cols-2">
               <div class="grid gap-2">
                 <label for="appearance-logo" class="text-sm font-medium leading-none">Logo URL</label>
-                <Input id="appearance-logo" v-model="siteForm.logo_url" :disabled="siteLoading || siteSaving" />
+                <div class="flex items-center gap-2.5">
+                  <img
+                    v-if="siteForm.logo_url.trim()"
+                    :src="siteForm.logo_url.trim()"
+                    alt="Logo 预览"
+                    class="bg-checkerboard size-9 shrink-0 rounded-md border object-contain p-1"
+                  />
+                  <Input id="appearance-logo" v-model="siteForm.logo_url" class="flex-1" :disabled="siteSaving" />
+                </div>
               </div>
               <div class="grid gap-2">
                 <label for="appearance-favicon" class="text-sm font-medium leading-none">Favicon URL</label>
-                <Input id="appearance-favicon" v-model="siteForm.favicon_url" :disabled="siteLoading || siteSaving" />
+                <div class="flex items-center gap-2.5">
+                  <img
+                    v-if="siteForm.favicon_url.trim()"
+                    :src="siteForm.favicon_url.trim()"
+                    alt="Favicon 预览"
+                    class="bg-checkerboard size-9 shrink-0 rounded-md border object-contain p-1.5"
+                  />
+                  <Input id="appearance-favicon" v-model="siteForm.favicon_url" class="flex-1" :disabled="siteSaving" />
+                </div>
               </div>
             </div>
             <div class="grid gap-4 sm:grid-cols-2">

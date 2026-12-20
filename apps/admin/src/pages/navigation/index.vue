@@ -300,30 +300,30 @@ function targetText(item: NavigationItem) {
 </script>
 
 <template>
-  <BasicPage title="导航菜单" description="维护公开站的导航结构，最多支持两级。">
+  <BasicPage title="导航菜单" description="维护公开站的导航结构，最多支持两级。" sticky>
     <template #actions>
-      <Button variant="outline" :disabled="!orderDirty || savingOrder" @click="saveOrder">
+      <Button variant="outline" size="sm" :disabled="!orderDirty || savingOrder" @click="saveOrder">
         <LoaderCircleIcon v-if="savingOrder" class="animate-spin" />
-        <SaveIcon v-else />
+        <SaveIcon v-else :stroke-width="1.75" />
         {{ savingOrder ? '保存中…' : '保存排序' }}
       </Button>
-      <Button @click="openCreate(null)">
+      <Button size="sm" @click="openCreate(null)">
         <PlusIcon class="size-4" />
         新增菜单
       </Button>
     </template>
 
-    <Card>
-      <CardHeader v-if="orderDirty" class="border-b px-4 py-3">
-        <p class="text-xs font-medium text-amber-600 dark:text-amber-500">
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader v-if="orderDirty" class="border-b border-warning/30 bg-warning/10 px-4 py-2.5">
+        <p class="text-xs font-medium text-warning">
           顺序已修改但尚未保存，点击右上角「保存排序」生效。
         </p>
       </CardHeader>
       <CardContent class="p-0">
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 4" :key="index" class="h-12 w-full" />
+        <div v-if="loading" class="space-y-2.5 p-4">
+          <Skeleton v-for="index in 4" :key="index" class="h-14 w-full rounded-lg" />
         </div>
 
         <AppEmptyState
@@ -333,8 +333,8 @@ function targetText(item: NavigationItem) {
           description="点击「新增菜单」创建第一个导航项。"
         />
 
-        <ul v-else class="divide-y">
-          <li v-for="(node, nodeIndex) in nodes" :key="node.item.id" class="px-4 py-3">
+        <ul v-else class="divide-y divide-border/70">
+          <li v-for="(node, nodeIndex) in nodes" :key="node.item.id" class="px-4 py-3.5 transition-colors hover:bg-muted/30">
             <div class="flex items-center gap-3">
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
@@ -352,29 +352,33 @@ function targetText(item: NavigationItem) {
                 <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ targetText(node.item) }}</p>
               </div>
               <div class="flex shrink-0 items-center gap-1">
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  :disabled="nodeIndex === 0"
-                  :aria-label="`上移菜单 ${node.item.label}`"
-                  @click="moveNode(nodeIndex, -1)"
-                >
-                  <ArrowUpIcon />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  :disabled="nodeIndex === nodes.length - 1"
-                  :aria-label="`下移菜单 ${node.item.label}`"
-                  @click="moveNode(nodeIndex, 1)"
-                >
-                  <ArrowDownIcon />
-                </Button>
+                <div class="mr-1 inline-flex items-center rounded-md border border-border/70 bg-background/70 p-0.5">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="size-6"
+                    :disabled="nodeIndex === 0"
+                    :aria-label="`上移菜单 ${node.item.label}`"
+                    @click="moveNode(nodeIndex, -1)"
+                  >
+                    <ArrowUpIcon :stroke-width="1.75" class="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    class="size-6"
+                    :disabled="nodeIndex === nodes.length - 1"
+                    :aria-label="`下移菜单 ${node.item.label}`"
+                    @click="moveNode(nodeIndex, 1)"
+                  >
+                    <ArrowDownIcon :stroke-width="1.75" class="size-3.5" />
+                  </Button>
+                </div>
                 <Button variant="ghost" size="icon-sm" :aria-label="`为 ${node.item.label} 添加子菜单`" @click="openCreate(node.item.id)">
-                  <PlusIcon />
+                  <PlusIcon :stroke-width="1.75" />
                 </Button>
                 <Button variant="ghost" size="icon-sm" :aria-label="`编辑菜单 ${node.item.label}`" @click="openEdit(node.item)">
-                  <PencilIcon />
+                  <PencilIcon :stroke-width="1.75" />
                 </Button>
                 <Button
                   variant="ghost"
@@ -383,16 +387,16 @@ function targetText(item: NavigationItem) {
                   :aria-label="`删除菜单 ${node.item.label}`"
                   @click="confirmDelete(node.item)"
                 >
-                  <Trash2Icon />
+                  <Trash2Icon :stroke-width="1.75" />
                 </Button>
               </div>
             </div>
 
-            <ul v-if="node.children.length" class="mt-2 space-y-1.5 border-l pl-4">
+            <ul v-if="node.children.length" class="mt-2.5 space-y-1.5 border-l border-border/80 pl-4">
               <li
                 v-for="(child, childIndex) in node.children"
                 :key="child.id"
-                class="flex items-center gap-3 rounded-md border bg-muted/30 px-3 py-2"
+                class="flex items-center gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 transition-colors hover:bg-muted/45"
               >
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-2">
@@ -410,26 +414,30 @@ function targetText(item: NavigationItem) {
                   <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ targetText(child) }}</p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    :disabled="childIndex === 0"
-                    :aria-label="`上移子菜单 ${child.label}`"
-                    @click="moveChild(nodeIndex, childIndex, -1)"
-                  >
-                    <ArrowUpIcon />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    :disabled="childIndex === node.children.length - 1"
-                    :aria-label="`下移子菜单 ${child.label}`"
-                    @click="moveChild(nodeIndex, childIndex, 1)"
-                  >
-                    <ArrowDownIcon />
-                  </Button>
+                  <div class="mr-1 inline-flex items-center rounded-md border border-border/70 bg-background/70 p-0.5">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      class="size-6"
+                      :disabled="childIndex === 0"
+                      :aria-label="`上移子菜单 ${child.label}`"
+                      @click="moveChild(nodeIndex, childIndex, -1)"
+                    >
+                      <ArrowUpIcon :stroke-width="1.75" class="size-3.5" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      class="size-6"
+                      :disabled="childIndex === node.children.length - 1"
+                      :aria-label="`下移子菜单 ${child.label}`"
+                      @click="moveChild(nodeIndex, childIndex, 1)"
+                    >
+                      <ArrowDownIcon :stroke-width="1.75" class="size-3.5" />
+                    </Button>
+                  </div>
                   <Button variant="ghost" size="icon-sm" :aria-label="`编辑子菜单 ${child.label}`" @click="openEdit(child)">
-                    <PencilIcon />
+                    <PencilIcon :stroke-width="1.75" />
                   </Button>
                   <Button
                     variant="ghost"
@@ -438,7 +446,7 @@ function targetText(item: NavigationItem) {
                     :aria-label="`删除子菜单 ${child.label}`"
                     @click="confirmDelete(child)"
                   >
-                    <Trash2Icon />
+                    <Trash2Icon :stroke-width="1.75" />
                   </Button>
                 </div>
               </li>

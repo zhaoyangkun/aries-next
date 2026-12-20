@@ -65,9 +65,9 @@ const deleteConfirmOpen = ref(false)
 const pendingDelete = ref<CustomPage | null>(null)
 const deleting = ref(false)
 
-const statusMeta: Record<PageStatus, { label: string, variant: 'default' | 'secondary' }> = {
+const statusMeta: Record<PageStatus, { label: string, variant: 'success' | 'secondary' }> = {
   draft: { label: '草稿', variant: 'secondary' },
-  published: { label: '已发布', variant: 'default' },
+  published: { label: '已发布', variant: 'success' },
 }
 
 async function loadPages() {
@@ -204,22 +204,22 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
 </script>
 
 <template>
-  <BasicPage title="页面管理" description="管理自定义页面（关于、友链说明等），发布后可在公开站访问。">
+  <BasicPage title="页面管理" description="管理自定义页面（关于、友链说明等），发布后可在公开站访问。" sticky>
     <template #actions>
-      <Button @click="openCreate">
+      <Button size="sm" @click="openCreate">
         <PlusIcon class="size-4" />
         新增页面
       </Button>
     </template>
 
-    <Card>
-      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader class="flex flex-col gap-3 border-b p-3 sm:p-4 lg:flex-row lg:items-center">
         <div class="relative w-full max-w-xs flex-1">
           <SearchIcon class="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             v-model="keyword"
             placeholder="搜索标题或 Slug"
-            class="h-8 pl-8 text-sm"
+            class="h-9 pl-8 text-sm"
             @keyup.enter="page = 1; loadPages()"
           />
         </div>
@@ -234,8 +234,8 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
       <CardContent class="p-0">
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-12 w-full" />
+        <div v-if="loading" class="space-y-2.5 p-4">
+          <Skeleton v-for="index in 5" :key="index" class="h-14 w-full rounded-lg" />
         </div>
 
         <AppEmptyState
@@ -245,27 +245,28 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
           :description="hasFilter ? '尝试修改关键词或切换状态筛选。' : '点击「新增页面」创建第一个页面。'"
         />
 
-        <ul v-else class="divide-y">
+        <ul v-else class="divide-y divide-border/70">
           <li
             v-for="item in pages"
             :key="item.id"
-            class="flex items-center gap-3 px-4 py-3"
+            class="flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/45"
           >
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-sm font-medium">{{ item.title }}</span>
                 <Badge :variant="statusMeta[item.status].variant">
+                  <span v-if="item.status === 'published'" class="mr-1 size-1.5 rounded-full bg-current" />
                   {{ statusMeta[item.status].label }}
                 </Badge>
-                <Badge variant="outline" class="font-mono">/{{ item.slug }}</Badge>
+                <Badge variant="outline" class="font-mono text-xs">/{{ item.slug }}</Badge>
               </div>
-              <p class="mt-1 text-xs text-muted-foreground">
+              <p class="mt-1 text-xs tabular-nums text-muted-foreground">
                 排序 {{ item.sort_order }} · 更新于 {{ formatTime(item.updated_at) }}
               </p>
             </div>
             <div class="flex shrink-0 items-center gap-1">
               <Button variant="ghost" size="icon-sm" :aria-label="`编辑页面：${item.title}`" @click="openEdit(item)">
-                <PencilIcon />
+                <PencilIcon :stroke-width="1.75" />
               </Button>
               <Button
                 variant="ghost"
@@ -274,13 +275,13 @@ const hasFilter = computed(() => status.value !== 'all' || Boolean(keyword.value
                 :aria-label="`删除页面：${item.title}`"
                 @click="confirmDelete(item)"
               >
-                <Trash2Icon />
+                <Trash2Icon :stroke-width="1.75" />
               </Button>
             </div>
           </li>
         </ul>
       </CardContent>
-      <CardFooter class="h-auto">
+      <CardFooter class="justify-end border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"

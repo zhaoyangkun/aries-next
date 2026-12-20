@@ -166,29 +166,30 @@ async function handleDelete() {
 </script>
 
 <template>
-  <BasicPage title="日志" description="记录短内容时间线，私密日志仅管理端可见。">
+  <BasicPage title="日志" description="记录短内容时间线，私密日志仅管理端可见。" sticky>
     <template #actions>
-      <Button @click="openCreate">
+      <Button size="sm" @click="openCreate">
         <PlusIcon class="size-4" />
         写日志
       </Button>
     </template>
 
-    <Card>
-      <CardHeader class="flex flex-col gap-4 lg:flex-row lg:items-center">
-        <Tabs :model-value="visibility" class="lg:ml-auto" @update:model-value="handleFilterChange">
-          <TabsList class="w-full lg:w-auto">
-            <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
-            <TabsTrigger class="flex-1 lg:flex-none" value="public">公开</TabsTrigger>
-            <TabsTrigger class="flex-1 lg:flex-none" value="private">私密</TabsTrigger>
+    <Card class="gap-0 overflow-hidden py-0 shadow-2xs">
+      <CardHeader class="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:p-4">
+        <p class="text-xs text-muted-foreground tabular-nums">共 {{ total }} 条记录</p>
+        <Tabs :model-value="visibility" class="sm:ml-auto" @update:model-value="handleFilterChange">
+          <TabsList class="w-full sm:w-auto">
+            <TabsTrigger class="flex-1 sm:flex-none" value="all">全部</TabsTrigger>
+            <TabsTrigger class="flex-1 sm:flex-none" value="public">公开</TabsTrigger>
+            <TabsTrigger class="flex-1 sm:flex-none" value="private">私密</TabsTrigger>
           </TabsList>
         </Tabs>
       </CardHeader>
       <CardContent class="p-0">
         <p v-if="error" class="border-b px-4 py-3 text-sm text-destructive">{{ error }}</p>
 
-        <div v-if="loading" class="space-y-2 p-4">
-          <Skeleton v-for="index in 5" :key="index" class="h-16 w-full" />
+        <div v-if="loading" class="space-y-3 p-5">
+          <Skeleton v-for="index in 4" :key="index" class="h-24 w-full rounded-lg" />
         </div>
 
         <AppEmptyState
@@ -198,27 +199,27 @@ async function handleDelete() {
           :description="visibility === 'all' ? '点击「写日志」记录第一条想法。' : '切换可见性筛选试试。'"
         />
 
-        <!-- 时间线式列表：左侧节点线 + 右侧内容卡片 -->
-        <ol v-else class="relative space-y-0 px-4 py-2">
+        <!-- 时间线式列表：左侧柔环节点 + 右侧精致卡片 -->
+        <ol v-else class="relative space-y-0 px-5 py-5 sm:px-6">
           <li
             v-for="journal in journals"
             :key="journal.id"
-            class="relative border-l pb-6 pl-6 last:pb-2"
+            class="group relative border-l border-border/80 pb-6 pl-6 last:pb-1"
           >
-            <span class="absolute -left-[5px] top-2 size-2.5 rounded-full border-2 border-background bg-primary" />
+            <span class="absolute -left-[5.5px] top-1.5 size-2.5 rounded-full bg-primary ring-4 ring-background transition-transform group-hover:scale-110" />
             <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <time class="tabular-nums">{{ formatTime(journal.created_at) }}</time>
+              <time class="font-medium tabular-nums">{{ formatTime(journal.created_at) }}</time>
               <Badge v-if="journal.visibility === 'private'" variant="secondary">
                 <LockIcon class="mr-1 size-3" />
                 私密
               </Badge>
-              <Badge v-else variant="outline">
+              <Badge v-else variant="success">
                 <GlobeIcon class="mr-1 size-3" />
                 公开
               </Badge>
-              <span class="ml-auto flex items-center gap-1">
+              <span class="ml-auto flex items-center gap-1 opacity-80 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
                 <Button variant="ghost" size="icon-sm" :aria-label="`编辑日志 #${journal.id}`" @click="openEdit(journal)">
-                  <PencilIcon />
+                  <PencilIcon :stroke-width="1.75" />
                 </Button>
                 <Button
                   variant="ghost"
@@ -227,18 +228,18 @@ async function handleDelete() {
                   :aria-label="`删除日志 #${journal.id}`"
                   @click="confirmDelete(journal)"
                 >
-                  <Trash2Icon />
+                  <Trash2Icon :stroke-width="1.75" />
                 </Button>
               </span>
             </div>
             <div
-              class="prose prose-sm mt-2 max-w-none rounded-md border bg-muted/30 p-3 text-sm dark:prose-invert"
+              class="prose prose-sm mt-2 max-w-none rounded-lg border border-border/80 bg-muted/25 p-3.5 text-sm shadow-2xs transition-colors group-hover:border-border group-hover:bg-muted/35 dark:prose-invert"
               v-html="journal.content_html || journal.content_markdown"
             />
           </li>
         </ol>
       </CardContent>
-      <CardFooter class="h-auto">
+      <CardFooter class="justify-end border-t px-4 py-3">
         <AppDataTablePagination
           v-model:page="page"
           v-model:page-size="pageSize"
