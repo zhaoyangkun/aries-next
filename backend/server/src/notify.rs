@@ -126,7 +126,7 @@ pub async fn enqueue_comment_notifications(
     }
 }
 
-/// 解析评论目标的展示标题与公开绝对 URL（文章 `/articles/{slug}`、页面 `/custom/{slug}`）。
+/// 解析评论目标的展示标题与带评论锚点的公开绝对 URL（文章 `/articles/{slug}#comment-{id}`、页面 `/custom/{slug}#comment-{id}`）。
 async fn resolve_target(
     state: &AppState,
     comment: &Comment,
@@ -141,15 +141,18 @@ async fn resolve_target(
             .map(|article| {
                 (
                     article.title,
-                    format!("{site_url}/articles/{}", article.slug),
+                    format!(
+                        "{site_url}/articles/{}#comment-{}",
+                        article.slug, comment.id
+                    ),
                 )
             }),
-        CommentTargetType::Page => state
-            .pages
-            .find(comment.target_id)
-            .await
-            .ok()?
-            .map(|page| (page.title, format!("{site_url}/custom/{}", page.slug))),
+        CommentTargetType::Page => state.pages.find(comment.target_id).await.ok()?.map(|page| {
+            (
+                page.title,
+                format!("{site_url}/custom/{}#comment-{}", page.slug, comment.id),
+            )
+        }),
         CommentTargetType::Link => None,
     }
 }

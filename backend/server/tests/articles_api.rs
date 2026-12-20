@@ -1054,6 +1054,43 @@ impl aries_core::comments::CommentRepository for StubCommentRepository {
     async fn delete(&self, _: i64) -> Result<(), aries_core::comments::CommentError> {
         Err(aries_core::comments::CommentError::StoreUnavailable)
     }
+    async fn set_pinned(
+        &self,
+        _: i64,
+        _: bool,
+    ) -> Result<aries_core::comments::Comment, aries_core::comments::CommentError> {
+        Err(aries_core::comments::CommentError::StoreUnavailable)
+    }
+    async fn batch_change_status(
+        &self,
+        _: &[i64],
+        _: aries_core::comments::CommentStatus,
+        _: i64,
+        _: Option<String>,
+    ) -> Result<aries_core::comments::BatchCommentActionResult, aries_core::comments::CommentError>
+    {
+        Err(aries_core::comments::CommentError::StoreUnavailable)
+    }
+    async fn batch_delete(
+        &self,
+        _: &[i64],
+    ) -> Result<aries_core::comments::BatchCommentActionResult, aries_core::comments::CommentError>
+    {
+        Err(aries_core::comments::CommentError::StoreUnavailable)
+    }
+    async fn purge_by_status(
+        &self,
+        _: aries_core::comments::CommentStatus,
+    ) -> Result<i64, aries_core::comments::CommentError> {
+        Err(aries_core::comments::CommentError::StoreUnavailable)
+    }
+    async fn toggle_like(
+        &self,
+        _: i64,
+        _: &str,
+    ) -> Result<aries_core::comments::CommentLikeResult, aries_core::comments::CommentError> {
+        Err(aries_core::comments::CommentError::StoreUnavailable)
+    }
     async fn count_approved(
         &self,
         _: aries_core::comments::CommentTargetType,

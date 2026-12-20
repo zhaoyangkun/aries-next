@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use common::TestApp;
 
 /// 期望的公开字段集合：与 `PublicSiteResponse` 一一对应，新增内部配置默认不得出现。
-const PUBLIC_SITE_KEYS: [&str; 9] = [
+const PUBLIC_SITE_KEYS: [&str; 10] = [
+    "comment_policy",
     "created_at",
     "default_cover_url",
     "icp_text",
@@ -127,13 +128,15 @@ async fn public_site_reflects_admin_updates_but_hides_internal_fields() -> anyho
         ensure!(body["police_text"] == "京公网安备11010502000000号");
         ensure!(body["default_cover_url"] == "https://cdn.example.com/cover.jpg");
 
-        // 分页与评论策略属内部配置，绝不外泄（字段集合已由 get_public_site 精确校验，
+        // 公开评论策略供前端决定是否隐藏评论表单或展示审核提示。
+        ensure!(body["comment_policy"] == "moderated");
+
+        // 分页与内部元数据绝不外泄（字段集合已由 get_public_site 精确校验，
         // 这里再显式点名防回归）。
         for key in [
             "page_size_index",
             "page_size_archive",
             "page_size_search",
-            "comment_policy",
             "comments_per_page",
             "updated_at",
         ] {

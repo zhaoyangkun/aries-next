@@ -1526,9 +1526,17 @@ paths:
           - integer
           - 'null'
           format: int64
+      - name: ai_risk
+        in: path
+        description: 按 AI 审核风险筛选：`safe` / `suspicious` / `spam`。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
       - name: keyword
         in: path
-        description: 对内容 Markdown 与评论者名称做模糊匹配。
+        description: 对内容 Markdown、评论者名称与访客邮箱做模糊匹配。
         required: true
         schema:
           type:
@@ -1543,6 +1551,165 @@ paths:
                 $ref: '#/components/schemas/CommentPageResponse'
         '400':
           description: status / target_type 参数非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无评论审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/comments/batch-delete:
+    post:
+      tags:
+      - Admin Comments
+      summary: 批量永久删除评论
+      description: 单次最多 100 条；仅对处于 `recycled` 状态的评论生效，其余计入 `skipped`。
+      operationId: batchDeleteComments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchCommentDeleteRequest'
+        required: true
+      responses:
+        '200':
+          description: 批量删除完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchCommentActionResponse'
+        '400':
+          description: ID 列表为空或超限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无评论审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/comments/batch-status:
+    post:
+      tags:
+      - Admin Comments
+      summary: 批量修改评论状态
+      description: 单次最多 100 条；遵循 core 状态机，不允许迁移的条目自动计入 `skipped` 而非整批失败。
+      operationId: batchChangeCommentStatus
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BatchCommentStatusRequest'
+        required: true
+      responses:
+        '200':
+          description: 批量操作完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BatchCommentActionResponse'
+        '400':
+          description: ID 列表为空/超限或状态非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无评论审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/comments/preview:
+    post:
+      tags:
+      - Admin Comments
+      summary: 管理员回复 Markdown 预览
+      operationId: previewAdminComment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCommentPreviewRequest'
+        required: true
+      responses:
+        '200':
+          description: 预览 HTML
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminCommentPreviewResponse'
+        '400':
+          description: 内容超长（INVALID_COMMENT_CONTENT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无评论审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/comments/purge:
+    post:
+      tags:
+      - Admin Comments
+      summary: 清空垃圾评论或回收站
+      description: 永久清除全部 `spam` 或 `recycled` 评论，其余状态返回 400。
+      operationId: purgeComments
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurgeCommentsRequest'
+        required: true
+      responses:
+        '200':
+          description: 清空完成
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeCommentsResponse'
+        '400':
+          description: status 非法（仅允许 spam/recycled）
           content:
             application/json:
               schema:
@@ -1645,12 +1812,66 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/comments/{id}/pin:
+    patch:
+      tags:
+      - Admin Comments
+      summary: 置顶或取消置顶评论
+      description: 仅允许置顶根评论（非回复），子评论返回 400。置顶评论将在展示端排在最前。
+      operationId: pinComment
+      parameters:
+      - name: id
+        in: path
+        description: 评论 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PinCommentRequest'
+        required: true
+      responses:
+        '200':
+          description: 置顶状态已更新
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CommentResponse'
+        '400':
+          description: 子评论不可置顶
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无评论审核权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 评论不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/comments/{id}/reply:
     post:
       tags:
       - Admin Comments
       summary: 管理员回复评论
-      description: Markdown 渲染并 Sanitize 后返回，状态直接为 `approved` 并公开，署名取操作管理员的展示名。
+      description: Markdown 渲染并 Sanitize 后返回，状态直接为 `approved` 并公开，署名取操作管理员的展示名。若 `approve_parent = true` 且原评论处于 `pending` 状态，将同时审核通过原评论。
       operationId: replyToComment
       parameters:
       - name: id
@@ -1664,7 +1885,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ReplyCommentRequest'
+              $ref: '#/components/schemas/AdminReplyCommentRequest'
         required: true
       responses:
         '201':
@@ -1704,7 +1925,7 @@ paths:
       tags:
       - Admin Comments
       summary: 评论审核（状态变更）
-      description: 状态转换遵循 core 状态机：pending → approved/rejected/spam；approved/rejected/spam → recycled；recycled → approved（恢复并公开）。非法转换返回 409 `INVALID_COMMENT_TRANSITION`。
+      description: 状态转换遵循 core 状态机：pending → approved/rejected/spam；approved/rejected/spam 之间可互相纠偏或移入 recycled；recycled → approved（恢复并公开）。非法转换返回 409 `INVALID_COMMENT_TRANSITION`。
       operationId: changeCommentStatus
       parameters:
       - name: id
@@ -5939,6 +6160,14 @@ paths:
           - 'null'
           format: int32
           minimum: 0
+      - name: sort
+        in: path
+        description: 根评论排序：`oldest`（默认，按时间升序）或 `newest`（按时间降序）；置顶评论始终位于最前。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
       responses:
         '200':
           description: 已批准评论树分页
@@ -6118,12 +6347,78 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/public/comments/preview:
+    post:
+      tags:
+      - Public Comments
+      summary: 评论 Markdown 实时预览
+      description: 使用与真实发表完全一致的服务端 Comrak + Ammonia 管线渲染评论预览 HTML，空白输入返回空字符串，超长返回 400 `INVALID_COMMENT_CONTENT`。
+      operationId: previewPublicComment
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublicCommentPreviewRequest'
+        required: true
+      responses:
+        '200':
+          description: 渲染结果（no-store）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCommentPreviewResponse'
+        '400':
+          description: 内容超长（INVALID_COMMENT_CONTENT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 请求过于频繁（RATE_LIMITED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/comments/{id}/like:
+    post:
+      tags:
+      - Public Comments
+      summary: 评论点赞/取消点赞
+      description: 按客户端指纹 SHA-256 去重切换点赞状态（已赞则取消，未赞则加一）。仅允许操作 `approved` 状态的评论，其余返回 404。同一客户端 60 秒最多 30 次。
+      operationId: toggleCommentLike
+      parameters:
+      - name: id
+        in: path
+        description: 评论 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 点赞状态已更新（no-store）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCommentLikeResponse'
+        '404':
+          description: 评论不存在或未公开（COMMENT_NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 操作过于频繁（RATE_LIMITED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/public/comments/{id}/replies:
     post:
       tags:
       - Public Comments
       summary: 访客回复评论
-      description: 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复回复时新评论挂到同一根下，保持两级展示。校验、限流与策略规则同 `POST /api/public/comments`。
+      description: 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流与策略规则同 `POST /api/public/comments`。
       operationId: replyComment
       parameters:
       - name: id
@@ -6153,7 +6448,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
-          description: 站点评论已关闭（COMMENTS_CLOSED）
+          description: 站点或文章评论已关闭（COMMENTS_CLOSED）
           content:
             application/json:
               schema:
@@ -6367,6 +6662,14 @@ paths:
           - 'null'
           format: int32
           minimum: 0
+      - name: sort
+        in: path
+        description: 根评论排序：`oldest`（默认，按时间升序）或 `newest`（按时间降序）；置顶评论始终位于最前。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
       responses:
         '200':
           description: 已批准评论树分页
@@ -6583,6 +6886,33 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
+    AdminCommentPreviewRequest:
+      type: object
+      required:
+      - content
+      properties:
+        content:
+          type: string
+          description: 待预览的回复 Markdown（最多 2000 字符）。
+    AdminCommentPreviewResponse:
+      type: object
+      required:
+      - html
+      properties:
+        html:
+          type: string
+          description: 服务端渲染并 Sanitize 后的 HTML。
+    AdminReplyCommentRequest:
+      type: object
+      required:
+      - content_markdown
+      properties:
+        approve_parent:
+          type: boolean
+          description: 若被回复评论处于 `pending` 状态且设为 `true`，回复时一并将其审核通过。
+        content_markdown:
+          type: string
+          description: Markdown 源文本，长度 1–2000 字符。
     AiModelsResponse:
       type: object
       title: AiModelsResponse
@@ -6947,6 +7277,51 @@ components:
         total:
           type: integer
           format: int64
+    BatchCommentActionResponse:
+      type: object
+      required:
+      - affected
+      - skipped
+      properties:
+        affected:
+          type: integer
+          format: int64
+          description: 实际生效的条数。
+        skipped:
+          type: integer
+          format: int64
+          description: 因状态不允许或不存在而跳过的条数。
+    BatchCommentDeleteRequest:
+      type: object
+      required:
+      - ids
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: 目标评论 ID 列表（1–100 条，仅 `recycled` 评论生效）。
+    BatchCommentStatusRequest:
+      type: object
+      required:
+      - ids
+      - status
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: 目标评论 ID 列表（1–100 条）。
+        reason:
+          type:
+          - string
+          - 'null'
+          description: 可选审核备注。
+        status:
+          type: string
+          description: 目标状态：`approved` / `rejected` / `spam` / `recycled`。
     BatchDeleteMediaRequest:
       type: object
       properties:
@@ -7113,7 +7488,11 @@ components:
       - total
       - page
       - page_size
+      - counts
       properties:
+        counts:
+          $ref: '#/components/schemas/CommentStatusCountsResponse'
+          description: 全局各状态评论计数（不受当前 status 筛选限制）。
         items:
           type: array
           items:
@@ -7143,6 +7522,8 @@ components:
       - content_html
       - status
       - is_admin_reply
+      - is_pinned
+      - like_count
       - created_at
       - updated_at
       properties:
@@ -7171,6 +7552,11 @@ components:
           type:
           - string
           - 'null'
+        avatar_url:
+          type:
+          - string
+          - 'null'
+          description: 访客 Cravatar 头像 URL（管理员回复为 null）。
         content_html:
           type: string
           description: 服务端 Comrak 渲染并 Sanitize 后的 HTML，可安全直出。
@@ -7179,21 +7565,40 @@ components:
         created_at:
           type: string
           format: date-time
+          description: 创建时间（RFC 3339）。
         id:
           type: integer
           format: int64
         is_admin_reply:
           type: boolean
+        is_pinned:
+          type: boolean
+          description: 是否由博主置顶（仅根评论可置顶）。
+        like_count:
+          type: integer
+          format: int64
+          description: 公开端点赞计数。
         moderated_at:
           type:
           - string
           - 'null'
           format: date-time
+          description: 审核时间（RFC 3339）。
         moderation_reason:
           type:
           - string
           - 'null'
           description: 审核备注（状态变更时可选填写）。
+        parent_author_name:
+          type:
+          - string
+          - 'null'
+          description: 被回复父评论的作者昵称（根评论或父评论已删时为 null）。
+        parent_content_snippet:
+          type:
+          - string
+          - 'null'
+          description: 被回复父评论的内容摘要（最多 140 字）。
         parent_id:
           type:
           - integer
@@ -7212,12 +7617,23 @@ components:
         target_id:
           type: integer
           format: int64
+        target_slug:
+          type:
+          - string
+          - 'null'
+          description: 所属文章或页面的 Slug（便于拼接前台直达链接）。
+        target_title:
+          type:
+          - string
+          - 'null'
+          description: 所属文章或页面的标题（未匹配或已删时为 null）。
         target_type:
           type: string
           description: 评论目标类型：`article` / `page` / `link`。
         updated_at:
           type: string
           format: date-time
+          description: 更新时间（RFC 3339）。
     CommentStats:
       type: object
       title: CommentStats
@@ -7239,6 +7655,35 @@ components:
           type: integer
           format: int64
           description: 全部评论数。
+    CommentStatusCountsResponse:
+      type: object
+      description: 各状态评论总计数（未软删），供管理端状态 Tab 角标展示。
+      required:
+      - all
+      - pending
+      - approved
+      - rejected
+      - spam
+      - recycled
+      properties:
+        all:
+          type: integer
+          format: int64
+        approved:
+          type: integer
+          format: int64
+        pending:
+          type: integer
+          format: int64
+        recycled:
+          type: integer
+          format: int64
+        rejected:
+          type: integer
+          format: int64
+        spam:
+          type: integer
+          format: int64
     CommitImportRequest:
       type: object
       properties:
@@ -8805,6 +9250,14 @@ components:
           type: integer
           format: int64
           description: 当前数据库全部连接数。
+    PinCommentRequest:
+      type: object
+      required:
+      - is_pinned
+      properties:
+        is_pinned:
+          type: boolean
+          description: true 置顶，false 取消置顶。
     PreviewArticleRequest:
       type: object
       required:
@@ -9095,12 +9548,26 @@ components:
             type: string
             description: 初始状态：`pending`（需审核）或 `approved`（自动通过），取决于站点评论策略。
       description: 提交成功的响应：附带当前 status，前端据此提示「待审核」。
+    PublicCommentLikeResponse:
+      type: object
+      required:
+      - liked
+      - like_count
+      properties:
+        like_count:
+          type: integer
+          format: int64
+          description: 最新点赞总数。
+        liked:
+          type: boolean
+          description: 当前客户端指纹是否处于已点赞状态。
     PublicCommentPageResponse:
       type: object
-      description: 已批准评论树分页；分页只作用于根评论，`total` 为根评论总数。
+      description: 已批准评论树分页；分页只作用于根评论，`total` 为根评论总数，`total_comments` 为全部已批准评论（根评论 + 回复）总数。
       required:
       - items
       - total
+      - total_comments
       - page
       - page_size
       properties:
@@ -9119,6 +9586,27 @@ components:
         total:
           type: integer
           format: int64
+          description: 根评论总数（用于分页）。
+        total_comments:
+          type: integer
+          format: int64
+          description: 全部已批准评论总数（根评论 + 回复，与文章卡片评论数一致）。
+    PublicCommentPreviewRequest:
+      type: object
+      required:
+      - content
+      properties:
+        content:
+          type: string
+          description: 待预览的 Markdown 原文（最多 2000 字符）。
+    PublicCommentPreviewResponse:
+      type: object
+      required:
+      - html
+      properties:
+        html:
+          type: string
+          description: 服务端 Comrak 渲染并 Sanitize 后的 HTML，与真实发布效果完全一致。
     PublicCommentResponse:
       type: object
       description: |-
@@ -9130,6 +9618,8 @@ components:
       - nickname
       - content_html
       - is_admin
+      - is_pinned
+      - like_count
       - created_at
       - children
       properties:
@@ -9149,11 +9639,19 @@ components:
         created_at:
           type: string
           format: date-time
+          description: 创建时间（RFC 3339）。
         id:
           type: integer
           format: int64
         is_admin:
           type: boolean
+        is_pinned:
+          type: boolean
+          description: 是否为博主置顶评论（仅根评论可置顶）。
+        like_count:
+          type: integer
+          format: int64
+          description: 点赞总数。
         nickname:
           type: string
         parent_id:
@@ -9161,7 +9659,12 @@ components:
           - integer
           - 'null'
           format: int64
-          description: 直接父评论 ID；根评论为 null。回复的回复平铺在同一根下，保持两级展示。
+          description: 直接父评论 ID；根评论为 null。回复的回复在展示层仍平铺于同一根下，但保留真实父 ID 以标明被回复者。
+        reply_to_nickname:
+          type:
+          - string
+          - 'null'
+          description: 被回复者昵称：仅当回复的是另一条子回复（`parent_id != root_id`）时返回，前端渲染为「回复 @昵称」。
         website:
           type:
           - string
@@ -9308,7 +9811,7 @@ components:
         created_at:
           type: string
           format: date-time
-          description: 创建时间。
+          description: 创建时间（RFC 3339）。
         id:
           type: integer
           format: int64
@@ -9410,7 +9913,7 @@ components:
         updated_at:
           type: string
           format: date-time
-          description: 最近更新时间。
+          description: 最近更新时间（RFC 3339）。
     PublicPhotoResponse:
       type: object
       description: 公开照片墙条目：跨相册平铺，字段已含解析后的媒体 URL/尺寸与分类名。
@@ -9466,8 +9969,12 @@ components:
       - police_text
       - default_cover_url
       - social_links
+      - comment_policy
       - created_at
       properties:
+        comment_policy:
+          type: string
+          description: 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。
         created_at:
           type: string
           format: date-time
@@ -9528,6 +10035,23 @@ components:
           type: string
         slug:
           type: string
+    PurgeCommentsRequest:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          description: 仅支持 `spam` 或 `recycled`。
+    PurgeCommentsResponse:
+      type: object
+      required:
+      - deleted
+      properties:
+        deleted:
+          type: integer
+          format: int64
+          description: 已清空的评论数。
     RelatedArticleResponse:
       type: object
       required:
@@ -9804,7 +10328,7 @@ components:
         expires_at:
           type: string
           format: date-time
-          description: Session 过期时间（UTC）。
+          description: Session 过期时间（UTC，RFC 3339）。
         user:
           $ref: '#/components/schemas/UserResponse'
           description: 当前 User 视图。

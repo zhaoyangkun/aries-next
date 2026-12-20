@@ -80,14 +80,18 @@ impl CommentStatus {
     }
 
     /// 状态转换规则：
-    /// - pending → approved/rejected/spam
-    /// - approved/rejected/spam → recycled
-    /// - recycled → approved（恢复）
+    /// - pending → approved/rejected/spam（待审必须给出审核结论，不能直接回收）
+    /// - approved/rejected/spam 之间允许互相纠偏（如 AI 误判垃圾可直接恢复为 approved）
+    /// - approved/rejected/spam → recycled（移入回收站）
+    /// - recycled → approved（恢复并公开）
+    /// - 禁止原地迁移以及退回 pending
     pub const fn can_transition_to(self, target: Self) -> bool {
         matches!(
             (self, target),
             (Self::Pending, Self::Approved | Self::Rejected | Self::Spam)
-                | (Self::Approved | Self::Rejected | Self::Spam, Self::Recycled)
+                | (Self::Approved, Self::Rejected | Self::Spam | Self::Recycled)
+                | (Self::Rejected, Self::Approved | Self::Spam | Self::Recycled)
+                | (Self::Spam, Self::Approved | Self::Rejected | Self::Recycled)
                 | (Self::Recycled, Self::Approved)
         )
     }
@@ -198,6 +202,18 @@ pub struct Comment {
     pub ai_risk: Option<AiRisk>,
     pub ai_reason: Option<String>,
     pub ai_confidence: Option<f32>,
+    /// 是否由博主置顶（仅根评论允许置顶）。
+    pub is_pinned: bool,
+    /// 公开端点赞计数（由 `comment_likes` 事务同步维护）。
+    pub like_count: i64,
+    /// 关联目标（文章/页面）的标题，仅管理端富查询填充。
+    pub target_title: Option<String>,
+    /// 关联目标（文章/页面）的 Slug，仅管理端富查询填充。
+    pub target_slug: Option<String>,
+    /// 被回复父评论的作者昵称，仅管理端富查询填充。
+    pub parent_author_name: Option<String>,
+    /// 被回复父评论的内容摘要（最多 140 字符），仅管理端富查询填充。
+    pub parent_content_snippet: Option<String>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -251,16 +267,47 @@ pub struct CommentListQuery {
     pub target_type: Option<CommentTargetType>,
     pub target_id: Option<i64>,
     pub status: Option<CommentStatus>,
+    pub ai_risk: Option<AiRisk>,
     pub keyword: Option<String>,
 }
 
-/// 分页评论列表。
+/// 管理端各状态评论计数（未软删评论按 status 分组统计）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CommentStatusCounts {
+    pub all: i64,
+    pub pending: i64,
+    pub approved: i64,
+    pub rejected: i64,
+    pub spam: i64,
+    pub recycled: i64,
+}
+
+/// 分页评论列表（附带全局各状态计数供管理端 Tab 角标渲染）。
 #[derive(Debug, Clone)]
 pub struct CommentPage {
     pub items: Vec<Comment>,
     pub total: i64,
     pub page: u32,
     pub page_size: u32,
+    pub counts: CommentStatusCounts,
+}
+
+/// 管理端批量操作结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BatchCommentActionResult {
+    /// 实际生效的条数。
+    pub affected: i64,
+    /// 因状态不合法或不存在而跳过的条数。
+    pub skipped: i64,
+}
+
+/// 公开端评论点赞切换结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommentLikeResult {
+    /// 当前客户端指纹是否处于已点赞状态。
+    pub liked: bool,
+    /// 最新点赞总数。
+    pub like_count: i64,
 }
 
 /// Dashboard 聚合数据。
@@ -404,6 +451,34 @@ pub trait CommentRepository: Send + Sync {
     /// 物理删除评论（仅 recycled 状态允许）。
     async fn delete(&self, comment_id: i64) -> Result<(), CommentError>;
 
+    /// 设置/取消根评论置顶；非根评论返回 `CommentError::Validation`。
+    async fn set_pinned(&self, comment_id: i64, is_pinned: bool) -> Result<Comment, CommentError>;
+
+    /// 批量变更评论状态：按状态机过滤合法条目并同事务重建受影响文章的评论数。
+    async fn batch_change_status(
+        &self,
+        comment_ids: &[i64],
+        new_status: CommentStatus,
+        moderator_id: i64,
+        reason: Option<String>,
+    ) -> Result<BatchCommentActionResult, CommentError>;
+
+    /// 批量物理删除回收站评论（仅 recycled 条目生效，其余计入 skipped）。
+    async fn batch_delete(
+        &self,
+        comment_ids: &[i64],
+    ) -> Result<BatchCommentActionResult, CommentError>;
+
+    /// 清空指定状态评论（仅允许 `spam` 与 `recycled`）。
+    async fn purge_by_status(&self, status: CommentStatus) -> Result<i64, CommentError>;
+
+    /// 公开评论点赞切换：按客户端指纹去重并同步更新 `like_count`。
+    async fn toggle_like(
+        &self,
+        comment_id: i64,
+        fingerprint_hash: &str,
+    ) -> Result<CommentLikeResult, CommentError>;
+
     /// 统计指定 Target 的已批准评论数。
     async fn count_approved(
         &self,
@@ -478,21 +553,7 @@ mod tests {
     }
 
     #[test]
-    fn comment_status_machine_rejects_self_and_cross_verdict_transitions() {
-        // 已审核结论之间不允许互转（含原地迁移）。
-        for from in [
-            CommentStatus::Approved,
-            CommentStatus::Rejected,
-            CommentStatus::Spam,
-        ] {
-            for to in [
-                CommentStatus::Approved,
-                CommentStatus::Rejected,
-                CommentStatus::Spam,
-            ] {
-                assert!(!from.can_transition_to(to));
-            }
-        }
+    fn comment_status_machine_rejects_self_and_illegal_transitions() {
         // 任何状态都不允许原地迁移。
         for status in [
             CommentStatus::Pending,
@@ -503,8 +564,20 @@ mod tests {
         ] {
             assert!(!status.can_transition_to(status));
         }
-        // 回收站只能恢复为 approved，不能回到 pending 重新排队。
-        assert!(!CommentStatus::Recycled.can_transition_to(CommentStatus::Pending));
+        // 已审核与回收站状态均不允许退回 pending。
+        for from in [
+            CommentStatus::Approved,
+            CommentStatus::Rejected,
+            CommentStatus::Spam,
+            CommentStatus::Recycled,
+        ] {
+            assert!(!from.can_transition_to(CommentStatus::Pending));
+        }
+        // pending 不能直接回收：必须先给出审核结论。
+        assert!(!CommentStatus::Pending.can_transition_to(CommentStatus::Recycled));
+        // 回收站只能恢复为 approved，不能直接标为 rejected / spam。
+        assert!(!CommentStatus::Recycled.can_transition_to(CommentStatus::Rejected));
+        assert!(!CommentStatus::Recycled.can_transition_to(CommentStatus::Spam));
     }
 
     #[test]
@@ -513,23 +586,22 @@ mod tests {
         assert!(CommentStatus::Pending.can_transition_to(CommentStatus::Approved));
         assert!(CommentStatus::Pending.can_transition_to(CommentStatus::Rejected));
         assert!(CommentStatus::Pending.can_transition_to(CommentStatus::Spam));
-        // pending 不能直接回收：必须先有审核结论，再进入回收站。
-        assert!(!CommentStatus::Pending.can_transition_to(CommentStatus::Recycled));
 
-        for from in [
-            CommentStatus::Approved,
-            CommentStatus::Rejected,
-            CommentStatus::Spam,
-        ] {
-            assert!(from.can_transition_to(CommentStatus::Recycled));
-            // 已审核结论之间不允许互转，也不允许回到 pending。
-            assert!(!from.can_transition_to(CommentStatus::Pending));
-        }
+        // 已审核结论之间支持直接纠偏（如 AI 误判 spam 可直接恢复 approved），并均可移入回收站。
+        assert!(CommentStatus::Approved.can_transition_to(CommentStatus::Rejected));
+        assert!(CommentStatus::Approved.can_transition_to(CommentStatus::Spam));
+        assert!(CommentStatus::Approved.can_transition_to(CommentStatus::Recycled));
 
-        // 回收后仅允许恢复为 approved。
+        assert!(CommentStatus::Rejected.can_transition_to(CommentStatus::Approved));
+        assert!(CommentStatus::Rejected.can_transition_to(CommentStatus::Spam));
+        assert!(CommentStatus::Rejected.can_transition_to(CommentStatus::Recycled));
+
+        assert!(CommentStatus::Spam.can_transition_to(CommentStatus::Approved));
+        assert!(CommentStatus::Spam.can_transition_to(CommentStatus::Rejected));
+        assert!(CommentStatus::Spam.can_transition_to(CommentStatus::Recycled));
+
+        // 回收后恢复为 approved。
         assert!(CommentStatus::Recycled.can_transition_to(CommentStatus::Approved));
-        assert!(!CommentStatus::Recycled.can_transition_to(CommentStatus::Rejected));
-        assert!(!CommentStatus::Recycled.can_transition_to(CommentStatus::Spam));
     }
 
     #[test]

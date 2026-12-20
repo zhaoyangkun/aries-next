@@ -43,6 +43,8 @@ struct PublicSiteResponse {
     default_cover_url: String,
     /// 社交链接（footer 展示）；未配置或读取失败时为空数组，不影响站点信息可用性。
     social_links: Vec<PublicSocialLink>,
+    /// 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。
+    comment_policy: String,
     /// 建站时间（展示端 footer「本站已运行 X 天」）。
     #[serde(with = "time::serde::rfc3339")]
     created_at: time::OffsetDateTime,
@@ -94,6 +96,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             police_text: settings.police_text,
             default_cover_url: settings.default_cover_url,
             social_links,
+            comment_policy: settings.comment_policy.as_str().to_owned(),
             created_at: settings.created_at,
         },
         CACHE_AGGREGATE,

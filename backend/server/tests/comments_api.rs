@@ -155,6 +155,15 @@ async fn comment_admin_flow_covers_moderation_reply_delete_and_audit() -> anyhow
         ensure!(item["id"].as_i64() == Some(comment_id));
         ensure!(item["author_email"].as_str() == Some("reader@example.com"));
         ensure!(item["is_admin_reply"] == false);
+        // 时间字段必须序列化为 RFC 3339 字符串而非数组，并带目标标题与状态计数。
+        ensure!(
+            item["created_at"].as_str().is_some_and(|s| s.contains('T')),
+            "created_at should be RFC 3339 string: {}",
+            item["created_at"]
+        );
+        ensure!(item["target_title"].as_str() == Some("Commented Post"));
+        ensure!(list.body["counts"]["pending"].as_i64() == Some(1));
+        ensure!(list.body["counts"]["all"].as_i64() == Some(1));
 
         // 非法状态转换 pending → recycled：core 状态机规则由 HTTP 层映射为 409。
         let bad_transition = app
@@ -593,11 +602,12 @@ async fn comment_status_transition_matrix_is_enforced() -> anyhow::Result<()> {
         ensure!(r.status == StatusCode::OK, "{}", r.body);
 
         // 非法迁移矩阵：与 core 状态机（can_transition_to）一一对应，全部应映射为 409。
+        // 已审核结论（approved / rejected / spam）之间支持直接纠偏（如 AI 误判恢复）。
         let cases: [(&str, &[&str]); 5] = [
             ("pending", &["pending", "recycled"]),
-            ("approved", &["pending", "approved", "rejected", "spam"]),
-            ("rejected", &["pending", "approved", "rejected", "spam"]),
-            ("spam", &["pending", "approved", "rejected", "spam"]),
+            ("approved", &["pending", "approved"]),
+            ("rejected", &["pending", "rejected"]),
+            ("spam", &["pending", "spam"]),
             ("recycled", &["pending", "rejected", "spam", "recycled"]),
         ];
         for (index, (from, targets)) in cases.iter().enumerate() {
@@ -886,6 +896,136 @@ async fn comment_endpoints_enforce_authentication_and_moderation_permission() ->
             )
             .await?;
         ensure!(r.status == StatusCode::NO_CONTENT, "{}", r.body);
+        Ok(())
+    }
+    .await;
+
+    let cleanup_result = app.cleanup().await;
+    scenario?;
+    cleanup_result
+}
+
+#[tokio::test]
+async fn comment_admin_enhancements_pin_batch_purge_preview_and_approve_parent()
+-> anyhow::Result<()> {
+    let Some(app) = common::maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = async {
+        let owner_cookie = app.bootstrap_owner().await?;
+        let article_id = create_article(&app, &owner_cookie, "Enhanced Post").await?;
+
+        // 1. 审核误判直转（spam → approved）与置顶根评论 / 拒绝置顶子回复。
+        let root_id =
+            insert_comment(&app, article_id, "spam", "Reader", "false positive", 20).await?;
+        let recovered = change_status(&app, &owner_cookie, root_id, "approved").await?;
+        ensure!(recovered.status == StatusCode::OK, "{}", recovered.body);
+        ensure!(recovered.body["status"] == "approved");
+        ensure!(
+            recovered.body["moderated_at"]
+                .as_str()
+                .is_some_and(|s| s.contains('T')),
+            "moderated_at must be RFC 3339: {}",
+            recovered.body["moderated_at"]
+        );
+
+        let pinned = app
+            .admin_patch(
+                &format!("/api/admin/comments/{root_id}/pin"),
+                serde_json::json!({ "is_pinned": true }),
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(pinned.status == StatusCode::OK, "{}", pinned.body);
+        ensure!(pinned.body["is_pinned"] == true);
+
+        // 2. 回复待审评论并勾选 approve_parent：原评论自动通过，子评论附带父评论摘要，且子评论不可置顶。
+        let pending_id =
+            insert_comment(&app, article_id, "pending", "Visitor", "please approve", 10).await?;
+        let reply = app
+            .admin_post(
+                &format!("/api/admin/comments/{pending_id}/reply"),
+                serde_json::json!({
+                    "content_markdown": "Sure thing!",
+                    "approve_parent": true,
+                }),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(reply.status == StatusCode::CREATED, "{}", reply.body);
+        let reply_id = reply.body["id"].as_i64().context("missing reply id")?;
+
+        let parent_after = app
+            .admin_get(&format!("/api/admin/comments/{pending_id}"), &owner_cookie)
+            .await?;
+        ensure!(parent_after.body["status"] == "approved");
+
+        let reply_detail = app
+            .admin_get(&format!("/api/admin/comments/{reply_id}"), &owner_cookie)
+            .await?;
+        ensure!(reply_detail.body["parent_author_name"].as_str() == Some("Visitor"));
+        ensure!(
+            reply_detail.body["parent_content_snippet"]
+                .as_str()
+                .is_some_and(|s| s.contains("please approve"))
+        );
+
+        let pin_reply = app
+            .admin_patch(
+                &format!("/api/admin/comments/{reply_id}/pin"),
+                serde_json::json!({ "is_pinned": true }),
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(
+            pin_reply.status == StatusCode::BAD_REQUEST,
+            "{}",
+            pin_reply.body
+        );
+
+        // 3. 批量状态变更 + 批量删除 + 一键清空垃圾箱。
+        let c1 = insert_comment(&app, article_id, "pending", "B1", "batch 1", 5).await?;
+        let c2 = insert_comment(&app, article_id, "pending", "B2", "batch 2", 4).await?;
+        let batch_spam = app
+            .admin_post(
+                "/api/admin/comments/batch-status",
+                serde_json::json!({
+                    "ids": [c1, c2, 999_999],
+                    "status": "spam",
+                    "reason": "bulk spam",
+                }),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(batch_spam.status == StatusCode::OK, "{}", batch_spam.body);
+        ensure!(batch_spam.body["affected"].as_i64() == Some(2));
+        ensure!(batch_spam.body["skipped"].as_i64() == Some(1));
+
+        let purged = app
+            .admin_post(
+                "/api/admin/comments/purge",
+                serde_json::json!({ "status": "spam" }),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(purged.status == StatusCode::OK, "{}", purged.body);
+        ensure!(purged.body["deleted"].as_i64() == Some(2));
+
+        // 4. 管理员回复预览（消毒 script）。
+        let preview = app
+            .admin_post(
+                "/api/admin/comments/preview",
+                serde_json::json!({ "content": "**bold** <script>bad()</script>" }),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(preview.status == StatusCode::OK, "{}", preview.body);
+        let html = preview.body["html"]
+            .as_str()
+            .context("missing preview html")?;
+        ensure!(html.contains("<strong>bold</strong>"), "html: {html}");
+        ensure!(!html.contains("<script>"), "html: {html}");
+
         Ok(())
     }
     .await;

@@ -564,6 +564,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/comments/batch-delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量永久删除评论
+         * @description 单次最多 100 条；仅对处于 `recycled` 状态的评论生效，其余计入 `skipped`。
+         */
+        post: operations["batchDeleteComments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments/batch-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量修改评论状态
+         * @description 单次最多 100 条；遵循 core 状态机，不允许迁移的条目自动计入 `skipped` 而非整批失败。
+         */
+        post: operations["batchChangeCommentStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理员回复 Markdown 预览 */
+        post: operations["previewAdminComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/comments/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 清空垃圾评论或回收站
+         * @description 永久清除全部 `spam` 或 `recycled` 评论，其余状态返回 400。
+         */
+        post: operations["purgeComments"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/comments/{id}": {
         parameters: {
             query?: never;
@@ -585,6 +662,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/comments/{id}/pin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 置顶或取消置顶评论
+         * @description 仅允许置顶根评论（非回复），子评论返回 400。置顶评论将在展示端排在最前。
+         */
+        patch: operations["pinComment"];
+        trace?: never;
+    };
     "/api/admin/comments/{id}/reply": {
         parameters: {
             query?: never;
@@ -596,7 +693,7 @@ export interface paths {
         put?: never;
         /**
          * 管理员回复评论
-         * @description Markdown 渲染并 Sanitize 后返回，状态直接为 `approved` 并公开，署名取操作管理员的展示名。
+         * @description Markdown 渲染并 Sanitize 后返回，状态直接为 `approved` 并公开，署名取操作管理员的展示名。若 `approve_parent = true` 且原评论处于 `pending` 状态，将同时审核通过原评论。
          */
         post: operations["replyToComment"];
         delete?: never;
@@ -620,7 +717,7 @@ export interface paths {
         head?: never;
         /**
          * 评论审核（状态变更）
-         * @description 状态转换遵循 core 状态机：pending → approved/rejected/spam；approved/rejected/spam → recycled；recycled → approved（恢复并公开）。非法转换返回 409 `INVALID_COMMENT_TRANSITION`。
+         * @description 状态转换遵循 core 状态机：pending → approved/rejected/spam；approved/rejected/spam 之间可互相纠偏或移入 recycled；recycled → approved（恢复并公开）。非法转换返回 409 `INVALID_COMMENT_TRANSITION`。
          */
         patch: operations["changeCommentStatus"];
         trace?: never;
@@ -1924,6 +2021,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/comments/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 评论 Markdown 实时预览
+         * @description 使用与真实发表完全一致的服务端 Comrak + Ammonia 管线渲染评论预览 HTML，空白输入返回空字符串，超长返回 400 `INVALID_COMMENT_CONTENT`。
+         */
+        post: operations["previewPublicComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/comments/{id}/like": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 评论点赞/取消点赞
+         * @description 按客户端指纹 SHA-256 去重切换点赞状态（已赞则取消，未赞则加一）。仅允许操作 `approved` 状态的评论，其余返回 404。同一客户端 60 秒最多 30 次。
+         */
+        post: operations["toggleCommentLike"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/comments/{id}/replies": {
         parameters: {
             query?: never;
@@ -1935,7 +2072,7 @@ export interface paths {
         put?: never;
         /**
          * 访客回复评论
-         * @description 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复回复时新评论挂到同一根下，保持两级展示。校验、限流与策略规则同 `POST /api/public/comments`。
+         * @description 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流与策略规则同 `POST /api/public/comments`。
          */
         post: operations["replyComment"];
         delete?: never;
@@ -2228,6 +2365,20 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminCommentPreviewRequest: {
+            /** @description 待预览的回复 Markdown（最多 2000 字符）。 */
+            content: string;
+        };
+        AdminCommentPreviewResponse: {
+            /** @description 服务端渲染并 Sanitize 后的 HTML。 */
+            html: string;
+        };
+        AdminReplyCommentRequest: {
+            /** @description 若被回复评论处于 `pending` 状态且设为 `true`，回复时一并将其审核通过。 */
+            approve_parent?: boolean;
+            /** @description Markdown 源文本，长度 1–2000 字符。 */
+            content_markdown: string;
+        };
         /**
          * AiModelsResponse
          * @description Provider 返回的模型 ID 列表（去重排序，上限 500）。
@@ -2459,6 +2610,30 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        BatchCommentActionResponse: {
+            /**
+             * Format: int64
+             * @description 实际生效的条数。
+             */
+            affected: number;
+            /**
+             * Format: int64
+             * @description 因状态不允许或不存在而跳过的条数。
+             */
+            skipped: number;
+        };
+        BatchCommentDeleteRequest: {
+            /** @description 目标评论 ID 列表（1–100 条，仅 `recycled` 评论生效）。 */
+            ids: number[];
+        };
+        BatchCommentStatusRequest: {
+            /** @description 目标评论 ID 列表（1–100 条）。 */
+            ids: number[];
+            /** @description 可选审核备注。 */
+            reason?: string | null;
+            /** @description 目标状态：`approved` / `rejected` / `spam` / `recycled`。 */
+            status: string;
+        };
         BatchDeleteMediaRequest: {
             /** @description 待删除的资产 ID 列表，单次 1–100 个（服务端去重）。 */
             ids?: number[];
@@ -2538,6 +2713,8 @@ export interface components {
             status: string;
         };
         CommentPageResponse: {
+            /** @description 全局各状态评论计数（不受当前 status 筛选限制）。 */
+            counts: components["schemas"]["CommentStatusCountsResponse"];
             items: components["schemas"]["CommentResponse"][];
             /** Format: int32 */
             page: number;
@@ -2564,18 +2741,37 @@ export interface components {
             author_email: string;
             author_name: string;
             author_url?: string | null;
+            /** @description 访客 Cravatar 头像 URL（管理员回复为 null）。 */
+            avatar_url?: string | null;
             /** @description 服务端 Comrak 渲染并 Sanitize 后的 HTML，可安全直出。 */
             content_html: string;
             content_markdown: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 创建时间（RFC 3339）。
+             */
             created_at: string;
             /** Format: int64 */
             id: number;
             is_admin_reply: boolean;
-            /** Format: date-time */
+            /** @description 是否由博主置顶（仅根评论可置顶）。 */
+            is_pinned: boolean;
+            /**
+             * Format: int64
+             * @description 公开端点赞计数。
+             */
+            like_count: number;
+            /**
+             * Format: date-time
+             * @description 审核时间（RFC 3339）。
+             */
             moderated_at?: string | null;
             /** @description 审核备注（状态变更时可选填写）。 */
             moderation_reason?: string | null;
+            /** @description 被回复父评论的作者昵称（根评论或父评论已删时为 null）。 */
+            parent_author_name?: string | null;
+            /** @description 被回复父评论的内容摘要（最多 140 字）。 */
+            parent_content_snippet?: string | null;
             /**
              * Format: int64
              * @description 直接父评论 ID；根评论为 null。
@@ -2590,9 +2786,16 @@ export interface components {
             status: string;
             /** Format: int64 */
             target_id: number;
+            /** @description 所属文章或页面的 Slug（便于拼接前台直达链接）。 */
+            target_slug?: string | null;
+            /** @description 所属文章或页面的标题（未匹配或已删时为 null）。 */
+            target_title?: string | null;
             /** @description 评论目标类型：`article` / `page` / `link`。 */
             target_type: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 更新时间（RFC 3339）。
+             */
             updated_at: string;
         };
         /**
@@ -2615,6 +2818,21 @@ export interface components {
              * @description 全部评论数。
              */
             total: number;
+        };
+        /** @description 各状态评论总计数（未软删），供管理端状态 Tab 角标展示。 */
+        CommentStatusCountsResponse: {
+            /** Format: int64 */
+            all: number;
+            /** Format: int64 */
+            approved: number;
+            /** Format: int64 */
+            pending: number;
+            /** Format: int64 */
+            recycled: number;
+            /** Format: int64 */
+            rejected: number;
+            /** Format: int64 */
+            spam: number;
         };
         CommitImportRequest: {
             /** @description 仅冲突项需要显式策略；未列出的冲突项默认 skip。 */
@@ -3461,6 +3679,10 @@ export interface components {
              */
             total_connections: number;
         };
+        PinCommentRequest: {
+            /** @description true 置顶，false 取消置顶。 */
+            is_pinned: boolean;
+        };
         PreviewArticleRequest: {
             /** @description Markdown 原文，最长 1,000,000 字符。 */
             markdown_source: string;
@@ -3610,15 +3832,40 @@ export interface components {
             /** @description 初始状态：`pending`（需审核）或 `approved`（自动通过），取决于站点评论策略。 */
             status: string;
         };
-        /** @description 已批准评论树分页；分页只作用于根评论，`total` 为根评论总数。 */
+        PublicCommentLikeResponse: {
+            /**
+             * Format: int64
+             * @description 最新点赞总数。
+             */
+            like_count: number;
+            /** @description 当前客户端指纹是否处于已点赞状态。 */
+            liked: boolean;
+        };
+        /** @description 已批准评论树分页；分页只作用于根评论，`total` 为根评论总数，`total_comments` 为全部已批准评论（根评论 + 回复）总数。 */
         PublicCommentPageResponse: {
             items: components["schemas"]["PublicCommentResponse"][];
             /** Format: int32 */
             page: number;
             /** Format: int32 */
             page_size: number;
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description 根评论总数（用于分页）。
+             */
             total: number;
+            /**
+             * Format: int64
+             * @description 全部已批准评论总数（根评论 + 回复，与文章卡片评论数一致）。
+             */
+            total_comments: number;
+        };
+        PublicCommentPreviewRequest: {
+            /** @description 待预览的 Markdown 原文（最多 2000 字符）。 */
+            content: string;
+        };
+        PublicCommentPreviewResponse: {
+            /** @description 服务端 Comrak 渲染并 Sanitize 后的 HTML，与真实发布效果完全一致。 */
+            html: string;
         };
         /**
          * @description 公开评论 DTO：永不包含 email/ip/ua；管理员回复的头像取站点 Logo（无则 null）。
@@ -3632,17 +3879,29 @@ export interface components {
             children: components["schemas"]["PublicCommentResponse"][];
             /** @description 服务端渲染并 Sanitize 后的 HTML，可安全直出。 */
             content_html: string;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description 创建时间（RFC 3339）。
+             */
             created_at: string;
             /** Format: int64 */
             id: number;
             is_admin: boolean;
+            /** @description 是否为博主置顶评论（仅根评论可置顶）。 */
+            is_pinned: boolean;
+            /**
+             * Format: int64
+             * @description 点赞总数。
+             */
+            like_count: number;
             nickname: string;
             /**
              * Format: int64
-             * @description 直接父评论 ID；根评论为 null。回复的回复平铺在同一根下，保持两级展示。
+             * @description 直接父评论 ID；根评论为 null。回复的回复在展示层仍平铺于同一根下，但保留真实父 ID 以标明被回复者。
              */
             parent_id?: number | null;
+            /** @description 被回复者昵称：仅当回复的是另一条子回复（`parent_id != root_id`）时返回，前端渲染为「回复 @昵称」。 */
+            reply_to_nickname?: string | null;
             /** @description 访客自填的主页链接（仅 http/https）；管理员回复为 null。 */
             website?: string | null;
         };
@@ -3730,7 +3989,7 @@ export interface components {
             content_html: string;
             /**
              * Format: date-time
-             * @description 创建时间。
+             * @description 创建时间（RFC 3339）。
              */
             created_at: string;
             /**
@@ -3793,7 +4052,7 @@ export interface components {
             title: string;
             /**
              * Format: date-time
-             * @description 最近更新时间。
+             * @description 最近更新时间（RFC 3339）。
              */
             updated_at: string;
         };
@@ -3827,6 +4086,8 @@ export interface components {
          * @description 站点公开信息；只含站点名称、描述、URL、Logo、ICP 备案号、公安备案号、社交链接与默认封面，绝不返回任何内部配置。
          */
         PublicSiteResponse: {
+            /** @description 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。 */
+            comment_policy: string;
             /**
              * Format: date-time
              * @description 建站时间（展示端 footer「本站已运行 X 天」）。
@@ -3865,6 +4126,17 @@ export interface components {
             id: number;
             name: string;
             slug: string;
+        };
+        PurgeCommentsRequest: {
+            /** @description 仅支持 `spam` 或 `recycled`。 */
+            status: string;
+        };
+        PurgeCommentsResponse: {
+            /**
+             * Format: int64
+             * @description 已清空的评论数。
+             */
+            deleted: number;
         };
         RelatedArticleResponse: {
             cover_url?: string | null;
@@ -4034,7 +4306,7 @@ export interface components {
         SessionResponse: {
             /**
              * Format: date-time
-             * @description Session 过期时间（UTC）。
+             * @description Session 过期时间（UTC，RFC 3339）。
              */
             expires_at: string;
             /** @description 当前 User 视图。 */
@@ -6141,7 +6413,9 @@ export interface operations {
                 target_type: string | null;
                 /** @description 按目标 ID 筛选。 */
                 target_id: number | null;
-                /** @description 对内容 Markdown 与评论者名称做模糊匹配。 */
+                /** @description 按 AI 审核风险筛选：`safe` / `suspicious` / `spam`。 */
+                ai_risk: string | null;
+                /** @description 对内容 Markdown、评论者名称与访客邮箱做模糊匹配。 */
                 keyword: string | null;
             };
             cookie?: never;
@@ -6158,6 +6432,210 @@ export interface operations {
                 };
             };
             /** @description status / target_type 参数非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无评论审核权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    batchDeleteComments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchCommentDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量删除完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchCommentActionResponse"];
+                };
+            };
+            /** @description ID 列表为空或超限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无评论审核权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    batchChangeCommentStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchCommentStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description 批量操作完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchCommentActionResponse"];
+                };
+            };
+            /** @description ID 列表为空/超限或状态非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无评论审核权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewAdminComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminCommentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 预览 HTML */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminCommentPreviewResponse"];
+                };
+            };
+            /** @description 内容超长（INVALID_COMMENT_CONTENT） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无评论审核权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    purgeComments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurgeCommentsRequest"];
+            };
+        };
+        responses: {
+            /** @description 清空完成 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurgeCommentsResponse"];
+                };
+            };
+            /** @description status 非法（仅允许 spam/recycled） */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -6293,6 +6771,69 @@ export interface operations {
             };
         };
     };
+    pinComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 评论 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PinCommentRequest"];
+            };
+        };
+        responses: {
+            /** @description 置顶状态已更新 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CommentResponse"];
+                };
+            };
+            /** @description 子评论不可置顶 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无评论审核权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 评论不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     replyToComment: {
         parameters: {
             query?: never;
@@ -6305,7 +6846,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ReplyCommentRequest"];
+                "application/json": components["schemas"]["AdminReplyCommentRequest"];
             };
         };
         responses: {
@@ -10920,6 +11461,8 @@ export interface operations {
                 page: number;
                 /** @description 缺省时取站点设置 `comments_per_page`。 */
                 page_size: number | null;
+                /** @description 根评论排序：`oldest`（默认，按时间升序）或 `newest`（按时间降序）；置顶评论始终位于最前。 */
+                sort: string | null;
             };
             cookie?: never;
         };
@@ -11135,6 +11678,89 @@ export interface operations {
             };
         };
     };
+    previewPublicComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicCommentPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description 渲染结果（no-store） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCommentPreviewResponse"];
+                };
+            };
+            /** @description 内容超长（INVALID_COMMENT_CONTENT） */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁（RATE_LIMITED） */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    toggleCommentLike: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 评论 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 点赞状态已更新（no-store） */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCommentLikeResponse"];
+                };
+            };
+            /** @description 评论不存在或未公开（COMMENT_NOT_FOUND） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 操作过于频繁（RATE_LIMITED） */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     replyComment: {
         parameters: {
             query?: never;
@@ -11169,7 +11795,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 站点评论已关闭（COMMENTS_CLOSED） */
+            /** @description 站点或文章评论已关闭（COMMENTS_CLOSED） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -11389,6 +12015,8 @@ export interface operations {
                 page: number;
                 /** @description 缺省时取站点设置 `comments_per_page`。 */
                 page_size: number | null;
+                /** @description 根评论排序：`oldest`（默认，按时间升序）或 `newest`（按时间降序）；置顶评论始终位于最前。 */
+                sort: string | null;
             };
             cookie?: never;
         };

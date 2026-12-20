@@ -66,8 +66,13 @@ use utoipa::{Modify, OpenApi};
         crate::http::comments::list_comments,
         crate::http::comments::get_comment,
         crate::http::comments::change_comment_status,
+        crate::http::comments::pin_comment,
         crate::http::comments::reply_to_comment,
         crate::http::comments::delete_comment,
+        crate::http::comments::batch_change_comment_status,
+        crate::http::comments::batch_delete_comments,
+        crate::http::comments::purge_comments,
+        crate::http::comments::preview_admin_comment,
         // Admin Dashboard / Audit
         crate::http::dashboard::get_dashboard,
         crate::http::dashboard::retry_failed_job,
@@ -171,6 +176,8 @@ use utoipa::{Modify, OpenApi};
         crate::http::public::comments::list_page_comments,
         crate::http::public::comments::create_comment,
         crate::http::public::comments::reply_comment,
+        crate::http::public::comments::toggle_comment_like,
+        crate::http::public::comments::preview_comment_markdown,
         // Public Extended（Pages / Journals / Galleries / Links / Navigation）
         crate::http::public::extended::get_page,
         crate::http::public::extended::list_journals,

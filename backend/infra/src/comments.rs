@@ -1,12 +1,15 @@
 //! 评论 Repository 的 PostgreSQL 实现。
 //! 层级查询使用 CTE 重组 Thread，Dashboard 聚合使用单次多表统计。
 
+use std::collections::HashSet;
+
 use crate::like::like_pattern;
 use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
 use crate::where_clause::WhereBuilder;
 use aries_core::comments::{
-    AdminReply, AiAssessment, Comment, CommentError, CommentListQuery, CommentPage,
-    CommentRepository, CommentStatusChange, CommentTargetType, DashboardStats, NewComment,
+    AdminReply, AiAssessment, BatchCommentActionResult, Comment, CommentError, CommentLikeResult,
+    CommentListQuery, CommentPage, CommentRepository, CommentStatus, CommentStatusChange,
+    CommentStatusCounts, CommentTargetType, DashboardStats, NewComment,
 };
 use async_trait::async_trait;
 use sqlx::{FromRow, PgPool, Postgres, Transaction};
@@ -24,7 +27,7 @@ impl PostgresCommentRepository {
     }
 }
 
-/// 数据库行映射，字段名与 Migration DDL 一一对应。
+/// 基础数据库行映射，用于写入 `RETURNING` 与公开评论树查询。
 #[derive(Debug, FromRow)]
 struct CommentRow {
     id: i64,
@@ -47,8 +50,21 @@ struct CommentRow {
     ai_risk: Option<String>,
     ai_reason: Option<String>,
     ai_confidence: Option<f32>,
+    is_pinned: bool,
+    like_count: i64,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
+}
+
+/// 管理端富查询行映射：关联目标标题/Slug 与父评论作者/摘要，消除 N+1 查询。
+#[derive(Debug, FromRow)]
+struct EnrichedCommentRow {
+    #[sqlx(flatten)]
+    base: CommentRow,
+    target_title: Option<String>,
+    target_slug: Option<String>,
+    parent_author_name: Option<String>,
+    parent_content_snippet: Option<String>,
 }
 
 impl TryFrom<CommentRow> for Comment {
@@ -88,16 +104,60 @@ impl TryFrom<CommentRow> for Comment {
                 .map_err(|_| CommentError::Validation)?,
             ai_reason: row.ai_reason,
             ai_confidence: row.ai_confidence,
+            is_pinned: row.is_pinned,
+            like_count: row.like_count,
+            target_title: None,
+            target_slug: None,
+            parent_author_name: None,
+            parent_content_snippet: None,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
     }
 }
 
+impl TryFrom<EnrichedCommentRow> for Comment {
+    type Error = CommentError;
+
+    /// 管理端富查询行 → 领域对象。
+    fn try_from(row: EnrichedCommentRow) -> Result<Self, Self::Error> {
+        let mut comment: Comment = row.base.try_into()?;
+        comment.target_title = row.target_title;
+        comment.target_slug = row.target_slug;
+        comment.parent_author_name = row.parent_author_name;
+        comment.parent_content_snippet = row.parent_content_snippet;
+        Ok(comment)
+    }
+}
+
 const COMMENT_COLUMNS: &str = "id, target_type, target_id, root_id, parent_id, \
     author_name, author_email, author_url, content_markdown, content_html, status, \
     moderator_id, moderated_at, moderation_reason, ip_hash, user_agent_digest, \
-    is_admin_reply, ai_risk, ai_reason, ai_confidence, created_at, updated_at";
+    is_admin_reply, ai_risk, ai_reason, ai_confidence, is_pinned, like_count, \
+    created_at, updated_at";
+
+const ENRICHED_COMMENT_SELECT: &str = "SELECT \
+    c.id, c.target_type, c.target_id, c.root_id, c.parent_id, \
+    c.author_name, c.author_email, c.author_url, c.content_markdown, c.content_html, c.status, \
+    c.moderator_id, c.moderated_at, c.moderation_reason, c.ip_hash, c.user_agent_digest, \
+    c.is_admin_reply, c.ai_risk, c.ai_reason, c.ai_confidence, c.is_pinned, c.like_count, \
+    c.created_at, c.updated_at, \
+    CASE \
+        WHEN c.target_type = 'article' THEN a.title \
+        WHEN c.target_type = 'page' THEN p.title \
+        ELSE NULL \
+    END AS target_title, \
+    CASE \
+        WHEN c.target_type = 'article' THEN a.slug \
+        WHEN c.target_type = 'page' THEN p.slug \
+        ELSE NULL \
+    END AS target_slug, \
+    parent.author_name AS parent_author_name, \
+    LEFT(parent.content_markdown, 140) AS parent_content_snippet \
+    FROM comments c \
+    LEFT JOIN articles a ON c.target_type = 'article' AND a.id = c.target_id \
+    LEFT JOIN pages p ON c.target_type = 'page' AND p.id = c.target_id \
+    LEFT JOIN comments parent ON parent.id = c.parent_id AND parent.deleted_at IS NULL";
 
 /// SQLx 错误到 CommentError 的映射（存储故障记日志后归为 StoreUnavailable）。
 fn map_sqlx(error: sqlx::Error) -> CommentError {
@@ -289,11 +349,10 @@ impl CommentRepository for PostgresCommentRepository {
         Ok(comment)
     }
 
-    /// 按 id 查未软删评论。
+    /// 按 id 查未软删评论（附带目标标题/Slug 与父评论摘要）。
     async fn find(&self, comment_id: i64) -> Result<Option<Comment>, CommentError> {
-        let query =
-            format!("SELECT {COMMENT_COLUMNS} FROM comments WHERE id = $1 AND deleted_at IS NULL");
-        let row = logged_query_as::<CommentRow>(&query)
+        let query = format!("{ENRICHED_COMMENT_SELECT} WHERE c.id = $1 AND c.deleted_at IS NULL");
+        let row = logged_query_as::<EnrichedCommentRow>(&query)
             .bind(comment_id)
             .fetch_optional(&self.pool)
             .await
@@ -304,49 +363,73 @@ impl CommentRepository for PostgresCommentRepository {
         }
     }
 
-    /// 管理端分页：WhereBuilder 构建条件，count 与列表共享同一份条件与绑定序列。
+    /// 管理端分页：WhereBuilder 构建条件，count 与列表共享同一份条件与绑定序列，并附带各状态总计数。
     async fn list(&self, query: CommentListQuery) -> Result<CommentPage, CommentError> {
         let offset = (query.page.saturating_sub(1)) * query.page_size;
         let limit = i64::from(query.page_size);
 
         // count 与 data 共享同一份条件构建，bind 序列从构造上保持一致。
         let mut where_ = WhereBuilder::new();
-        where_.push_static("deleted_at IS NULL");
+        where_.push_static("c.deleted_at IS NULL");
         if let Some(ref tt) = query.target_type {
-            where_.push("target_type = {}", tt.as_str());
+            where_.push("c.target_type = {}", tt.as_str());
         }
         if let Some(tid) = query.target_id {
-            where_.push("target_id = {}", tid);
+            where_.push("c.target_id = {}", tid);
         }
         if let Some(ref st) = query.status {
-            where_.push("status = {}", st.as_str());
+            where_.push("c.status = {}", st.as_str());
+        }
+        if let Some(ref risk) = query.ai_risk {
+            where_.push("c.ai_risk = {}", risk.as_str());
         }
         if let Some(ref kw) = query.keyword {
             where_.push(
-                "(content_markdown ILIKE {} ESCAPE '\\' \
-                 OR author_name ILIKE {} ESCAPE '\\')",
+                "(c.content_markdown ILIKE {} ESCAPE '\\' \
+                 OR c.author_name ILIKE {} ESCAPE '\\' \
+                 OR c.author_email ILIKE {} ESCAPE '\\')",
                 like_pattern(kw),
             );
         }
         let clause = where_.clause();
 
         // 计数查询。
-        let count_sql = format!("SELECT COUNT(*) FROM comments {clause}");
+        let count_sql = format!("SELECT COUNT(*) FROM comments c {clause}");
         let total = where_
             .bind_to(logged_query_scalar::<i64>(&count_sql))
             .fetch_one(&self.pool)
             .await
             .map_err(map_sqlx)?;
 
-        // 列表查询。
+        // 全局各状态计数（供管理端 Tab 角标一次同步，不受当前 status 筛选限制）。
+        let status_rows = logged_query_as::<(String, i64)>(
+            "SELECT status, COUNT(*) FROM comments WHERE deleted_at IS NULL GROUP BY status",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        let mut counts = CommentStatusCounts::default();
+        for (status, count) in status_rows {
+            counts.all += count;
+            match status.as_str() {
+                "pending" => counts.pending = count,
+                "approved" => counts.approved = count,
+                "rejected" => counts.rejected = count,
+                "spam" => counts.spam = count,
+                "recycled" => counts.recycled = count,
+                _ => {}
+            }
+        }
+
+        // 列表查询（附带文章/页面标题与父评论上下文）。
         let next_index = where_.next_index();
         let data_sql = format!(
-            "SELECT {COMMENT_COLUMNS} FROM comments {clause} \
-             ORDER BY created_at DESC LIMIT ${next_index} OFFSET ${}",
+            "{ENRICHED_COMMENT_SELECT} {clause} \
+             ORDER BY c.created_at DESC LIMIT ${next_index} OFFSET ${}",
             next_index + 1
         );
         let rows = where_
-            .bind_to(logged_query_as::<CommentRow>(&data_sql))
+            .bind_to(logged_query_as::<EnrichedCommentRow>(&data_sql))
             .bind(limit)
             .bind(i64::from(offset))
             .fetch_all(&self.pool)
@@ -362,6 +445,7 @@ impl CommentRepository for PostgresCommentRepository {
             total,
             page: query.page,
             page_size: query.page_size,
+            counts,
         })
     }
 
@@ -455,6 +539,215 @@ impl CommentRepository for PostgresCommentRepository {
         Ok(())
     }
 
+    /// 置顶/取消置顶根评论；子回复不允许置顶，避免展示树层级错乱。
+    async fn set_pinned(&self, comment_id: i64, is_pinned: bool) -> Result<Comment, CommentError> {
+        let existing = self.find(comment_id).await?.ok_or(CommentError::NotFound)?;
+        let is_root = existing.parent_id.is_none()
+            && existing
+                .root_id
+                .is_none_or(|root_id| root_id == existing.id);
+        if !is_root {
+            return Err(CommentError::Validation);
+        }
+        let result = logged_query(
+            "UPDATE comments SET is_pinned = $1, updated_at = now() \
+             WHERE id = $2 AND deleted_at IS NULL",
+        )
+        .bind(is_pinned)
+        .bind(comment_id)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        if result.rows_affected() == 0 {
+            return Err(CommentError::NotFound);
+        }
+        self.find(comment_id).await?.ok_or(CommentError::NotFound)
+    }
+
+    /// 批量状态变更：同事务按 core 状态机筛选可转换记录并重建所有受影响文章的评论计数。
+    async fn batch_change_status(
+        &self,
+        comment_ids: &[i64],
+        new_status: CommentStatus,
+        moderator_id: i64,
+        reason: Option<String>,
+    ) -> Result<BatchCommentActionResult, CommentError> {
+        let unique_ids: Vec<i64> = {
+            let mut seen = HashSet::with_capacity(comment_ids.len());
+            comment_ids
+                .iter()
+                .copied()
+                .filter(|id| seen.insert(*id))
+                .collect()
+        };
+        if unique_ids.is_empty() {
+            return Ok(BatchCommentActionResult {
+                affected: 0,
+                skipped: 0,
+            });
+        }
+
+        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
+        let rows = logged_query_as::<(i64, String, String, i64)>(
+            "SELECT id, status, target_type, target_id FROM comments \
+             WHERE id = ANY($1) AND deleted_at IS NULL",
+        )
+        .bind(&unique_ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+
+        let mut eligible_ids = Vec::with_capacity(rows.len());
+        let mut affected_articles = HashSet::new();
+        for (id, status_str, target_type, target_id) in rows {
+            let current: CommentStatus = status_str
+                .parse()
+                .map_err(|_| CommentError::InvalidStatus)?;
+            if current.can_transition_to(new_status) {
+                eligible_ids.push(id);
+                if target_type == CommentTargetType::Article.as_str() {
+                    affected_articles.insert(target_id);
+                }
+            }
+        }
+
+        let affected = if eligible_ids.is_empty() {
+            0
+        } else {
+            let updated = logged_query(
+                "UPDATE comments SET status = $1, moderator_id = $2, moderated_at = now(), \
+                 moderation_reason = $3, updated_at = now() \
+                 WHERE id = ANY($4) AND deleted_at IS NULL",
+            )
+            .bind(new_status.as_str())
+            .bind(moderator_id)
+            .bind(&reason)
+            .bind(&eligible_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            for article_id in affected_articles {
+                sync_article_comment_count(
+                    &mut tx,
+                    CommentTargetType::Article.as_str(),
+                    article_id,
+                )
+                .await?;
+            }
+            updated.rows_affected() as i64
+        };
+
+        tx.commit().await.map_err(map_sqlx)?;
+        let skipped = (unique_ids.len() as i64).saturating_sub(affected);
+        Ok(BatchCommentActionResult { affected, skipped })
+    }
+
+    /// 批量物理删除：仅 `recycled` 评论生效，其余计入 `skipped`。
+    async fn batch_delete(
+        &self,
+        comment_ids: &[i64],
+    ) -> Result<BatchCommentActionResult, CommentError> {
+        let unique_ids: Vec<i64> = {
+            let mut seen = HashSet::with_capacity(comment_ids.len());
+            comment_ids
+                .iter()
+                .copied()
+                .filter(|id| seen.insert(*id))
+                .collect()
+        };
+        if unique_ids.is_empty() {
+            return Ok(BatchCommentActionResult {
+                affected: 0,
+                skipped: 0,
+            });
+        }
+        let result = logged_query(
+            "UPDATE comments SET deleted_at = now(), updated_at = now() \
+             WHERE id = ANY($1) AND status = 'recycled' AND deleted_at IS NULL",
+        )
+        .bind(&unique_ids)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        let affected = result.rows_affected() as i64;
+        let skipped = (unique_ids.len() as i64).saturating_sub(affected);
+        Ok(BatchCommentActionResult { affected, skipped })
+    }
+
+    /// 清空垃圾箱或回收站（仅允许 `spam` 与 `recycled`，不影响 approved 评论计数）。
+    async fn purge_by_status(&self, status: CommentStatus) -> Result<i64, CommentError> {
+        if !matches!(status, CommentStatus::Spam | CommentStatus::Recycled) {
+            return Err(CommentError::Validation);
+        }
+        let result = logged_query(
+            "UPDATE comments SET deleted_at = now(), updated_at = now() \
+             WHERE status = $1 AND deleted_at IS NULL",
+        )
+        .bind(status.as_str())
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(result.rows_affected() as i64)
+    }
+
+    /// 公开评论点赞切换：仅允许点赞已批准评论，事务内原子去重并重算 `like_count`。
+    async fn toggle_like(
+        &self,
+        comment_id: i64,
+        fingerprint_hash: &str,
+    ) -> Result<CommentLikeResult, CommentError> {
+        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
+        let exists = logged_query_scalar::<bool>(
+            "SELECT EXISTS(SELECT 1 FROM comments \
+             WHERE id = $1 AND status = 'approved' AND deleted_at IS NULL)",
+        )
+        .bind(comment_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if !exists {
+            return Err(CommentError::NotFound);
+        }
+
+        // 先尝试取消赞；未命中说明尚未点赞，则写入去重表（ON CONFLICT 兜底并发双点）。
+        let removed = logged_query(
+            "DELETE FROM comment_likes WHERE comment_id = $1 AND fingerprint_hash = $2",
+        )
+        .bind(comment_id)
+        .bind(fingerprint_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+
+        let liked = if removed.rows_affected() > 0 {
+            false
+        } else {
+            logged_query(
+                "INSERT INTO comment_likes (comment_id, fingerprint_hash) \
+                 VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(comment_id)
+            .bind(fingerprint_hash)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            true
+        };
+
+        let like_count = logged_query_scalar::<i64>(
+            "UPDATE comments SET like_count = ( \
+                 SELECT COUNT(*) FROM comment_likes WHERE comment_id = $1 \
+             ) WHERE id = $1 RETURNING like_count",
+        )
+        .bind(comment_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok(CommentLikeResult { liked, like_count })
+    }
+
     /// 写入 AI 审核结论：spam 结论同时把状态置为 spam；同事务重建文章评论数。
     async fn apply_ai_assessment(&self, assessment: AiAssessment) -> Result<Comment, CommentError> {
         // spam 结论同时把状态置为 spam；其余结论只记录风险字段，不改变原状态。
@@ -546,13 +839,13 @@ impl CommentRepository for PostgresCommentRepository {
         .await
         .map_err(map_sqlx)?;
 
-        // 最近 5 条待审核评论。
+        // 最近 5 条待审核评论（附带目标标题与父评论上下文）。
         let recent_pending_sql = format!(
-            "SELECT {COMMENT_COLUMNS} FROM comments \
-             WHERE status = 'pending' AND deleted_at IS NULL \
-             ORDER BY created_at DESC LIMIT 5"
+            "{ENRICHED_COMMENT_SELECT} \
+             WHERE c.status = 'pending' AND c.deleted_at IS NULL \
+             ORDER BY c.created_at DESC LIMIT 5"
         );
-        let recent_pending_rows = logged_query_as::<CommentRow>(&recent_pending_sql)
+        let recent_pending_rows = logged_query_as::<EnrichedCommentRow>(&recent_pending_sql)
             .fetch_all(&self.pool)
             .await
             .map_err(map_sqlx)?;
