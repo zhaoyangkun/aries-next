@@ -249,8 +249,12 @@ impl MediaRepository for PostgresMediaRepository {
         .map_err(map_sqlx)?
         .into_iter()
         .collect();
+        // 引用探测合并 media_usages（文章）与 gallery_items（图库条目），
+        // 避免图库在用资产被软删后触发外键 RESTRICT 阻塞物理清理。
         let referenced: HashSet<i64> = logged_query_scalar::<i64>(
-            "SELECT asset_id FROM media_usages WHERE asset_id = ANY($1)",
+            "SELECT asset_id FROM media_usages WHERE asset_id = ANY($1) \
+             UNION \
+             SELECT media_asset_id AS asset_id FROM gallery_items WHERE media_asset_id = ANY($1)",
         )
         .bind(&distinct)
         .fetch_all(&mut *transaction)
@@ -325,11 +329,25 @@ impl MediaRepository for PostgresMediaRepository {
         rows.into_iter().map(TryInto::try_into).collect()
     }
 
-    /// 资产的全部引用列表。
+    /// 资产的全部引用列表（合并 `media_usages` 与 `gallery_items`，去重已登记的图库条目）。
     async fn usages_of(&self, asset_id: i64) -> Result<Vec<MediaUsage>, MediaError> {
+        // gallery_items 直接持 media_assets 外键但未同步写入 media_usages；
+        // 用 UNION ALL 补齐图库条目引用，并以负 id 区分合成行，保证存量数据零回填即受保护。
         let rows = logged_query_as::<MediaUsageRow>(
             "SELECT id, asset_id, target_type, target_id, created_at FROM media_usages \
-             WHERE asset_id = $1 ORDER BY target_type, target_id",
+             WHERE asset_id = $1 \
+             UNION ALL \
+             SELECT -gi.id AS id, gi.media_asset_id AS asset_id, 'gallery_item'::text AS target_type, \
+                    gi.id AS target_id, gi.created_at \
+             FROM gallery_items gi \
+             WHERE gi.media_asset_id = $1 \
+               AND NOT EXISTS ( \
+                   SELECT 1 FROM media_usages mu \
+                   WHERE mu.asset_id = gi.media_asset_id \
+                     AND mu.target_type = 'gallery_item' \
+                     AND mu.target_id = gi.id \
+               ) \
+             ORDER BY target_type, target_id",
         )
         .bind(asset_id)
         .fetch_all(&self.pool)
@@ -384,9 +402,9 @@ impl MediaRepository for PostgresMediaRepository {
         transaction.commit().await.map_err(map_sqlx)
     }
 
-    /// 引用计数。
+    /// 引用计数（合并 `media_usages` 与 `gallery_items`）。
     async fn count_usages(&self, asset_id: i64) -> Result<i64, MediaError> {
-        logged_query_scalar::<i64>("SELECT count(*) FROM media_usages WHERE asset_id = $1")
+        logged_query_scalar::<i64>(COUNT_USAGES_SQL)
             .bind(asset_id)
             .fetch_one(&self.pool)
             .await
@@ -427,12 +445,14 @@ impl MediaRepository for PostgresMediaRepository {
         Ok(())
     }
 
-    /// 零引用的已删除资产（物理清理候选；删除动作在 purge 内再次复核引用数）。
+    /// 零引用的已删除资产（物理清理候选；排除 `media_usages` 与 `gallery_items` 引用，
+    /// 避免单个被图库引用的历史软删资产卡死整批清理）。
     async fn list_purgeable(&self, limit: i64) -> Result<Vec<MediaAsset>, MediaError> {
         // 零引用判定与删除分离在两个步骤，Worker 逐个 purge 时会再次校验引用数。
         let query = format!(
             "SELECT {ASSET_COLUMNS} FROM media_assets WHERE status = 'deleted' \
              AND NOT EXISTS (SELECT 1 FROM media_usages WHERE asset_id = media_assets.id) \
+             AND NOT EXISTS (SELECT 1 FROM gallery_items WHERE media_asset_id = media_assets.id) \
              ORDER BY id LIMIT $1"
         );
         let rows = logged_query_as::<MediaAssetRow>(&query)
@@ -443,16 +463,16 @@ impl MediaRepository for PostgresMediaRepository {
         rows.into_iter().map(TryInto::try_into).collect()
     }
 
-    /// 物理删除：事务内先复核引用数（防与并发引用写入竞争），仅 status = 'deleted' 可删。
+    /// 物理删除：事务内先复核 `media_usages` 与 `gallery_items` 引用数（防并发引用竞争），
+    /// 仅 status = 'deleted' 可删；即使遇到并发外键约束也精确归为 `MediaError::Referenced`。
     async fn purge(&self, asset_id: i64) -> Result<(), MediaError> {
         // 物理删除前在事务内复核引用数，防止与并发的引用写入竞争。
         let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
-        let references =
-            logged_query_scalar::<i64>("SELECT count(*) FROM media_usages WHERE asset_id = $1")
-                .bind(asset_id)
-                .fetch_one(&mut *transaction)
-                .await
-                .map_err(map_sqlx)?;
+        let references = logged_query_scalar::<i64>(COUNT_USAGES_SQL)
+            .bind(asset_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
         if references > 0 {
             return Err(MediaError::Referenced { count: references });
         }
@@ -460,12 +480,38 @@ impl MediaRepository for PostgresMediaRepository {
             .bind(asset_id)
             .execute(&mut *transaction)
             .await
-            .map_err(map_sqlx)?;
+            .map_err(map_purge_sqlx)?;
         transaction.commit().await.map_err(map_sqlx)?;
         if result.rows_affected() == 0 {
             return Err(MediaError::NotFound);
         }
         Ok(())
+    }
+}
+
+/// 合并 `media_usages` 与 `gallery_items` 的资产引用总数 SQL（对已入表的 gallery_item 去重）。
+const COUNT_USAGES_SQL: &str = "SELECT \
+    (SELECT count(*) FROM media_usages WHERE asset_id = $1) \
+    + (SELECT count(*) FROM gallery_items gi \
+       WHERE gi.media_asset_id = $1 \
+         AND NOT EXISTS ( \
+             SELECT 1 FROM media_usages mu \
+             WHERE mu.asset_id = gi.media_asset_id \
+               AND mu.target_type = 'gallery_item' \
+               AND mu.target_id = gi.id \
+         ))";
+
+/// 物理删除专用 SQLx 错误映射：外键 RESTRICT 冲突归为 `Referenced`（由清理任务跳过），
+/// 避免把仍被引用的资产误判为存储故障而阻断整批清理。
+fn map_purge_sqlx(error: sqlx::Error) -> MediaError {
+    if error
+        .as_database_error()
+        .is_some_and(|database_error| database_error.is_foreign_key_violation())
+    {
+        tracing::warn!(error = %error, "media purge skipped due to foreign key reference");
+        MediaError::Referenced { count: 1 }
+    } else {
+        map_sqlx(error)
     }
 }
 

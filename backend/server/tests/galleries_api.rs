@@ -1390,9 +1390,11 @@ async fn gallery_write_endpoints_enforce_auth_and_permission() -> anyhow::Result
     cleanup_result
 }
 
-/// 媒体资产被图库条目引用时，物理删除受 FK RESTRICT 保护：
-/// 软删除放行（media_usages 不跟踪 gallery_item），但后台清理任务无法物理移除该行，
-/// 直到条目被移除后清理才能真正 purge。
+/// 媒体资产被图库条目引用时：
+/// 1) 引用查询与单/批量删除均识别 `gallery_item` 引用并拦截（409 / `referenced`）；
+/// 2) 即使存量库中已有「已软删但仍被图库引用」的历史资产，`media_cleanup` 也能跳过它、
+///    不触发外键错误、不阻塞后续可清理资产的物理删除；
+/// 3) 移除图库条目解除引用后，再次清理即可物理删除。
 #[tokio::test]
 async fn media_referenced_by_gallery_item_survives_physical_purge() -> anyhow::Result<()> {
     let Some(app) = common::maybe_app().await? else {
@@ -1401,6 +1403,7 @@ async fn media_referenced_by_gallery_item_survives_physical_purge() -> anyhow::R
     let scenario = async {
         let owner_cookie = app.bootstrap_owner().await?;
         let media_id = insert_media_asset(&app, 1, "2026/09/restricted.jpg").await?;
+        let unreferenced_media_id = insert_media_asset(&app, 1, "2026/09/purgeable.jpg").await?;
         let category_id =
             create_gallery_category(&app, &owner_cookie, "Travel", Some("travel")).await?;
         let gallery_id = create_gallery(
@@ -1415,18 +1418,89 @@ async fn media_referenced_by_gallery_item_survives_physical_purge() -> anyhow::R
         .await?;
         let item_id = add_item(&app, &owner_cookie, gallery_id, media_id, "Glacier", "", 0).await?;
 
-        // 软删除放行：图库引用不登记在 media_usages，无 409。
-        let soft_deleted = app
-            .admin_delete(&format!("/api/admin/media/{media_id}"), &owner_cookie)
+        // 引用列表应包含图库条目。
+        let usages = app
+            .admin_get(
+                &format!("/api/admin/media/{media_id}/usages"),
+                &owner_cookie,
+            )
             .await?;
+        ensure!(usages.status == StatusCode::OK, "{}", usages.body);
         ensure!(
-            soft_deleted.status == StatusCode::NO_CONTENT,
+            usages.body.as_array().map(Vec::len) == Some(1),
             "{}",
-            soft_deleted.body
+            usages.body
+        );
+        ensure!(
+            usages.body[0]["target_type"] == "gallery_item",
+            "{}",
+            usages.body
+        );
+        ensure!(
+            usages.body[0]["target_id"].as_i64() == Some(item_id),
+            "{}",
+            usages.body
         );
 
-        // 后台清理任务运行后：FK RESTRICT 阻断物理删除，资产行仍在。
+        // 单项软删除被 409 MEDIA_IN_USE 拦截。
+        let blocked = app
+            .admin_delete(&format!("/api/admin/media/{media_id}"), &owner_cookie)
+            .await?;
+        ensure!(blocked.status == StatusCode::CONFLICT, "{}", blocked.body);
+        ensure!(
+            blocked.body["error"]["code"] == "MEDIA_IN_USE",
+            "{}",
+            blocked.body
+        );
+
+        // 批量软删除将图库在用资产归入 referenced，未引用资产正常软删。
+        let batch = app
+            .admin_post(
+                "/api/admin/media/batch-delete",
+                serde_json::json!({ "ids": [media_id, unreferenced_media_id] }),
+                Some(&owner_cookie),
+            )
+            .await?;
+        ensure!(batch.status == StatusCode::OK, "{}", batch.body);
+        ensure!(
+            batch.body["referenced"] == serde_json::json!([media_id]),
+            "{}",
+            batch.body
+        );
+        ensure!(
+            batch.body["deleted"] == serde_json::json!([unreferenced_media_id]),
+            "{}",
+            batch.body
+        );
+
+        // 模拟历史遗留场景：更小 ID 的图库在用资产已处于 deleted 状态，不应卡死更大 ID 资产的物理清理。
+        sqlx::query("UPDATE media_assets SET status = 'deleted', deleted_at = now() WHERE id = $1")
+            .bind(media_id)
+            .execute(&app.state.database)
+            .await?;
+        let job = app
+            .state
+            .jobs
+            .enqueue(aries_core::jobs::NewBackgroundJob::new(
+                aries_core::jobs::JobKind::MediaCleanup,
+                serde_json::json!({}),
+            ))
+            .await
+            .context("enqueue media cleanup")?;
         aries_server::worker::run_pending_jobs(&app.state).await;
+
+        let finished = app
+            .state
+            .jobs
+            .find(job.id)
+            .await?
+            .context("cleanup job must exist")?;
+        ensure!(
+            finished.status == aries_core::jobs::JobStatus::Done,
+            "media_cleanup must succeed without failing on gallery-referenced rows: {:?}",
+            finished.last_error
+        );
+
         let (remaining,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM media_assets WHERE id = $1")
                 .bind(media_id)
@@ -1434,7 +1508,16 @@ async fn media_referenced_by_gallery_item_survives_physical_purge() -> anyhow::R
                 .await?;
         ensure!(
             remaining == 1,
-            "FK RESTRICT must block physical purge of referenced media"
+            "gallery-referenced media must survive physical purge"
+        );
+        let (unreferenced_remaining,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM media_assets WHERE id = $1")
+                .bind(unreferenced_media_id)
+                .fetch_one(&app.state.database)
+                .await?;
+        ensure!(
+            unreferenced_remaining == 0,
+            "unreferenced media with higher id must not be starved by gallery-referenced row"
         );
 
         // 条目仍在，但媒体摘要因软删除而为 null。
