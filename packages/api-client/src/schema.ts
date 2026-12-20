@@ -1241,7 +1241,7 @@ export interface paths {
         };
         /**
          * 运行日志分桶统计
-         * @description 趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长（1m–1d），否则以 `hours`（1–168，默认 24）回溯；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。
+         * @description 趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长；否则以 `hours`（0–168，默认 24）回溯，`hours=0` 表示从最早日志到当前时刻的全部保留期；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。
          */
         get: operations["listLogStats"];
         put?: never;
@@ -3355,8 +3355,6 @@ export interface components {
         };
         LogPageResponse: {
             items: components["schemas"]["LogItem"][];
-            /** @description 最近 24h 各级别条数（GROUP BY 聚合）。 */
-            level_counts: components["schemas"]["LogLevelCountsResponse"];
             /**
              * @description keyset 下一页游标（`<ts unix 纳秒>_<id>`）：本页满页时取末行生成，否则为 null；
              *     仅 desc 列表路径产生，asc（链路视图）与上下文模式恒为 null。
@@ -3366,8 +3364,11 @@ export interface components {
             page: number;
             /** Format: int32 */
             page_size: number;
-            /** Format: int64 */
-            total: number;
+            /**
+             * Format: int64
+             * @description 筛选全集条数；keyset 游标翻页时为 null，客户端复用首页总数。
+             */
+            total?: number | null;
         };
         LogStatsBucketResponse: components["schemas"]["LogLevelCountsResponse"] & {
             /** @description 桶起点，RFC 3339。 */
@@ -8916,7 +8917,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 运行日志分页，附最近 24 小时各级别条数 */
+            /** @description 运行日志分页；游标翻页时 total 为 null */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9222,7 +9223,10 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 统计窗口（小时）：未传 `start`/`end` 时生效，默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。 */
+                /**
+                 * @description 统计窗口（小时）：未传 `start` 时生效，默认 24，范围 0–168；0 表示全部保留期。
+                 *     ≤48h 按小时分桶，>48h 按天；全部保留期按实际跨度自适应分桶。
+                 */
                 hours: number | null;
                 /** @description 最低级别过滤（与 `levels` 同时传入时 `levels` 优先）。 */
                 level: string | null;

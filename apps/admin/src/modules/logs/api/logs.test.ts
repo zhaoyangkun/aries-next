@@ -18,14 +18,13 @@ afterEach(() => {
 })
 
 describe('logsApi', () => {
-  it('lists logs with filters, pagination and level counts', async () => {
+  it('lists logs with filters and pagination', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         items: [entry],
         total: 1,
         page: 2,
         page_size: 50,
-        level_counts: { ERROR: 1, WARN: 2, INFO: 3, DEBUG: 0, TRACE: 0 },
       },
     })
 
@@ -40,7 +39,7 @@ describe('logsApi', () => {
     })
 
     expect(result.items).toEqual([entry])
-    expect(result.level_counts.ERROR).toBe(1)
+    expect(result.total).toBe(1)
     expect(get).toHaveBeenCalledWith('/api/admin/logs', {
       params: {
         page: 2,
@@ -61,7 +60,6 @@ describe('logsApi', () => {
         total: 1,
         page: 1,
         page_size: 20,
-        level_counts: { ERROR: 1, WARN: 0, INFO: 0, DEBUG: 0, TRACE: 0 },
       },
     })
 
@@ -79,7 +77,6 @@ describe('logsApi', () => {
         total: 0,
         page: 1,
         page_size: 20,
-        level_counts: { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, TRACE: 0 },
       },
     })
 
@@ -97,7 +94,6 @@ describe('logsApi', () => {
         total: 41,
         page: 1,
         page_size: 41,
-        level_counts: { ERROR: 1, WARN: 0, INFO: 0, DEBUG: 0, TRACE: 0 },
       },
     })
 
@@ -112,17 +108,17 @@ describe('logsApi', () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({
       data: {
         items: [entry],
-        total: 42,
+        total: null,
         page: 1,
         page_size: 20,
         next_cursor: '1788602580000000000_5',
-        level_counts: { ERROR: 1, WARN: 0, INFO: 0, DEBUG: 0, TRACE: 0 },
       },
     })
 
     const result = await logsApi.list({ page: 1, page_size: 20, cursor: '1788602520000000000_8' })
 
     expect(result.next_cursor).toBe('1788602580000000000_5')
+    expect(result.total).toBeNull()
     expect(get).toHaveBeenCalledWith('/api/admin/logs', {
       params: { page: 1, page_size: 20, cursor: '1788602520000000000_8' },
     })
@@ -141,6 +137,23 @@ describe('logsApi', () => {
     expect(result.hours).toBe(24)
     expect(result.buckets[0]?.ERROR).toBe(1)
     expect(get).toHaveBeenCalledWith('/api/admin/logs/stats', { params: { hours: 24 } })
+  })
+
+  it('requests stats for the full retention period with hours zero', async () => {
+    const get = vi.spyOn(api, 'get').mockResolvedValue({
+      data: {
+        hours: 0,
+        bucket_seconds: 86400,
+        buckets: [],
+        level_counts: { ERROR: 0, WARN: 0, INFO: 0, DEBUG: 0, TRACE: 0 },
+        channel_dropped: 0,
+      },
+    })
+
+    const result = await logsApi.stats({ hours: 0 })
+
+    expect(result.hours).toBe(0)
+    expect(get).toHaveBeenCalledWith('/api/admin/logs/stats', { params: { hours: 0 } })
   })
 
   it('loads log targets for the filter dropdown', async () => {

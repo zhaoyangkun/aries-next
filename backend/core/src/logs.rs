@@ -103,11 +103,11 @@ pub struct LogFilter {
     pub end: Option<OffsetDateTime>,
 }
 
-/// 一页日志（不含 24h 级别聚合，由 `level_counts_24h` 单独查询）。
+/// 一页日志。游标翻页时 `total` 为 `None`，调用方复用首页总数。
 #[derive(Debug, Clone)]
 pub struct LogList {
     pub items: Vec<LogEntry>,
-    pub total: i64,
+    pub total: Option<i64>,
     pub page: u32,
     pub page_size: u32,
 }
@@ -146,11 +146,9 @@ pub trait LogRepository: Send + Sync {
         context: u32,
     ) -> Result<LogList, LogError>;
 
-    /// 最近 24h 各级别条数（一次 GROUP BY 聚合）。
-    async fn level_counts_24h(&self) -> Result<LogLevelCounts, LogError>;
-
     /// 分桶统计：按 `filter` 与 `hours` 生成连续补零分桶及分面级别计数。
-    /// 若 `filter.start` 与 `filter.end` 均提供，则按其跨度自适应桶宽；否则以 `hours` 回溯。
+    /// 若 `filter.start` 与 `filter.end` 均提供，则按其跨度自适应桶宽；`hours = 0`
+    /// 表示从最早日志覆盖到当前时刻，其余情况以 `hours` 回溯。
     async fn stats(&self, filter: &LogFilter, hours: u32) -> Result<LogStatsResult, LogError>;
 
     /// 导出查询：按 `filter` 过滤并按 `order_asc` 排序，最多返回 `limit` 条（跳过 COUNT）。

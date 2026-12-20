@@ -122,14 +122,13 @@ impl From<LogLevelCounts> for LogLevelCountsResponse {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 pub(crate) struct LogPageResponse {
     items: Vec<LogItem>,
-    total: i64,
+    /// 筛选全集条数；keyset 游标翻页时为 null，客户端复用首页总数。
+    total: Option<i64>,
     page: u32,
     page_size: u32,
     /// keyset 下一页游标（`<ts unix 纳秒>_<id>`）：本页满页时取末行生成，否则为 null；
     /// 仅 desc 列表路径产生，asc（链路视图）与上下文模式恒为 null。
     next_cursor: Option<String>,
-    /// 最近 24h 各级别条数（GROUP BY 聚合）。
-    level_counts: LogLevelCountsResponse,
 }
 
 /// 最低级别过滤：返回该级别及以上的集合。
@@ -321,7 +320,7 @@ fn build_filter(raw: RawFilterParams) -> Result<LogFilter, ApiError> {
 }
 
 /// 运行日志查询：默认 OFFSET 分页，`cursor` 进入 keyset 分页（仅 desc），
-/// `around_id` 进入上下文模式；附带最近 24h 级别计数。仅 Owner 可访问。
+/// `around_id` 进入上下文模式。仅 Owner 可访问。
 #[utoipa::path(
     get,
     path = "/api/admin/logs",
@@ -332,7 +331,7 @@ fn build_filter(raw: RawFilterParams) -> Result<LogFilter, ApiError> {
     security(("cookieAuth" = [])),
     params(LogListParams),
     responses(
-        (status = 200, description = "运行日志分页，附最近 24 小时各级别条数", body = LogPageResponse),
+        (status = 200, description = "运行日志分页；游标翻页时 total 为 null", body = LogPageResponse),
         (status = 400, description = "时间格式非法、筛选参数冲突或游标非法", body = crate::openapi::ErrorResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
         (status = 403, description = "无 settings:manage 权限", body = crate::openapi::ErrorResponse),
@@ -378,16 +377,14 @@ pub(crate) async fn list_logs(
     }
 
     // 上下文模式：以锚点行 ts 为中心取前后日志，忽略分页/时间范围/排序参数。
-    let (list, level_counts) = if let Some(around_id) = params.around_id {
+    let list = if let Some(around_id) = params.around_id {
         let context = params.context.unwrap_or(20).clamp(1, 100);
-        let list = state.logs.list_around(&filter, around_id, context).await?;
-        (list, state.logs.level_counts_24h().await?)
+        state.logs.list_around(&filter, around_id, context).await?
     } else {
-        let list = state
+        state
             .logs
             .list(&filter, page, page_size, order_asc, cursor)
-            .await?;
-        (list, state.logs.level_counts_24h().await?)
+            .await?
     };
 
     // keyset 下一页游标：仅 desc 列表路径产生；本页满页时取末行，否则没有下一页。
@@ -406,7 +403,6 @@ pub(crate) async fn list_logs(
         page: list.page,
         page_size: list.page_size,
         next_cursor,
-        level_counts: level_counts.into(),
     }))
 }
 
@@ -416,7 +412,8 @@ pub(crate) async fn list_logs(
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 pub(crate) struct LogStatsParams {
-    /// 统计窗口（小时）：未传 `start`/`end` 时生效，默认 24，范围 1–168；≤48h 按小时分桶，>48h 按天。
+    /// 统计窗口（小时）：未传 `start` 时生效，默认 24，范围 0–168；0 表示全部保留期。
+    /// ≤48h 按小时分桶，>48h 按天；全部保留期按实际跨度自适应分桶。
     hours: Option<u32>,
     /// 最低级别过滤（与 `levels` 同时传入时 `levels` 优先）。
     level: Option<String>,
@@ -461,7 +458,7 @@ pub(crate) struct LogStatsResponse {
     tag = "Admin Logs",
     operation_id = "listLogStats",
     summary = "运行日志分桶统计",
-    description = "趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长（1m–1d），否则以 `hours`（1–168，默认 24）回溯；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。",
+    description = "趋势图数据：支持联动 `level`/`levels`/`target`/`target_prefix`/`exclude_target`/`keyword`/`request_id`/`slow_only`/`http_status`/`start`/`end`。提供 `start`+`end` 时按跨度自适应步长；否则以 `hours`（0–168，默认 24）回溯，`hours=0` 表示从最早日志到当前时刻的全部保留期；连续时间轴补零，桶按时间升序，五个级别键恒在。仅 Owner（`ManageSettings`）可访问。",
     security(("cookieAuth" = [])),
     params(LogStatsParams),
     responses(
@@ -477,7 +474,7 @@ pub(crate) async fn list_log_stats(
     Query(params): Query<LogStatsParams>,
 ) -> Result<Json<LogStatsResponse>, ApiError> {
     current.require(Permission::ManageSettings)?;
-    let hours = params.hours.unwrap_or(24).clamp(1, 168);
+    let hours = params.hours.unwrap_or(24).min(168);
     let filter = build_filter(RawFilterParams {
         level: params.level,
         levels: params.levels,

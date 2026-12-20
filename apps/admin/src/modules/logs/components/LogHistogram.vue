@@ -115,19 +115,24 @@ function handleBarClick(bucket: LogStatsBucket) {
       </div>
 
       <div class="flex items-center gap-2">
-        <span
-          v-if="hoveredBucket"
-          class="rounded bg-muted px-2 py-0.5 text-[11px] tabular-nums text-foreground"
-        >
-          {{ formatBucketRange(hoveredBucket) }} ·
-          <span class="text-destructive">E {{ hoveredBucket.ERROR }}</span> ·
-          <span class="text-amber-600 dark:text-amber-400">W {{ hoveredBucket.WARN }}</span> ·
-          <span class="text-blue-600 dark:text-blue-400">I {{ hoveredBucket.INFO }}</span> ·
-          <span class="text-muted-foreground">D {{ hoveredBucket.DEBUG + hoveredBucket.TRACE }}</span>
-        </span>
-        <span v-else class="text-[11px] text-muted-foreground">
-          点击任意柱条可下钻该时段
-        </span>
+        <div class="relative flex items-center">
+          <span
+            class="text-[11px] text-muted-foreground"
+            :class="hoveredBucket ? 'invisible' : ''"
+          >
+            点击任意柱条可下钻该时段
+          </span>
+          <span
+            v-if="hoveredBucket"
+            class="pointer-events-none absolute right-0 top-1/2 z-10 -translate-y-1/2 whitespace-nowrap rounded bg-muted px-2 py-0.5 text-[11px] tabular-nums text-foreground"
+          >
+            {{ formatBucketRange(hoveredBucket) }} ·
+            <span class="text-destructive">E {{ hoveredBucket.ERROR }}</span> ·
+            <span class="text-amber-600 dark:text-amber-400">W {{ hoveredBucket.WARN }}</span> ·
+            <span class="text-blue-600 dark:text-blue-400">I {{ hoveredBucket.INFO }}</span> ·
+            <span class="text-muted-foreground">D {{ hoveredBucket.DEBUG + hoveredBucket.TRACE }}</span>
+          </span>
+        </div>
         <Button
           v-if="canZoomBack"
           variant="outline"

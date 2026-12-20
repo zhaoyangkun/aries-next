@@ -77,6 +77,7 @@ import {
 } from '@/modules/logs/api/logs'
 import { currentPage, cursorForPage, goToNextPage, goToPreviousPage } from '@/modules/logs/utils/cursor-pagination'
 import { highlightJson, highlightKeyword, highlightSql } from '@/modules/logs/utils/highlight'
+import { createLatestRequestGuard } from '@/modules/logs/utils/latest-request'
 import { pushTailEntry } from '@/modules/logs/utils/tail'
 import { JOB_TRACE_PREFIX } from '@/modules/dashboard/utils/failed-jobs'
 import { getApiError } from '@/shared/api/client'
@@ -122,6 +123,9 @@ const targets = ref<string[]>([])
 const loading = ref(true)
 const statsLoading = ref(false)
 const error = ref('')
+const statsError = ref('')
+const logsRequestGuard = createLatestRequestGuard()
+const statsRequestGuard = createLatestRequestGuard()
 
 // 列表密度与多行展开状态。
 const density = ref<'compact' | 'comfortable'>('compact')
@@ -204,7 +208,7 @@ const levelMeta: Record<LogLevel, { badgeClass: string, cardClass: string, activ
 // 根据当前时间模式实时解析准确的 UTC RFC 3339 区间（相对时间不截断秒数，确保最新日志零遗漏）。
 function resolveTimeWindow(): { start?: string, end?: string, statsHours: number } {
   if (timePreset.value === 'all')
-    return { statsHours: 24 }
+    return { statsHours: 0 }
   if (timePreset.value === 'custom') {
     return {
       start: toRfc3339(customStart.value),
@@ -327,6 +331,7 @@ function hydrateFromRouteQuery() {
 }
 
 async function loadLogs(silent = false) {
+  const requestSequence = logsRequestGuard.next()
   if (!silent) {
     loading.value = true
     error.value = ''
@@ -348,25 +353,27 @@ async function loadLogs(silent = false) {
           cursor: traceRequestId.value ? undefined : cursorForPage(cursors.value),
         }
     const result = await logsApi.list(params)
+    if (!logsRequestGuard.isLatest(requestSequence))
+      return
     logs.value = result.items
-    total.value = result.total
+    if (result.total !== null)
+      total.value = result.total
     nextCursor.value = result.next_cursor
-    // 若直方图尚未返回分面计数，先用列表附带的 24h 计数兜底。
-    if (!facetCounts.value)
-      facetCounts.value = result.level_counts
   }
   catch (e) {
-    if (!silent)
+    if (!silent && logsRequestGuard.isLatest(requestSequence))
       error.value = getApiError(e, '加载运行日志失败')
   }
   finally {
-    if (!silent)
+    if (logsRequestGuard.isLatest(requestSequence))
       loading.value = false
   }
 }
 
 async function loadStats() {
+  const requestSequence = statsRequestGuard.next()
   statsLoading.value = true
+  statsError.value = ''
   try {
     const { statsHours, ...filters } = buildFilterParams(true)
     // 相对时间窗口给直方图补齐右边界为当前时刻，使连续补零时间轴精确贴合「此刻」。
@@ -376,16 +383,20 @@ async function loadStats() {
       end: filters.end ?? (filters.start ? new Date().toISOString().replace('.000Z', 'Z') : undefined),
     }
     const result = await logsApi.stats(statsParams)
+    if (!statsRequestGuard.isLatest(requestSequence))
+      return
     statsBuckets.value = result.buckets
     statsBucketSeconds.value = result.bucket_seconds
     facetCounts.value = result.level_counts
     channelDropped.value = result.channel_dropped
   }
-  catch {
-    // 直方图加载失败不阻塞主列表。
+  catch (e) {
+    if (statsRequestGuard.isLatest(requestSequence))
+      statsError.value = getApiError(e, '加载日志趋势失败')
   }
   finally {
-    statsLoading.value = false
+    if (statsRequestGuard.isLatest(requestSequence))
+      statsLoading.value = false
   }
 }
 
@@ -1068,6 +1079,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  logsRequestGuard.invalidate()
+  statsRequestGuard.invalidate()
   if (refreshTimer)
     clearInterval(refreshTimer)
   if (copiedTimer)
@@ -1217,6 +1230,27 @@ onBeforeUnmount(() => {
         @zoom="handleHistogramZoom"
         @zoom-back="handleHistogramZoomBack"
       />
+
+      <div
+        v-if="statsError"
+        class="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs"
+        role="alert"
+      >
+        <AlertCircleIcon class="size-3.5 shrink-0 text-destructive" />
+        <span class="min-w-0 flex-1 text-destructive">
+          {{ statsError }}<template v-if="statsBuckets.length > 0">，当前显示上一次成功的趋势结果。</template>
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          class="h-7 gap-1.5 px-2.5 text-xs"
+          :disabled="statsLoading"
+          @click="loadStats()"
+        >
+          <RefreshCwIcon class="size-3.5" :class="statsLoading ? 'animate-spin' : ''" />
+          重试趋势查询
+        </Button>
+      </div>
 
       <!-- 5 级可点击分面计数芯片（支持精确多选） -->
       <div v-if="facetCounts" class="grid grid-cols-2 gap-2.5 sm:grid-cols-5">

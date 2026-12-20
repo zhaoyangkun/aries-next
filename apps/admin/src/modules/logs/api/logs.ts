@@ -24,13 +24,12 @@ export interface LogLevelCounts {
 
 export interface LogPage {
   items: LogEntry[]
-  total: number
+  // keyset 游标翻页时为 null，复用首页返回的总数。
+  total: number | null
   page: number
   page_size: number
   // keyset 下一页游标：满页时非空，末页为 null；asc（链路视图）与上下文模式恒为 null。
   next_cursor: string | null
-  // 最近 24h 各级别条数，与当前筛选无关。
-  level_counts: LogLevelCounts
 }
 
 // 趋势分桶：bucket 为 RFC 3339 起点；五个级别键恒在。
@@ -96,7 +95,7 @@ export const logsApi = {
     return data
   },
 
-  /** 级别趋势分桶：支持传小时数（兼容旧调用）或完整筛选条件；连续补零并附分面级别计数。 */
+  /** 级别趋势分桶：支持传小时数（0 表示全部保留期）或完整筛选条件；连续补零并附分面级别计数。 */
   async stats(hoursOrParams: number | (LogFilterParams & { hours?: number }) = 24) {
     const params = typeof hoursOrParams === 'number' ? { hours: hoursOrParams } : hoursOrParams
     const { data } = await api.get<LogStatsResponse>('/api/admin/logs/stats', { params })

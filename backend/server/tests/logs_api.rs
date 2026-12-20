@@ -60,7 +60,7 @@ async fn insert_log_with_fields(
 }
 
 #[tokio::test]
-async fn logs_api_filters_pagination_and_level_counts() -> anyhow::Result<()> {
+async fn logs_api_filters_and_pagination() -> anyhow::Result<()> {
     let Some(app) = common::maybe_app().await? else {
         return Ok(());
     };
@@ -104,7 +104,7 @@ async fn logs_api_filters_pagination_and_level_counts() -> anyhow::Result<()> {
             None,
         )
         .await?;
-        // 最近 24h 内的一条，计入 level_counts。
+        // 最近 24h 内的一条，确保排序与级别筛选同时覆盖历史、当前数据。
         insert_log(
             &app,
             "now",
@@ -143,12 +143,8 @@ async fn logs_api_filters_pagination_and_level_counts() -> anyhow::Result<()> {
             .await?;
         ensure!(errors.body["total"].as_i64() == Some(2));
 
-        // level_counts：最近 24h 聚合，五个键齐全；只有 "now" 那条确定在窗口内。
-        let counts = &list.body["level_counts"];
-        for key in ["ERROR", "WARN", "INFO", "DEBUG", "TRACE"] {
-            ensure!(counts[key].is_i64(), "missing key {key}");
-        }
-        ensure!(counts["ERROR"].as_i64() >= Some(1), "{counts}");
+        // 级别计数由 stats 端点统一提供，列表不再重复聚合。
+        ensure!(list.body.get("level_counts").is_none());
 
         // target 精确匹配。
         let by_target = app
@@ -292,6 +288,7 @@ async fn logs_api_keyset_cursor_pagination() -> anyhow::Result<()> {
             )
             .await?;
         ensure!(page2.status == StatusCode::OK, "{}", page2.body);
+        ensure!(page2.body["total"].is_null(), "{}", page2.body);
         ensure!(item_ids(&page2.body) == vec![ids[3], ids[2], ids[1]]);
         let cursor2 = page2.body["next_cursor"]
             .as_str()
@@ -1144,6 +1141,17 @@ async fn logs_api_stats_buckets_by_hour_and_day() -> anyhow::Result<()> {
             .context("missing buckets")?;
         let total_error: i64 = buckets.iter().filter_map(|b| b["ERROR"].as_i64()).sum();
         ensure!(total_error == 3, "{buckets:?}");
+
+        // hours=0 覆盖全部保留期，不能退化为默认 24 小时窗口。
+        let all = app
+            .admin_get("/api/admin/logs/stats?hours=0", &owner_cookie)
+            .await?;
+        ensure!(all.status == StatusCode::OK, "{}", all.body);
+        ensure!(all.body["hours"].as_u64() == Some(0));
+        ensure!(all.body["bucket_seconds"].as_u64() == Some(86_400));
+        ensure!(all.body["level_counts"]["ERROR"].as_i64() == Some(3));
+        ensure!(all.body["level_counts"]["WARN"].as_i64() == Some(1));
+        ensure!(all.body["level_counts"]["INFO"].as_i64() == Some(1));
         Ok(())
     }
     .await;

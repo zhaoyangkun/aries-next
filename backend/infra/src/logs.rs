@@ -162,7 +162,8 @@ fn pick_bucket_seconds(span_seconds: i64) -> i64 {
 
 #[async_trait]
 impl LogRepository for PostgresLogRepository {
-    /// 分页查询：keyset 游标（ts, id）元组比较走复合索引，游标模式下忽略页码；total 始终是筛选全集计数。
+    /// 分页查询：keyset 游标（ts, id）元组比较走复合索引；首页并行查询总数与数据，
+    /// 游标翻页跳过总数聚合，由调用方复用首页结果。
     async fn list(
         &self,
         filter: &LogFilter,
@@ -173,19 +174,18 @@ impl LogRepository for PostgresLogRepository {
     ) -> Result<LogList, LogError> {
         let order_dir = if order_asc { "ASC" } else { "DESC" };
 
-        let mut count_qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM server_logs");
-        push_filter_where(&mut count_qb, filter, true);
-        let total = count_qb
-            .build_query_scalar::<i64>()
-            .fetch_one(&self.pool)
-            .await
-            .map_err(map_sqlx)?;
+        let mut count_qb = cursor
+            .is_none()
+            .then(|| QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM server_logs"));
+        if let Some(qb) = count_qb.as_mut() {
+            push_filter_where(qb, filter, true);
+        }
+        let count_query = count_qb.as_mut().map(|qb| qb.build_query_scalar::<i64>());
 
         let mut data_qb =
             QueryBuilder::<Postgres>::new(format!("SELECT {LOG_ENTRY_COLUMNS} FROM server_logs"));
         push_filter_where(&mut data_qb, filter, true);
-        // keyset 模式：游标条件只作用于数据查询（total 仍是筛选全集的计数），
-        // 元组比较 (ts, id) < (...) 走 server_logs_ts_id_idx 复合索引，忽略 page。
+        // 元组比较 (ts, id) < (...) 走 server_logs_ts_id_idx 复合索引，游标模式下忽略 page。
         if let Some((cursor_ts, cursor_id)) = cursor {
             data_qb.push(" AND (ts, id) < (");
             data_qb.push_bind(cursor_ts);
@@ -202,12 +202,21 @@ impl LogRepository for PostgresLogRepository {
         data_qb.push_bind(i64::from(page_size));
         data_qb.push(" OFFSET ");
         data_qb.push_bind(offset);
+        let data_query = data_qb.build_query_as::<LogRow>();
 
-        let rows = data_qb
-            .build_query_as::<LogRow>()
-            .fetch_all(&self.pool)
-            .await
-            .map_err(map_sqlx)?;
+        let (total, rows) = tokio::try_join!(
+            async {
+                match count_query {
+                    Some(query) => query
+                        .fetch_one(&self.pool)
+                        .await
+                        .map(Some)
+                        .map_err(map_sqlx),
+                    None => Ok(None),
+                }
+            },
+            async { data_query.fetch_all(&self.pool).await.map_err(map_sqlx) },
+        )?;
 
         Ok(LogList {
             items: rows.into_iter().map(row_to_entry).collect(),
@@ -281,33 +290,29 @@ impl LogRepository for PostgresLogRepository {
         items.extend(after_rows.into_iter().map(row_to_entry));
 
         Ok(LogList {
-            total: items.len() as i64,
+            total: Some(items.len() as i64),
             page: 1,
             page_size: context,
             items,
         })
     }
 
-    /// 最近 24h 各级别条数。
-    async fn level_counts_24h(&self) -> Result<LogLevelCounts, LogError> {
-        let count_rows = sqlx::query_as::<_, (String, i64)>(
-            "SELECT level, COUNT(*) FROM server_logs \
-             WHERE ts > now() - interval '24 hours' GROUP BY level",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        let mut counts = LogLevelCounts::default();
-        for (level, count) in count_rows {
-            counts.accumulate(&level, count);
-        }
-        Ok(counts)
-    }
-
     /// 级别趋势分桶：连续时间轴补零 + 联动筛选条件，附同窗口忽略级别条件后的分面总计。
     async fn stats(&self, filter: &LogFilter, hours: u32) -> Result<LogStatsResult, LogError> {
         let now = OffsetDateTime::now_utc();
-        let (window_start, window_end, step_seconds, has_explicit_end) =
+        let (window_start, window_end, step_seconds, has_explicit_end) = if hours == 0
+            && filter.start.is_none()
+        {
+            let end = filter.end.unwrap_or(now);
+            let start =
+                sqlx::query_scalar::<_, Option<OffsetDateTime>>("SELECT MIN(ts) FROM server_logs")
+                    .fetch_one(&self.pool)
+                    .await
+                    .map_err(map_sqlx)?
+                    .unwrap_or(end);
+            let span = (end - start).whole_seconds().max(60);
+            (start, end, pick_bucket_seconds(span), filter.end.is_some())
+        } else {
             match (filter.start, filter.end) {
                 (Some(start), Some(end)) if end > start => {
                     let span = (end - start).whole_seconds().max(60);
@@ -321,12 +326,15 @@ impl LogRepository for PostgresLogRepository {
                     let step = if hours <= 48 { 3_600 } else { 86_400 };
                     (start, end, step, filter.end.is_some())
                 }
-            };
+            }
+        };
 
         let mut effective_filter = filter.clone();
         if effective_filter.start.is_none() {
             effective_filter.start = Some(window_start);
         }
+        // 统计聚合与补零时间轴共用同一右边界，避免未来时间戳生成额外桶。
+        effective_filter.end = Some(window_end);
 
         let mut qb =
             QueryBuilder::<Postgres>::new("SELECT to_timestamp(floor(extract(epoch from ts) / ");
