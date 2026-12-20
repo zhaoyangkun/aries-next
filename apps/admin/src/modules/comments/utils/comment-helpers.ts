@@ -55,13 +55,20 @@ export function commentTargetAdminRoute(
   return null
 }
 
-/** 前台直达评论锚点的相对路径（仅文章/页面且存在 Slug 时可用）。 */
-export function commentPublicAnchorPath(
+/**
+ * 前台直达评论锚点的完整 URL（基于站点设置 `site_url` 拼接）。
+ * 必须具备合法的 `http://` 或 `https://` 站点地址，否则返回 null（隐藏入口），
+ * 避免相对路径在管理端域名或端口（如 localhost:5173）下错误解析到 Admin SPA。
+ */
+export function commentPublicAnchorUrl(
   comment: Pick<Comment, 'id' | 'target_type' | 'target_slug'>,
+  publicSiteUrl: string | null | undefined,
 ): string | null {
   const slug = comment.target_slug?.trim()
-  if (!slug) return null
-  if (comment.target_type === 'article') return `/articles/${slug}#comment-${comment.id}`
-  if (comment.target_type === 'page') return `/custom/${slug}#comment-${comment.id}`
+  const rawBase = publicSiteUrl?.trim()
+  if (!slug || !rawBase || !/^https?:\/\//i.test(rawBase)) return null
+  const base = rawBase.replace(/\/+$/, '')
+  if (comment.target_type === 'article') return `${base}/articles/${slug}#comment-${comment.id}`
+  if (comment.target_type === 'page') return `${base}/custom/${slug}#comment-${comment.id}`
   return null
 }

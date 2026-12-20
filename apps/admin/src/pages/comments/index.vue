@@ -55,11 +55,12 @@ import {
 } from '@/modules/comments/api/comments'
 import {
   actionsForComment,
-  commentPublicAnchorPath,
+  commentPublicAnchorUrl,
   commentTargetAdminRoute,
   formatCommentTarget,
   isRootComment,
 } from '@/modules/comments/utils/comment-helpers'
+import { usePublicSiteUrl } from '@/composables/use-public-site-url'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 import { useDebouncedWatch } from '@/composables/use-debounced-watch'
@@ -70,6 +71,7 @@ type AiRiskFilter = 'all' | CommentAiRisk
 
 // 支持查询参数直达：Dashboard「去处理」按钮 → /comments?status=pending
 const route = useRoute()
+const publicSiteUrl = usePublicSiteUrl()
 function statusFromQuery(): StatusFilter {
   const value = route.query.status
   if (value === 'pending' || value === 'approved' || value === 'rejected' || value === 'spam' || value === 'recycled')
@@ -839,8 +841,8 @@ function formatHost(url: string) {
                 <span v-else>{{ formatCommentTarget(comment) }}</span>
 
                 <a
-                  v-if="commentPublicAnchorPath(comment) && comment.status === 'approved'"
-                  :href="commentPublicAnchorPath(comment)!"
+                  v-if="commentPublicAnchorUrl(comment, publicSiteUrl) && comment.status === 'approved'"
+                  :href="commentPublicAnchorUrl(comment, publicSiteUrl)!"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="inline-flex items-center gap-0.5 text-primary/85 hover:text-primary hover:underline"
@@ -1064,8 +1066,8 @@ function formatHost(url: string) {
               >{{ formatCommentTarget(detailComment) }}</RouterLink>
               <span v-else class="text-foreground">{{ formatCommentTarget(detailComment) }}</span>
               <a
-                v-if="commentPublicAnchorPath(detailComment) && detailComment.status === 'approved'"
-                :href="commentPublicAnchorPath(detailComment)!"
+                v-if="commentPublicAnchorUrl(detailComment, publicSiteUrl) && detailComment.status === 'approved'"
+                :href="commentPublicAnchorUrl(detailComment, publicSiteUrl)!"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="ml-2 inline-flex items-center gap-0.5 text-primary hover:underline"

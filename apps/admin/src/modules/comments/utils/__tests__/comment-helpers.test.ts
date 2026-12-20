@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   actionsForComment,
-  commentPublicAnchorPath,
+  commentPublicAnchorUrl,
   commentTargetAdminRoute,
   formatCommentTarget,
   isRootComment,
@@ -32,14 +32,29 @@ describe('comment-helpers', () => {
       .toBe('页面 #2')
   })
 
-  it('builds admin routes and public anchor paths', () => {
+  it('builds admin routes and absolute public anchor URLs from site_url', () => {
     expect(commentTargetAdminRoute({ target_type: 'article', target_id: 7 })).toBe('/articles/7')
     expect(commentTargetAdminRoute({ target_type: 'page', target_id: 2 })).toBe('/pages')
-    expect(commentPublicAnchorPath({ id: 9, target_type: 'article', target_slug: 'hello' }))
-      .toBe('/articles/hello#comment-9')
-    expect(commentPublicAnchorPath({ id: 12, target_type: 'page', target_slug: 'about' }))
-      .toBe('/custom/about#comment-12')
-    expect(commentPublicAnchorPath({ id: 12, target_type: 'article', target_slug: null }))
-      .toBeNull()
+
+    expect(
+      commentPublicAnchorUrl(
+        { id: 9, target_type: 'article', target_slug: 'hello' },
+        'https://blog.example.com/',
+      ),
+    ).toBe('https://blog.example.com/articles/hello#comment-9')
+
+    expect(
+      commentPublicAnchorUrl(
+        { id: 12, target_type: 'page', target_slug: 'about' },
+        'http://localhost:3000',
+      ),
+    ).toBe('http://localhost:3000/custom/about#comment-12')
+
+    // 未配置 site_url 或非 http(s) 地址时返回 null，避免误跳管理端自身地址
+    expect(commentPublicAnchorUrl({ id: 9, target_type: 'article', target_slug: 'hello' }, '')).toBeNull()
+    expect(commentPublicAnchorUrl({ id: 9, target_type: 'article', target_slug: 'hello' }, '/')).toBeNull()
+    expect(
+      commentPublicAnchorUrl({ id: 12, target_type: 'article', target_slug: null }, 'https://blog.example.com'),
+    ).toBeNull()
   })
 })
