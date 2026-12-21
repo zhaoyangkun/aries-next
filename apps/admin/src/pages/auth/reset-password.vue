@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 重置密码页：凭邮件 Token 设置新密码。 */
-import { CheckCircle2Icon } from '@lucide/vue'
+import { CheckCircle2Icon, LockKeyholeIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { authApi, getApiError } from '@/modules/auth/api/auth'
@@ -45,13 +45,15 @@ async function submit() {
 
 <template>
   <AuthShell title="设置新密码" description="更新后，其他已登录设备将立即退出。">
-    <div v-if="done" class="grid justify-items-center gap-5 py-4 text-center">
-      <CheckCircle2Icon class="size-10 text-primary" />
+    <div v-if="done" class="grid justify-items-center gap-5 py-4 text-center lg:justify-items-start lg:text-left">
+      <div class="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-8 ring-primary/5">
+        <CheckCircle2Icon class="size-7" />
+      </div>
       <div>
-        <p class="font-medium">密码已更新</p>
+        <p class="text-base font-medium">密码已更新</p>
         <p class="mt-1 text-sm text-muted-foreground">正在返回登录页面。</p>
       </div>
-      <Button class="w-full" as-child>
+      <Button class="h-10 w-full shadow-sm shadow-primary/20" as-child>
         <RouterLink to="/auth/sign-in">立即登录</RouterLink>
       </Button>
     </div>
@@ -62,16 +64,22 @@ async function submit() {
         label="新密码"
         autocomplete="new-password"
         hint="使用 10 至 128 个字符，并同时包含字母和数字。"
+        input-class="h-10"
+        detect-caps-lock
         :disabled="loading"
         :error="passwordError"
         :minlength="10"
         :maxlength="128"
         @update:model-value="passwordError = ''"
-      />
-      <FieldMessage :message="serverError" error />
-      <Button class="w-full" type="submit" :disabled="loading">
+      >
+        <template #prefix>
+          <LockKeyholeIcon class="size-4" />
+        </template>
+      </PasswordField>
+      <FieldMessage :message="serverError" error variant="alert" />
+      <Button class="h-10 w-full font-medium shadow-sm shadow-primary/20" type="submit" :disabled="loading">
         <Spinner v-if="loading" class="mr-2" />
-        {{ loading ? '正在更新' : '更新密码' }}
+        {{ loading ? '正在更新...' : '更新密码' }}
       </Button>
     </form>
   </AuthShell>

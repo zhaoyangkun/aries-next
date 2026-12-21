@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 初始化引导页：凭 BOOTSTRAP_SECRET 创建首个 Owner。 */
-import { CheckCircle2Icon } from '@lucide/vue'
+import { ArrowLeftIcon, CheckCircle2Icon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
@@ -79,23 +79,26 @@ async function submit() {
 
 <template>
   <AuthShell title="初始化系统" description="创建首个 Owner。完成后该入口将自动关闭。" wide>
-    <div v-if="initialized" class="grid justify-items-center gap-5 py-4 text-center">
-      <CheckCircle2Icon class="size-10 text-primary" />
+    <div v-if="initialized" class="grid justify-items-center gap-5 py-4 text-center lg:justify-items-start lg:text-left">
+      <div class="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-8 ring-primary/5">
+        <CheckCircle2Icon class="size-7" />
+      </div>
       <div>
-        <p class="font-medium">系统已经初始化</p>
+        <p class="text-base font-medium">系统已经初始化</p>
         <p class="mt-1 text-sm text-muted-foreground">请使用现有管理员账号登录。</p>
       </div>
-      <Button class="w-full" as-child>
+      <Button class="h-10 w-full shadow-sm shadow-primary/20" as-child>
         <RouterLink to="/auth/sign-in">返回登录</RouterLink>
       </Button>
     </div>
-    <form v-else class="grid gap-5" novalidate @submit.prevent="submit">
+    <form v-else class="grid gap-4" novalidate @submit.prevent="submit">
       <PasswordField
         id="bootstrap-secret"
         v-model="secret"
         label="Bootstrap Secret"
         autocomplete="off"
         hint="使用 Backend 环境变量中配置的初始化密钥。"
+        input-class="h-10"
         :disabled="loading"
         :error="errors.secret"
         :minlength="24"
@@ -104,18 +107,18 @@ async function submit() {
       <div class="grid gap-4 sm:grid-cols-2">
         <div class="grid gap-2">
           <label for="username" class="text-sm font-medium leading-none">用户名</label>
-          <Input id="username" v-model="username" autocomplete="username" :disabled="loading" :aria-invalid="Boolean(errors.username)" @update:model-value="errors.username = ''" />
+          <Input id="username" v-model="username" class="h-10" autocomplete="username" :disabled="loading" :aria-invalid="Boolean(errors.username)" @update:model-value="errors.username = ''" />
           <FieldMessage :message="errors.username" error />
         </div>
         <div class="grid gap-2">
           <label for="email" class="text-sm font-medium leading-none">邮箱</label>
-          <Input id="email" v-model="email" type="email" autocomplete="email" :disabled="loading" :aria-invalid="Boolean(errors.email)" @update:model-value="errors.email = ''" />
+          <Input id="email" v-model="email" class="h-10" type="email" autocomplete="email" :disabled="loading" :aria-invalid="Boolean(errors.email)" @update:model-value="errors.email = ''" />
           <FieldMessage :message="errors.email" error />
         </div>
       </div>
       <div class="grid gap-2">
         <label for="display-name" class="text-sm font-medium leading-none">显示名称</label>
-        <Input id="display-name" v-model="displayName" autocomplete="name" :disabled="loading" :aria-invalid="Boolean(errors.displayName)" @update:model-value="errors.displayName = ''" />
+        <Input id="display-name" v-model="displayName" class="h-10" autocomplete="name" :disabled="loading" :aria-invalid="Boolean(errors.displayName)" @update:model-value="errors.displayName = ''" />
         <FieldMessage :message="errors.displayName" error />
       </div>
       <PasswordField
@@ -124,20 +127,25 @@ async function submit() {
         label="管理员密码"
         autocomplete="new-password"
         hint="使用 10 至 128 个字符，并同时包含字母和数字。"
+        input-class="h-10"
+        detect-caps-lock
         :disabled="loading"
         :error="errors.password"
         :minlength="10"
         :maxlength="128"
         @update:model-value="errors.password = ''"
       />
-      <FieldMessage :message="serverError" error />
-      <Button class="w-full" type="submit" :disabled="loading">
+      <FieldMessage :message="serverError" error variant="alert" />
+      <Button class="h-10 w-full font-medium shadow-sm shadow-primary/20" type="submit" :disabled="loading">
         <Spinner v-if="loading" class="mr-2" />
-        {{ loading ? '正在创建' : '创建 Owner' }}
+        {{ loading ? '正在创建...' : '创建 Owner' }}
       </Button>
       <p class="text-center text-xs text-muted-foreground">
         已有账号？
-        <RouterLink to="/auth/sign-in" class="font-medium text-foreground underline-offset-4 hover:underline">返回登录</RouterLink>
+        <RouterLink to="/auth/sign-in" class="inline-flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:text-primary hover:underline">
+          <ArrowLeftIcon class="size-3" />
+          返回登录
+        </RouterLink>
       </p>
     </form>
   </AuthShell>
