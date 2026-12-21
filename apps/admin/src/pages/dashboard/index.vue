@@ -16,6 +16,7 @@ import {
   TrendingUpIcon,
   WaypointsIcon,
 } from '@lucide/vue'
+import { Motion } from 'motion-v'
 import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -258,12 +259,17 @@ onMounted(async () => {
     </template>
 
     <section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4" aria-label="内容统计">
-      <RouterLink
-        v-for="metric in metrics"
+      <Motion
+        v-for="(metric, index) in metrics"
         :key="metric.label"
-        :to="metric.to"
-        class="group block rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        :initial="{ opacity: 0, y: 8 }"
+        :animate="{ opacity: 1, y: 0 }"
+        :transition="{ duration: 0.24, delay: index * 0.04, ease: [0.22, 1, 0.36, 1] }"
       >
+        <RouterLink
+          :to="metric.to"
+          class="group block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+        >
         <Card class="h-full gap-4 py-5 shadow-2xs transition-all duration-200 hover:border-primary/40 hover:shadow-sm">
           <CardHeader class="flex flex-row items-start justify-between gap-3 px-5 pb-0">
             <div class="space-y-1">
@@ -307,7 +313,8 @@ onMounted(async () => {
             </div>
           </CardContent>
         </Card>
-      </RouterLink>
+        </RouterLink>
+      </Motion>
     </section>
 
     <p v-if="dashboardError" class="mt-4 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">

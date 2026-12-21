@@ -31,6 +31,7 @@ declare module 'vue' {
     CustomThemeThemePopover: typeof import('./../components/custom-theme/theme-popover.vue')['default']
     CustomThemeTitle: typeof import('./../components/custom-theme/custom-theme-title.vue')['default']
     CustomThemeToggleColorMode: typeof import('./../components/custom-theme/toggle-color-mode.vue')['default']
+    DailyTrendChart: typeof import('./../components/DailyTrendChart.vue')['default']
     GlobalLayoutBasicHeader: typeof import('./../components/global-layout/basic-header.vue')['default']
     GlobalLayoutBasicPage: typeof import('./../components/global-layout/basic-page.vue')['default']
     GlobalLayoutTwoCol: typeof import('./../components/global-layout/two-col.vue')['default']

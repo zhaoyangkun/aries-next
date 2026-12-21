@@ -6,7 +6,7 @@ import '@/assets/nprogress.css'
 /** 配置 NProgress 顶部进度条（路由切换时由通用守卫驱动）。 */
 export function setupNProgress() {
   nprogress.configure({
-    showSpinner: true,
+    showSpinner: false,
     speed: 500,
     trickleSpeed: 200,
   })

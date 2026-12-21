@@ -4,6 +4,8 @@ import { BarChart3Icon, ExternalLinkIcon, SearchXIcon, TrendingUpIcon } from '@l
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import DailyTrendChart from '@/components/DailyTrendChart.vue'
 import { api } from '@/shared/api/client'
 
 interface DailyPoint {
@@ -40,6 +42,7 @@ interface AnalyticsOverview {
 }
 
 const days = ref<7 | 30 | 90>(30)
+const chartMode = ref<'area' | 'bar'>('area')
 const loading = ref(true)
 const overview = ref<AnalyticsOverview | null>(null)
 
@@ -63,8 +66,21 @@ watch(days, load)
 onMounted(load)
 
 const maxDailyViews = computed(() =>
-  Math.max(1, ...(overview.value?.daily_views.map(p => p.views) ?? [1])),
+  Math.max(0, ...(overview.value?.daily_views.map(p => p.views) ?? [0])),
 )
+
+const avgDailyViews = computed(() => {
+  const list = overview.value?.daily_views ?? []
+  if (list.length === 0) return '0.0'
+  const total = list.reduce((sum, p) => sum + p.views, 0)
+  return (total / list.length).toFixed(1)
+})
+
+const peakDay = computed(() => {
+  const list = overview.value?.daily_views ?? []
+  if (list.length === 0) return null
+  return list.reduce((best, item) => (item.views > best.views ? item : best), list[0]!)
+})
 </script>
 
 <template>
@@ -80,40 +96,55 @@ const maxDailyViews = computed(() =>
           <template v-if="overview">区间累计阅读 <strong class="text-foreground tabular-nums">{{ overview.total_views }}</strong> 次。</template>
         </CardDescription>
       </div>
-      <div class="inline-flex rounded-lg border bg-muted/40 p-0.5">
-        <Button
-          v-for="opt in ([7, 30, 90] as const)"
-          :key="opt"
-          size="sm"
-          :variant="days === opt ? 'default' : 'ghost'"
-          class="h-7 px-2.5 text-xs"
-          @click="days = opt"
-        >近 {{ opt }} 天</Button>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="图表类型">
+          <Button
+            size="sm"
+            :variant="chartMode === 'area' ? 'default' : 'ghost'"
+            class="h-7 px-2.5 text-xs"
+            @click="chartMode = 'area'"
+          >面积图</Button>
+          <Button
+            size="sm"
+            :variant="chartMode === 'bar' ? 'default' : 'ghost'"
+            class="h-7 px-2.5 text-xs"
+            @click="chartMode = 'bar'"
+          >柱状图</Button>
+        </div>
+        <div class="inline-flex rounded-lg border bg-muted/40 p-0.5" role="group" aria-label="时间范围">
+          <Button
+            v-for="opt in ([7, 30, 90] as const)"
+            :key="opt"
+            size="sm"
+            :variant="days === opt ? 'default' : 'ghost'"
+            class="h-7 px-2.5 text-xs"
+            @click="days = opt"
+          >近 {{ opt }} 天</Button>
+        </div>
       </div>
     </CardHeader>
     <CardContent class="space-y-6">
-      <div v-if="loading" class="py-10 text-center text-sm text-muted-foreground">正在加载分析数据...</div>
+      <div v-if="loading" class="space-y-4">
+        <Skeleton class="h-[220px] w-full rounded-lg" />
+        <div class="grid gap-4 lg:grid-cols-2">
+          <Skeleton v-for="i in 4" :key="i" class="h-28 w-full rounded-lg" />
+        </div>
+      </div>
       <div v-else-if="!overview" class="py-8 text-center text-sm text-muted-foreground">暂无法加载分析数据</div>
       <template v-else>
-        <!-- 每日阅读趋势柱图 -->
-        <div>
-          <div class="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-            <span>每日阅读趋势</span>
-            <span class="tabular-nums">峰值 {{ maxDailyViews }}</span>
-          </div>
-          <div class="flex h-28 items-end gap-1 rounded-lg border bg-muted/20 p-3">
-            <div
-              v-for="point in overview.daily_views"
-              :key="point.day"
-              class="group relative flex h-full flex-1 items-end"
-              :title="`${point.day}: ${point.views} 次阅读`"
-            >
-              <div
-                class="w-full rounded-t bg-primary/75 transition-all group-hover:bg-primary"
-                :style="{ height: `${Math.max(point.views > 0 ? 6 : 2, (point.views / maxDailyViews) * 100)}%` }"
-              />
+        <!-- 每日阅读趋势交互图表 -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span class="font-medium text-foreground">每日阅读趋势</span>
+            <div class="flex flex-wrap items-center gap-3 tabular-nums">
+              <span>日均 <strong class="font-medium text-foreground">{{ avgDailyViews }}</strong></span>
+              <span>
+                峰值 <strong class="font-medium text-foreground">{{ maxDailyViews }}</strong>
+                <template v-if="peakDay && peakDay.views > 0">（{{ peakDay.day }}）</template>
+              </span>
             </div>
           </div>
+          <DailyTrendChart :points="overview.daily_views" :mode="chartMode" />
         </div>
 
         <div class="grid gap-4 lg:grid-cols-2">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 默认布局：侧边栏 + 顶栏（面包屑/命令搜索/外观操作）+ 多页签栏 + 主内容区。 */
+import { Motion } from 'motion-v'
 import { useCookies } from '@vueuse/integrations/useCookies'
 import { ChevronRightIcon, ExternalLinkIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
@@ -86,7 +87,16 @@ const breadcrumbs = computed(() => resolveNavRoute(route.path, route.meta.title)
           contentLayout === 'centered' ? 'container mx-auto' : '',
         )"
       >
-        <router-view />
+        <router-view v-slot="{ Component, route: currentRoute }">
+          <Motion
+            :key="currentRoute.path"
+            :initial="{ opacity: 0.55 }"
+            :animate="{ opacity: 1 }"
+            :transition="{ duration: 0.18, ease: 'easeOut' }"
+          >
+            <component :is="Component" />
+          </Motion>
+        </router-view>
       </main>
     </SidebarInset>
   </SidebarProvider>
