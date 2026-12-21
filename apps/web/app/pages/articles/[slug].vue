@@ -66,6 +66,37 @@ const coverImage = computed(() =>
   toAbsoluteUrl(article.value?.cover_url || site.value.default_cover_url, siteUrl.value),
 )
 
+const permalink = computed(() =>
+  siteUrl.value
+    ? `${siteUrl.value.replace(/\/+$/, '')}/articles/${slug.value}`
+    : `/articles/${slug.value}`,
+)
+
+const authorName = computed(() =>
+  article.value?.author?.display_name || site.value.site_name,
+)
+
+// 若最后更新时间晚于发布时间超过 24 小时，显著展示「更新于」并用于过时检测
+const showUpdatedAt = computed(() => {
+  const a = article.value
+  if (!a?.published_at || !a.updated_at) return false
+  return new Date(a.updated_at).getTime() - new Date(a.published_at).getTime() > 24 * 60 * 60 * 1000
+})
+
+const outdatedDays = computed(() => {
+  const a = article.value
+  const threshold = site.value.outdated_notice_days ?? 0
+  if (!a || threshold <= 0) return 0
+  const baseTime = new Date(a.updated_at || a.published_at || '').getTime()
+  if (!Number.isFinite(baseTime)) return 0
+  const days = Math.floor((Date.now() - baseTime) / (24 * 60 * 60 * 1000))
+  return days >= threshold ? days : 0
+})
+
+const hasCoverDims = computed(() =>
+  !!article.value?.cover_width && !!article.value?.cover_height,
+)
+
 // 详情封面加载失败（旧站迁移的失效图床地址）时整图隐藏，正文不受影响；
 // 相关阅读缩略图逐项隐藏（key 为 cover_url，同一图库地址在多篇文章间复用）
 const { failed: coverFailed, onImageError: onCoverError } = useImageError()
@@ -82,6 +113,11 @@ useSeoMeta({
   ogType: 'article',
   ogImage: coverImage,
   articlePublishedTime: () => article.value?.published_at ?? undefined,
+  articleModifiedTime: () => article.value?.updated_at ?? undefined,
+  twitterCard: 'summary_large_image',
+  twitterTitle: () => article.value?.title,
+  twitterDescription: () => article.value?.summary || site.value.site_description,
+  twitterImage: coverImage,
 })
 useCanonical(computed(() => `/articles/${slug.value}`))
 
@@ -99,12 +135,19 @@ useHead(
       datePublished: a.published_at ?? undefined,
       dateModified: a.updated_at,
       keywords: a.seo_keywords.join(', '),
-      // 个人博客以站点为作者/发布者实体；logo 可解析为绝对地址时补上 publisher.logo
-      author: {
-        '@type': 'Organization',
-        name: site.value.site_name,
-        url: siteUrl.value || undefined,
-      },
+      // 优先使用文章真实作者 Person 实体（仅公开展示名与头像）；缺省回退站点 Organization
+      author: a.author
+        ? {
+            '@type': 'Person',
+            name: a.author.display_name,
+            image: toAbsoluteUrl(a.author.avatar_url, siteUrl.value) || undefined,
+            url: siteUrl.value || undefined,
+          }
+        : {
+            '@type': 'Organization',
+            name: site.value.site_name,
+            url: siteUrl.value || undefined,
+          },
       publisher: {
         '@type': 'Organization',
         name: site.value.site_name,
@@ -213,6 +256,13 @@ useHead(
               </svg>
               发布于 {{ formatDate(article.published_at) }}
             </time>
+            <time
+              v-if="showUpdatedAt"
+              :datetime="article.updated_at"
+              class="inline-flex items-center gap-1.5"
+            >
+              更新于 {{ formatDate(article.updated_at) }}
+            </time>
             <span class="inline-flex items-center gap-1.5">
               <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
@@ -256,10 +306,27 @@ useHead(
           :srcset="thumbSrcset(article.cover_url, [480, 768, 1200])"
           sizes="(max-width: 800px) calc(100vw - 2rem), 768px"
           :alt="article.title"
+          :width="article.cover_width ?? undefined"
+          :height="article.cover_height ?? undefined"
           :style="{ viewTransitionName: `cover-${article.id}` }"
-          class="mt-8 aspect-[auto_21/9] w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
+          class="mt-8 w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
+          :class="hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]'"
           @error="onCoverError"
         >
+
+        <!-- 过时提醒：距最后更新超过站点设定阈值时展示克制横幅 -->
+        <div
+          v-if="outdatedDays > 0"
+          class="mt-6 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+          role="note"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 shrink-0" aria-hidden="true">
+            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+            <path d="M12 9v4" />
+            <path d="M12 17h.01" />
+          </svg>
+          <span>本文最后更新于 <strong>{{ outdatedDays }}</strong> 天前，文中的部分内容、代码或链接可能已过时，请注意甄别。</span>
+        </div>
 
         <!-- AI 导读：后端生成摘要式导读，非空时以轻光泽 Callout 展示在正文之前 -->
         <div
@@ -277,8 +344,54 @@ useHead(
           <p class="m-0 mt-2 text-sm leading-relaxed text-foreground/90">{{ article.ai_brief }}</p>
         </div>
 
+        <!-- 专栏导航卡：文章归属一个或多个已发布专栏时展示 -->
+        <section
+          v-if="article.series && article.series.length > 0"
+          class="mt-8 space-y-3"
+          aria-label="所属专栏"
+        >
+          <div
+            v-for="s in article.series"
+            :key="s.slug"
+            class="rounded-xl border border-primary/25 bg-primary/5 p-4"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <NuxtLink :to="`/series/${s.slug}`" class="font-semibold text-primary no-underline hover:underline">
+                专栏：{{ s.title }}
+              </NuxtLink>
+              <span class="text-muted-foreground tabular-nums">第 {{ s.current_index + 1 }} / {{ s.total }} 篇</span>
+            </div>
+            <ol class="mt-2.5 mb-0 list-none space-y-1 p-0 text-xs">
+              <li v-for="(entry, idx) in s.articles" :key="entry.slug">
+                <NuxtLink
+                  :to="`/articles/${entry.slug}`"
+                  class="flex items-center gap-2 rounded-md px-2 py-1 no-underline transition-colors hover:bg-background/80"
+                  :class="entry.slug === article.slug ? 'bg-background font-semibold text-primary' : 'text-foreground/80'"
+                >
+                  <span class="w-4 text-muted-foreground tabular-nums">{{ idx + 1 }}.</span>
+                  <span class="truncate">{{ entry.title }}</span>
+                </NuxtLink>
+              </li>
+            </ol>
+          </div>
+        </section>
+
         <!-- 后端已完成 comrak 渲染与 ammonia 消毒，可直接输出 -->
         <HighlightedContent :html="article.rendered_html ?? ''" />
+
+        <!-- 文章轻量级表情回应 -->
+        <ArticleReactions :slug="article.slug" />
+
+        <!-- 版权声明与一键复制引用链接 -->
+        <ArticleCopyrightCard
+          :title="article.title"
+          :author-name="authorName"
+          :permalink="permalink"
+          :published-at="article.published_at"
+          :updated-at="showUpdatedAt ? article.updated_at : null"
+          :license-text="site.license_text"
+          :license-url="site.license_url"
+        />
 
         <!-- 相关阅读：未开启或 Embedding 未配置时后端 404、无相近文章时为空数组，两者都不渲染 -->
         <section v-if="relatedArticles.length > 0" class="mt-14 border-t pt-10" aria-label="相关阅读">

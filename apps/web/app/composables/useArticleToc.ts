@@ -60,14 +60,16 @@ export function useArticleToc() {
       headings.map((el) => ({
         tagName: el.tagName,
         textContent: el.textContent,
-        id: el.id,
+        // 兼容后端 comrak header_ids 生成的内嵌 <a class="anchor" id="...">
+        id: el.id || el.querySelector('a.anchor')?.id || '',
       })),
     )
-    // 把（可能新分配的）id 写回 DOM，锚点跳转与观察器都以最终 id 为准；
-    // 同时为 h2/h3 挂载悬停可见的章节锚点链接（符号经 CSS ::before 绘制，不污染 heading.textContent）
+    // 把（可能新分配或从内部 anchor 迁出的）id 写回标题本身，并清理内嵌 anchor 的重复 id。
     headings.forEach((el, index) => {
       const item = items.value[index]
       if (!item) return
+      const serverAnchor = el.querySelector('a.anchor')
+      if (serverAnchor) serverAnchor.removeAttribute('id')
       el.id = item.id
       if (!el.querySelector('.heading-anchor')) {
         const anchor = document.createElement('a')

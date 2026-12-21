@@ -12,7 +12,7 @@ import {
 } from '~/utils/comments'
 
 const props = defineProps<{
-  targetType: 'article' | 'page'
+  targetType: 'article' | 'page' | 'journal'
   targetSlug: string
   /** 评论列表接口路径（不含 baseURL）；不传则跳过列表请求 */
   listPath?: string

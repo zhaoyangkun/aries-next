@@ -6,7 +6,7 @@ import { COMMENT_EMOJIS, insertMarkdownSnippet, type MarkdownAction } from '~/ut
 
 const props = defineProps<{
   /** 根评论模式必填 */
-  targetType?: 'article' | 'page'
+  targetType?: 'article' | 'page' | 'journal'
   targetSlug?: string
   /** 回复模式：被回复评论的 id 与昵称 */
   replyTo?: { id: number, nickname: string }
@@ -25,6 +25,8 @@ const nickname = ref('')
 const email = ref('')
 const website = ref('')
 const content = ref('')
+const captchaToken = ref('')
+const captchaRef = ref<{ reset: () => void } | null>(null)
 const submitting = ref(false)
 const errorMessage = ref('')
 
@@ -150,6 +152,7 @@ async function submit() {
     email: email.value.trim(),
     website: website.value.trim() || null,
     content: content.value.trim(),
+    captcha_token: captchaToken.value || null,
   }
 
   try {
@@ -172,6 +175,8 @@ async function submit() {
       // 隐私模式等写入失败不影响提交结果
     }
     content.value = ''
+    captchaToken.value = ''
+    captchaRef.value?.reset()
     previewHtml.value = ''
     previewSource.value = ''
     mode.value = 'write'
@@ -329,6 +334,7 @@ const toolBtnClass =
     </div>
 
     <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+      <CaptchaWidget ref="captchaRef" v-model="captchaToken" scope="comment" />
       <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs tabular-nums text-muted-foreground">
         <span>支持 Markdown · ⌘/Ctrl+Enter 提交 · {{ contentLength }}/2000</span>
         <span v-if="isModerated" class="text-amber-700/90 dark:text-amber-400/90">· 提交后需博主审核</span>

@@ -67,17 +67,24 @@ async function copyCode(rawText: string, button: HTMLButtonElement) {
   }, 1500)
 }
 
+function extractCodeTitle(code: Element | null): string {
+  const meta = code?.getAttribute('data-meta') ?? ''
+  const match = meta.match(/(?:^|\s)title=(?:"([^"]+)"|'([^']+)'|(\S+))/)
+  return match?.[1] ?? match?.[2] ?? match?.[3] ?? ''
+}
+
 function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
   pre.setAttribute('data-code-enhanced', '')
   const code = pre.querySelector('code')
   const rawText = code?.textContent ?? ''
   const language = code?.className.match(/language-(\w+)/)?.[1] ?? ''
+  const title = extractCodeTitle(code)
   if (code instanceof HTMLElement) {
     if (!code.classList.contains('hljs')) hljs.highlightElement(code)
     hljs.lineNumbersBlock(code)
   }
 
-  // 外包一层克制的暗色代码窗口：柔化圆点 + 语言标签 + 图标化复制按钮
+  // 外包一层克制的暗色代码窗口：柔化圆点 + 语言标签/文件名标题 + 图标化复制按钮
   const wrap = document.createElement('div')
   wrap.className = 'code-window'
   const header = document.createElement('div')
@@ -91,10 +98,10 @@ function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
     dots.append(dot)
   }
   header.append(dots)
-  if (language) {
+  if (title || language) {
     const lang = document.createElement('span')
     lang.className = 'code-window-lang'
-    lang.textContent = language
+    lang.textContent = title ? (language ? `${title} · ${language}` : title) : language
     header.append(lang)
   }
   const button = document.createElement('button')
@@ -223,6 +230,28 @@ async function enhance() {
     })
   }
   bindImageZoom()
+  enhanceExternalLinks()
+}
+
+// 给外链统一补充新标签页打开、安全属性与提示样式类（排除锚点链接与同站链接）
+function enhanceExternalLinks() {
+  if (!root.value) return
+  const origin = window.location.origin
+  const anchors = root.value.querySelectorAll<HTMLAnchorElement>('a[href]')
+  anchors.forEach((a) => {
+    const rawHref = a.getAttribute('href') ?? ''
+    if (!rawHref.startsWith('http://') && !rawHref.startsWith('https://')) return
+    try {
+      const target = new URL(rawHref)
+      if (target.origin === origin) return
+      a.target = '_blank'
+      a.rel = 'noopener noreferrer'
+      a.classList.add('external-link')
+    }
+    catch {
+      // 非法 URL 忽略
+    }
+  })
 }
 
 // 给正文图片挂点击放大：收集当前全部图片重建播放列表，点击时以自身索引打开灯箱。

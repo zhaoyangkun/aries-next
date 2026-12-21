@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 日志（日记）页：按时间倒序的公开日志列表。 */
+/** 日志（日记）页：按时间倒序的公开日志列表，支持点赞与按需展开评论。 */
 import type { PublicJournalPage } from '~/composables/usePublicApi'
 
 const route = useRoute()
@@ -9,6 +9,37 @@ const { data, status } = await usePublicApi<PublicJournalPage>('journal-list', '
   query: { page },
   watch: [page],
 })
+
+const likeOverrides = ref<Record<number, { liked: boolean, count: number }>>({})
+const openComments = ref(new Set<number>())
+
+function likeCountFor(journal: { id: number, like_count?: number }): number {
+  return likeOverrides.value[journal.id]?.count ?? journal.like_count ?? 0
+}
+
+function isLiked(journalId: number): boolean {
+  return Boolean(likeOverrides.value[journalId]?.liked)
+}
+
+async function toggleLike(journal: { id: number, like_count?: number }) {
+  try {
+    const res = await postPublicApi<{ liked: boolean, like_count: number }>(`/journals/${journal.id}/like`)
+    likeOverrides.value = {
+      ...likeOverrides.value,
+      [journal.id]: { liked: res.liked, count: res.like_count },
+    }
+  }
+  catch {
+    // 限流或网络异常静默降级
+  }
+}
+
+function toggleComments(id: number) {
+  const next = new Set(openComments.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  openComments.value = next
+}
 
 // 分页页标题带上页码，保证各页 Title 唯一
 usePageSeo({
@@ -33,7 +64,6 @@ useCanonical(computed(() => (page.value > 1 ? `/journals?page=${page.value}` : '
       :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
       :aria-busy="status === 'pending'"
     >
-      <!-- 微博式时间线：收敛至 3xl 阅读宽度，左边线 + 柔环圆点 + 精致卡片 -->
       <ol class="mx-auto mt-10 max-w-3xl list-none space-y-6 border-l border-border pl-6">
         <li v-for="journal in data.items" :key="journal.id" class="group relative">
           <span
@@ -46,6 +76,32 @@ useCanonical(computed(() => (page.value > 1 ? `/journals?page=${page.value}` : '
               :datetime="journal.created_at"
             >{{ formatDateTime(journal.created_at) }}</time>
             <HighlightedContent class="journal-content" :html="journal.content_html" />
+            <div class="mt-4 flex items-center gap-4 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 transition-colors hover:text-primary"
+                :class="isLiked(journal.id) ? 'font-medium text-primary' : ''"
+                @click="toggleLike(journal)"
+              >
+                <span aria-hidden="true">{{ isLiked(journal.id) ? '♥' : '♡' }}</span>
+                <span class="tabular-nums">{{ likeCountFor(journal) > 0 ? likeCountFor(journal) : '点赞' }}</span>
+              </button>
+              <button
+                type="button"
+                class="inline-flex items-center gap-1 transition-colors hover:text-primary"
+                @click="toggleComments(journal.id)"
+              >
+                <span aria-hidden="true">💬</span>
+                <span class="tabular-nums">{{ (journal.comment_count ?? 0) > 0 ? `${journal.comment_count} 条评论` : '评论' }}</span>
+              </button>
+            </div>
+            <div v-if="openComments.has(journal.id)" class="mt-4 border-t border-border/60 pt-4">
+              <CommentSection
+                target-type="journal"
+                :target-slug="String(journal.id)"
+                :list-path="`/journals/${journal.id}/comments`"
+              />
+            </div>
           </article>
         </li>
       </ol>

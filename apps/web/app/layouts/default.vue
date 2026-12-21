@@ -4,7 +4,7 @@ import type { PublicNavigationNode } from '~/composables/usePublicApi'
 
 const site = await useSite()
 const navigation = await useNavigation()
-const { toggleTheme } = useTheme()
+const { toggleTheme } = useTheme(() => site.value.color_scheme)
 const { show: showSearchPalette } = useSearchPalette()
 
 // 移动端全屏导航抽屉的开关（AppNavDrawer 自管焦点/滚动锁/路由关闭）
@@ -49,6 +49,7 @@ onMounted(() => {
 // href 相同的后台项覆盖对应默认项（可自定义文案/打开方式），避免重复。
 const DEFAULT_NAV: PublicNavigationNode[] = [
   { label: '首页', target_type: 'url', target_id: null, url: '/', href: '/', open_in_new_tab: false, children: [] },
+  { label: '专栏', target_type: 'url', target_id: null, url: '/series', href: '/series', open_in_new_tab: false, children: [] },
   { label: '分类', target_type: 'url', target_id: null, url: '/categories', href: '/categories', open_in_new_tab: false, children: [] },
   { label: '标签', target_type: 'url', target_id: null, url: '/tags', href: '/tags', open_in_new_tab: false, children: [] },
   { label: '归档', target_type: 'url', target_id: null, url: '/archives', href: '/archives', open_in_new_tab: false, children: [] },
@@ -70,29 +71,82 @@ function scrollToTop() {
 }
 
 useHead(
-  computed(() => ({
-    // 对齐旧版规则：{副标题} - {站点名}
-    titleTemplate: (title?: string) =>
-      title ? `${title} - ${site.value.site_name}` : site.value.site_name,
-    meta: [{ name: 'description', content: site.value.site_description || 'Aries blog' }],
-    // RSS 自动发现：阅读器与爬虫经此找到订阅源
-    link: [
-      ...(site.value.logo_url
-        ? [{ key: 'site-favicon', rel: 'icon' as const, href: site.value.logo_url }]
+  computed(() => {
+    const favicon = site.value.favicon_url || site.value.logo_url
+    const meta = [
+      { name: 'description', content: site.value.site_description || 'Aries blog' },
+      ...(site.value.site_verification_token
+        ? [{ name: 'google-site-verification', content: site.value.site_verification_token }]
         : []),
-      {
-        rel: 'alternate',
-        type: 'application/rss+xml',
-        title: `${site.value.site_name} RSS`,
-        href: '/rss.xml',
-      },
-    ],
-  })),
+    ]
+    const analytics = site.value.analytics
+    // 仅允许受控白名单服务商与结构化 ID/URL，绝不执行任意自定义脚本片段
+    const script = analytics?.id
+      ? analytics.provider === 'ga4'
+        ? [
+            { key: 'analytics-ga-src', src: `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(analytics.id)}`, async: true as const },
+            {
+              key: 'analytics-ga-init',
+              innerHTML: `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag('js',new Date());gtag('config',${JSON.stringify(analytics.id)});`,
+            },
+          ]
+        : analytics.provider === 'umami' && analytics.script_url
+          ? [
+              {
+                key: 'analytics-umami',
+                src: analytics.script_url,
+                defer: true as const,
+                'data-website-id': analytics.id,
+              },
+            ]
+          : analytics.provider === 'plausible'
+            ? [
+                {
+                  key: 'analytics-plausible',
+                  src: analytics.script_url || 'https://plausible.io/js/script.js',
+                  defer: true as const,
+                  'data-domain': analytics.id,
+                },
+              ]
+            : []
+      : []
+    return {
+      // 对齐旧版规则：{副标题} - {站点名}
+      titleTemplate: (title?: string) =>
+        title ? `${title} - ${site.value.site_name}` : site.value.site_name,
+      meta,
+      script,
+      // RSS / Atom / JSON Feed 自动发现：阅读器与爬虫经此找到订阅源
+      link: [
+        ...(favicon
+          ? [{ key: 'site-favicon', rel: 'icon' as const, href: favicon }]
+          : []),
+        {
+          rel: 'alternate',
+          type: 'application/rss+xml',
+          title: `${site.value.site_name} RSS`,
+          href: '/rss.xml',
+        },
+        {
+          rel: 'alternate',
+          type: 'application/atom+xml',
+          title: `${site.value.site_name} Atom`,
+          href: '/atom.xml',
+        },
+        {
+          rel: 'alternate',
+          type: 'application/feed+json',
+          title: `${site.value.site_name} JSON Feed`,
+          href: '/feed.json',
+        },
+      ],
+    }
+  }),
 )
 </script>
 
 <template>
-  <div class="site-shell">
+  <div class="site-shell" :class="{ 'density-compact': site.list_density === 'compact' }">
     <ReadingProgress />
     <header class="site-header" :class="{ 'is-scrolled': scrolled }">
       <div class="site-header-inner">

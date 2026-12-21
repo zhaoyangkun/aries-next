@@ -1364,3 +1364,105 @@
     transition: none;
   }
 }
+
+/* GitHub Alerts / Callout（comrak extension.alerts 产物） */
+.article-content .markdown-alert {
+  @apply my-6 rounded-r-xl border-l-[3px] px-4 py-3 text-sm leading-relaxed;
+}
+
+.article-content .markdown-alert > :last-child {
+  @apply mb-0;
+}
+
+.article-content .markdown-alert-title {
+  @apply m-0 mb-1.5 flex items-center gap-1.5 text-xs font-semibold tracking-wide uppercase;
+}
+
+.article-content .markdown-alert-note {
+  @apply border-sky-500/80 bg-sky-500/8 text-foreground;
+}
+
+.article-content .markdown-alert-note .markdown-alert-title {
+  @apply text-sky-600 dark:text-sky-400;
+}
+
+.article-content .markdown-alert-tip {
+  @apply border-emerald-500/80 bg-emerald-500/8 text-foreground;
+}
+
+.article-content .markdown-alert-tip .markdown-alert-title {
+  @apply text-emerald-600 dark:text-emerald-400;
+}
+
+.article-content .markdown-alert-important {
+  @apply border-violet-500/80 bg-violet-500/8 text-foreground;
+}
+
+.article-content .markdown-alert-important .markdown-alert-title {
+  @apply text-violet-600 dark:text-violet-400;
+}
+
+.article-content .markdown-alert-warning {
+  @apply border-amber-500/80 bg-amber-500/10 text-foreground;
+}
+
+.article-content .markdown-alert-warning .markdown-alert-title {
+  @apply text-amber-700 dark:text-amber-400;
+}
+
+.article-content .markdown-alert-caution {
+  @apply border-rose-500/80 bg-rose-500/8 text-foreground;
+}
+
+.article-content .markdown-alert-caution .markdown-alert-title {
+  @apply text-rose-600 dark:text-rose-400;
+}
+
+/* 外链提示符：经 CSS 伪元素追加轻箭头，不污染链接文本 */
+.article-content a.external-link::after {
+  content: '↗';
+  @apply ml-0.5 inline-block text-[0.75em] opacity-60 no-underline;
+}
+
+/* comrak header_ids 内嵌空 anchor 不占视觉空间，仅作为锚点跳转目标 */
+.article-content a.anchor {
+  @apply hidden;
+}
+
+/* 列表紧凑密度（由后台「设置 → 外观 → 列表密度」控制） */
+.density-compact .post-item {
+  @apply py-5;
+}
+
+.density-compact .post-summary {
+  @apply line-clamp-1 text-sm;
+}
+
+/* 打印友好样式：隐藏导航、页脚、工具栏与评论交互控件 */
+@media print {
+  .site-header,
+  .site-footer,
+  .app-toolbar,
+  .reading-progress,
+  .heading-anchor,
+  #comments form {
+    display: none !important;
+  }
+
+  .site-main {
+    width: 100% !important;
+    padding: 0 !important;
+  }
+
+  .article-content pre,
+  .article-content .code-window {
+    break-inside: avoid;
+    border: 1px solid #d1d5db;
+  }
+
+  .article-content a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 0.78em;
+    color: #4b5563;
+  }
+}

@@ -7,11 +7,21 @@ const FALLBACK_SITE: PublicSite = {
   site_description: '',
   site_url: '',
   logo_url: '',
+  favicon_url: null,
+  color_scheme: null,
+  list_density: null,
   icp_text: '',
   police_text: '',
   default_cover_url: '',
   social_links: [],
+  analytics: null,
+  site_verification_token: null,
+  captcha: null,
   comment_policy: 'moderated',
+  rss_full_text: false,
+  outdated_notice_days: 365,
+  license_text: 'CC BY-NC-SA 4.0',
+  license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
   // 后端暂不可用时没有建站时间，空串让 footer「已运行 X 天」按缺失处理（隐藏）
   created_at: '',
 }
@@ -67,6 +77,10 @@ export function usePageSeo(input: PageSeoInput) {
     ogTitle: () => toValue(input.title),
     ogType: 'website',
     ogImage: () => toAbsoluteUrl(site.value?.default_cover_url, siteUrl.value),
+    twitterCard: 'summary_large_image',
+    twitterTitle: () => toValue(input.title),
+    twitterDescription: () => toValue(input.description) || site.value?.site_description,
+    twitterImage: () => toAbsoluteUrl(site.value?.default_cover_url, siteUrl.value),
   })
 }
 
