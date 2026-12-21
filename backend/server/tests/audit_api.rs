@@ -161,12 +161,14 @@ async fn audit_logs_filters_pagination_and_permissions() -> anyhow::Result<()> {
         ensure!(first["actor_user_id"].is_null());
         ensure!(first["actor_username"].is_null());
         ensure!(first["metadata"]["login"] == "ghost");
-        // created_at 为 time 默认 serde 数组形式 [year, ordinal, hour, …]
-        // （logs 端点显式格式化为 RFC 3339，此处未做，按实际契约断言）。
+        // created_at 由 `AuditLogResponse` 显式按 RFC 3339 序列化（commit ac04f69）。
         let created_at = first["created_at"]
-            .as_array()
-            .context("created_at is not an array")?;
-        ensure!(created_at[0].as_i64() == Some(2026), "{first}");
+            .as_str()
+            .context("created_at is not a string")?;
+        let parsed =
+            time::OffsetDateTime::parse(created_at, &time::format_description::well_known::Rfc3339)
+                .context("created_at is not valid RFC 3339")?;
+        ensure!(parsed.year() == 2026, "{first}");
         // actor_username 联查：有 actor 的行带回用户名。
         ensure!(items[1]["actor_username"] == "owner");
 
