@@ -62,8 +62,20 @@ watch(
   { immediate: true },
 )
 
+const hasCustomCover = computed(() => Boolean(article.value?.cover_url))
+
+const dynamicOgImage = computed(() => {
+  const a = article.value
+  if (!a) return ''
+  const version = a.updated_at ? encodeURIComponent(a.updated_at.slice(0, 19)) : ''
+  const path = `/og/${encodeURIComponent(slug.value)}.png${version ? `?v=${version}` : ''}`
+  return siteUrl.value ? `${siteUrl.value.replace(/\/+$/, '')}${path}` : path
+})
+
 const coverImage = computed(() =>
-  toAbsoluteUrl(article.value?.cover_url || site.value.default_cover_url, siteUrl.value),
+  hasCustomCover.value
+    ? toAbsoluteUrl(article.value?.cover_url, siteUrl.value)
+    : (dynamicOgImage.value || toAbsoluteUrl(site.value.default_cover_url, siteUrl.value)),
 )
 
 const permalink = computed(() =>
@@ -112,6 +124,8 @@ useSeoMeta({
   ogDescription: () => article.value?.summary,
   ogType: 'article',
   ogImage: coverImage,
+  ogImageWidth: () => (hasCustomCover.value ? undefined : 1200),
+  ogImageHeight: () => (hasCustomCover.value ? undefined : 630),
   articlePublishedTime: () => article.value?.published_at ?? undefined,
   articleModifiedTime: () => article.value?.updated_at ?? undefined,
   twitterCard: 'summary_large_image',
@@ -314,67 +328,73 @@ useHead(
           @error="onCoverError"
         >
 
-        <!-- 过时提醒：距最后更新超过站点设定阈值时展示克制横幅 -->
+        <!-- 顶部提示块统一收纳：克制的编辑风 Callout 体系，避免高饱和横幅连续堆叠 -->
         <div
-          v-if="outdatedDays > 0"
-          class="mt-6 flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
-          role="note"
+          v-if="outdatedDays > 0 || article.ai_brief || (article.series && article.series.length > 0)"
+          class="mt-7 space-y-3"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 shrink-0" aria-hidden="true">
-            <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
-            <path d="M12 9v4" />
-            <path d="M12 17h.01" />
-          </svg>
-          <span>本文最后更新于 <strong>{{ outdatedDays }}</strong> 天前，文中的部分内容、代码或链接可能已过时，请注意甄别。</span>
-        </div>
-
-        <!-- AI 导读：后端生成摘要式导读，非空时以轻光泽 Callout 展示在正文之前 -->
-        <div
-          v-if="article.ai_brief"
-          class="ai-brief-card mt-8"
-        >
-          <p class="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary">
-            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
-              <path d="M20 3v4" />
-              <path d="M22 5h-4" />
-            </svg>
-            <span>AI 导读</span>
-          </p>
-          <p class="m-0 mt-2 text-sm leading-relaxed text-foreground/90">{{ article.ai_brief }}</p>
-        </div>
-
-        <!-- 专栏导航卡：文章归属一个或多个已发布专栏时展示 -->
-        <section
-          v-if="article.series && article.series.length > 0"
-          class="mt-8 space-y-3"
-          aria-label="所属专栏"
-        >
+          <!-- 过时提醒：距最后更新超过站点设定阈值时展示克制提示 -->
           <div
-            v-for="s in article.series"
-            :key="s.slug"
-            class="rounded-xl border border-primary/25 bg-primary/5 p-4"
+            v-if="outdatedDays > 0"
+            class="article-callout article-callout--warning flex items-start gap-2.5 text-xs leading-relaxed"
+            role="note"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <NuxtLink :to="`/series/${s.slug}`" class="font-semibold text-primary no-underline hover:underline">
-                专栏：{{ s.title }}
-              </NuxtLink>
-              <span class="text-muted-foreground tabular-nums">第 {{ s.current_index + 1 }} / {{ s.total }} 篇</span>
-            </div>
-            <ol class="mt-2.5 mb-0 list-none space-y-1 p-0 text-xs">
-              <li v-for="(entry, idx) in s.articles" :key="entry.slug">
-                <NuxtLink
-                  :to="`/articles/${entry.slug}`"
-                  class="flex items-center gap-2 rounded-md px-2 py-1 no-underline transition-colors hover:bg-background/80"
-                  :class="entry.slug === article.slug ? 'bg-background font-semibold text-primary' : 'text-foreground/80'"
-                >
-                  <span class="w-4 text-muted-foreground tabular-nums">{{ idx + 1 }}.</span>
-                  <span class="truncate">{{ entry.title }}</span>
-                </NuxtLink>
-              </li>
-            </ol>
+            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true">
+              <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+              <path d="M12 9v4" />
+              <path d="M12 17h.01" />
+            </svg>
+            <span class="text-foreground/85">本文最后更新于 <strong class="font-semibold text-title tabular-nums">{{ outdatedDays }}</strong> 天前，文中的部分内容、代码或链接可能已过时，请注意甄别。</span>
           </div>
-        </section>
+
+          <!-- AI 导读：统一低饱和底色与左侧细条 -->
+          <div
+            v-if="article.ai_brief"
+            class="article-callout article-callout--ai"
+          >
+            <p class="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary">
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
+                <path d="M20 3v4" />
+                <path d="M22 5h-4" />
+              </svg>
+              <span>AI 导读</span>
+            </p>
+            <p class="m-0 mt-1.5 text-sm leading-relaxed text-foreground/85">{{ article.ai_brief }}</p>
+          </div>
+
+          <!-- 专栏导航卡：与 AI 导读共用中性低饱和卡片语言 -->
+          <section
+            v-if="article.series && article.series.length > 0"
+            class="space-y-3"
+            aria-label="所属专栏"
+          >
+            <div
+              v-for="s in article.series"
+              :key="s.slug"
+              class="article-callout article-callout--series"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <NuxtLink :to="`/series/${s.slug}`" class="font-semibold text-title no-underline transition-colors hover:text-primary">
+                  专栏：{{ s.title }}
+                </NuxtLink>
+                <span class="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground tabular-nums">第 {{ s.current_index + 1 }} / {{ s.total }} 篇</span>
+              </div>
+              <ol class="mt-2.5 mb-0 list-none space-y-0.5 p-0 text-xs">
+                <li v-for="(entry, idx) in s.articles" :key="entry.slug">
+                  <NuxtLink
+                    :to="`/articles/${entry.slug}`"
+                    class="flex items-center gap-2 rounded-md px-2 py-1 no-underline transition-colors hover:bg-muted/70"
+                    :class="entry.slug === article.slug ? 'bg-muted/80 font-semibold text-primary' : 'text-muted-foreground hover:text-foreground'"
+                  >
+                    <span class="w-4 text-muted-foreground/75 tabular-nums">{{ idx + 1 }}.</span>
+                    <span class="truncate">{{ entry.title }}</span>
+                  </NuxtLink>
+                </li>
+              </ol>
+            </div>
+          </section>
+        </div>
 
         <!-- 后端已完成 comrak 渲染与 ammonia 消毒，可直接输出 -->
         <HighlightedContent :html="article.rendered_html ?? ''" />

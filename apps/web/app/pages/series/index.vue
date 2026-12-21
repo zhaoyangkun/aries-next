@@ -10,6 +10,11 @@ interface PublicSeriesSummary {
 
 const { data: list, status } = await usePublicApi<PublicSeriesSummary[]>('series-list', '/series')
 
+const failedCovers = ref(new Set<string>())
+function onCoverError(url: string) {
+  failedCovers.value = new Set([...failedCovers.value, url])
+}
+
 usePageSeo({
   title: '专栏系列',
   description: '按主题系统编排的系列文章合集',
@@ -21,7 +26,23 @@ useCanonical('/series')
   <PageHero title="专栏系列" label="系统阅读" />
 
   <div v-if="status === 'pending'" class="mt-10 grid gap-5 sm:grid-cols-2" role="status" aria-label="正在加载专栏">
-    <div v-for="i in 4" :key="i" class="h-36 animate-pulse rounded-xl bg-muted" aria-hidden="true" />
+    <div
+      v-for="i in 4"
+      :key="i"
+      class="overflow-hidden rounded-xl border border-border/80 bg-card"
+      aria-hidden="true"
+    >
+      <div class="aspect-[16/7] w-full animate-pulse bg-muted" />
+      <div class="space-y-2.5 p-5">
+        <div class="flex items-center justify-between gap-3">
+          <div class="h-5 w-1/2 animate-pulse rounded bg-muted" />
+          <div class="h-5 w-12 animate-pulse rounded-full bg-muted/80" />
+        </div>
+        <div class="h-3.5 w-full animate-pulse rounded bg-muted/80" />
+        <div class="h-3.5 w-3/4 animate-pulse rounded bg-muted/70" />
+      </div>
+    </div>
+    <span class="sr-only">正在加载专栏…</span>
   </div>
   <AppEmptyState v-else-if="!list || list.length === 0" icon="article" message="暂无已发布专栏" />
 
@@ -33,12 +54,18 @@ useCanonical('/series')
       class="group flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md motion-reduce:transform-none"
     >
       <img
-        v-if="item.cover_url"
+        v-if="item.cover_url && !failedCovers.has(item.cover_url)"
         :src="thumbUrl(item.cover_url, 640)"
         :alt="item.title"
         loading="lazy"
         class="aspect-[16/7] w-full object-cover"
+        @error="onCoverError(item.cover_url!)"
       >
+      <div
+        v-else
+        class="grid aspect-[16/7] w-full place-items-center bg-gradient-to-br from-neutral-700 via-neutral-800 to-neutral-900 text-2xl font-semibold text-white/75"
+        aria-hidden="true"
+      >{{ item.title.charAt(0) }}</div>
       <div class="flex flex-1 flex-col p-5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="m-0 text-lg font-semibold text-title transition-colors group-hover:text-primary">{{ item.title }}</h2>

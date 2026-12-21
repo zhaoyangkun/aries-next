@@ -10,22 +10,22 @@ const props = defineProps<{
   licenseUrl?: string | null
 }>()
 
-const copied = ref(false)
+const copyState = ref<'idle' | 'copied' | 'error'>('idle')
 let resetTimer: ReturnType<typeof setTimeout> | null = null
 
 async function copyPermalink() {
   if (!import.meta.client) return
   try {
     await navigator.clipboard.writeText(props.permalink)
-    copied.value = true
-    if (resetTimer) clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => {
-      copied.value = false
-    }, 1800)
+    copyState.value = 'copied'
   }
   catch {
-    // 剪贴板不可用时静默忽略
+    copyState.value = 'error'
   }
+  if (resetTimer) clearTimeout(resetTimer)
+  resetTimer = setTimeout(() => {
+    copyState.value = 'idle'
+  }, 1800)
 }
 
 onBeforeUnmount(() => {
@@ -46,17 +46,29 @@ onBeforeUnmount(() => {
       </div>
       <button
         type="button"
-        class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-primary hover:text-primary"
+        class="inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors"
+        :class="
+          copyState === 'copied'
+            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+            : copyState === 'error'
+              ? 'border-destructive/40 bg-destructive/10 text-destructive'
+              : 'border-border bg-background text-foreground hover:border-primary hover:text-primary'
+        "
         @click="copyPermalink"
       >
-        <svg v-if="!copied" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg v-if="copyState === 'copied'" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        <svg v-else-if="copyState === 'error'" xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+        <svg v-else xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
           <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
         </svg>
-        <svg v-else xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M20 6 9 17l-5-5" />
-        </svg>
-        <span>{{ copied ? '已复制链接' : '复制链接' }}</span>
+        <span>{{ copyState === 'copied' ? '已复制链接' : copyState === 'error' ? '复制失败' : '复制链接' }}</span>
       </button>
     </div>
     <p class="m-0 mt-3 break-all">

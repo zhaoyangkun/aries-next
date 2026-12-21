@@ -37,14 +37,14 @@ useHead({
 
   <article v-else-if="article" class="mx-auto max-w-3xl">
     <div
-      class="mb-8 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-300"
+      class="article-callout article-callout--warning mb-8 flex flex-wrap items-center justify-between gap-2 text-xs"
       role="note"
     >
-      <span>
-        <strong>草稿只读预览</strong>（状态：{{ article.status }}）
+      <span class="text-foreground/85">
+        <strong class="font-semibold text-title">草稿只读预览</strong>（状态：{{ article.status }}）
         <template v-if="article.scheduled_at"> · 计划发布：{{ formatDateTime(article.scheduled_at) }}</template>
       </span>
-      <span class="tabular-nums">链接有效期至 {{ formatDateTime(article.expires_at) }}</span>
+      <span class="text-muted-foreground tabular-nums">链接有效期至 {{ formatDateTime(article.expires_at) }}</span>
     </div>
 
     <header>
@@ -67,9 +67,9 @@ useHead({
       class="mt-8 w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
     >
 
-    <div v-if="article.ai_brief" class="ai-brief-card mt-8">
+    <div v-if="article.ai_brief" class="article-callout article-callout--ai mt-7">
       <p class="m-0 text-xs font-semibold tracking-wide text-primary">AI 导读</p>
-      <p class="m-0 mt-2 text-sm leading-relaxed text-foreground/90">{{ article.ai_brief }}</p>
+      <p class="m-0 mt-1.5 text-sm leading-relaxed text-foreground/85">{{ article.ai_brief }}</p>
     </div>
 
     <HighlightedContent :html="article.rendered_html" />

@@ -1,4 +1,36 @@
+import { cpSync, existsSync, mkdirSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
+
+const webRoot = fileURLToPath(new URL('.', import.meta.url))
+
+/** Copies resvg WASM and Noto Sans SC WOFF1 subsets into `.output/server/og-assets` without inflating JS chunks. */
+function copyOgAssets(serverOutputDir: string) {
+  const ogRoot = resolve(serverOutputDir, 'og-assets')
+  const wasmSrc = resolve(webRoot, 'node_modules/@resvg/resvg-wasm/index_bg.wasm')
+  const fontRoot = resolve(webRoot, 'node_modules/@fontsource/noto-sans-sc')
+  const fontFilesSrc = resolve(fontRoot, 'files')
+
+  if (existsSync(wasmSrc)) {
+    mkdirSync(ogRoot, { recursive: true })
+    cpSync(wasmSrc, resolve(ogRoot, 'index_bg.wasm'))
+  }
+  if (existsSync(fontRoot) && existsSync(fontFilesSrc)) {
+    const targetFonts = resolve(ogRoot, 'fonts')
+    const targetFiles = resolve(targetFonts, 'files')
+    mkdirSync(targetFiles, { recursive: true })
+    for (const cssName of ['400.css', '700.css']) {
+      const cssSrc = resolve(fontRoot, cssName)
+      if (existsSync(cssSrc)) cpSync(cssSrc, resolve(targetFonts, cssName))
+    }
+    for (const fileName of readdirSync(fontFilesSrc)) {
+      if (fileName.endsWith('-400-normal.woff') || fileName.endsWith('-700-normal.woff')) {
+        cpSync(resolve(fontFilesSrc, fileName), resolve(targetFiles, fileName))
+      }
+    }
+  }
+}
 
 // 后端 Public API 地址：仅服务端（SSR 渲染与 sitemap/rss 等 Server Route）使用，
 // 属于 Nuxt 私有 Runtime Config（不内联进客户端 Bundle），运行期由环境变量
@@ -6,6 +38,8 @@ import tailwindcss from '@tailwindcss/vite'
 // 同源 /api/public（生产由 Caddy 转发到后端，开发由下方 nitro devProxy 转发），
 // 与域名无关。开发默认值指向本机后端。
 const internalApiBase = process.env.NUXT_INTERNAL_API_BASE ?? 'http://localhost:8088/api/public'
+
+const isDev = process.env.NODE_ENV === 'development' || process.argv.includes('dev')
 
 export default defineNuxtConfig({
   compatibilityDate: '2026-08-01',
@@ -28,6 +62,13 @@ export default defineNuxtConfig({
     devProxy: {
       '/api': { target: `${new URL(internalApiBase).origin}/api`, changeOrigin: true },
     },
+    // 动态 OG 图片（/og/[slug].png）资产在构建完成时按需复制到 .output/server/og-assets，
+    // 避免 base64 内联进 JS chunk；运行期按标题字符只读取命中的 WOFF1 子集。
+    hooks: {
+      compiled(nitro) {
+        copyOgAssets(nitro.options.output.serverDir)
+      },
+    },
   },
   routeRules: {
     '/**': {
@@ -39,21 +80,25 @@ export default defineNuxtConfig({
         'Content-Security-Policy': "frame-ancestors 'none'",
       },
     },
-    // 匿名静态页 SWR：SSR 结果缓存 60–300s，命中期间不再实时打后端 API，兼扛突发流量。
-    // 文章详情（/articles/**）刻意排除：SSR 按解锁 Cookie 渲染正文，共享缓存可能把
-    // 已解锁内容发给未解锁访客；搜索页（/search）动态性强，一并排除。
-    '/': { swr: 60 },
-    '/about': { swr: 300 },
-    '/archives': { swr: 300 },
-    '/categories': { swr: 300 },
-    '/categories/**': { swr: 300 },
-    '/tags': { swr: 300 },
-    '/tags/**': { swr: 300 },
-    '/journals': { swr: 300 },
-    '/links': { swr: 300 },
-    '/galleries': { swr: 300 },
-    '/galleries/**': { swr: 300 },
-    '/custom/**': { swr: 300 },
+    // 匿名静态页 SWR（仅生产启用）：开发模式下 Nitro 会将 SWR 写入 .nuxt/cache/nitro/routes/，
+    // 跨次启动残留旧模板 HTML 会引发 Hydration Mismatch 与字段缺失崩溃。
+    // 文章详情（/articles/**）与搜索页（/search）始终排除缓存。
+    ...(isDev
+      ? {}
+      : {
+          '/': { swr: 60 },
+          '/about': { swr: 300 },
+          '/archives': { swr: 300 },
+          '/categories': { swr: 300 },
+          '/categories/**': { swr: 300 },
+          '/tags': { swr: 300 },
+          '/tags/**': { swr: 300 },
+          '/journals': { swr: 300 },
+          '/links': { swr: 300 },
+          '/galleries': { swr: 300 },
+          '/galleries/**': { swr: 300 },
+          '/custom/**': { swr: 300 },
+        }),
   },
   // 原生 View Transitions：整页截图交叉淡化 + 共享元素（文章封面）平滑变形；
   // true 表示 prefers-reduced-motion 用户自动跳过。不支持的浏览器回退到 main.css 的 .page-* 类过渡

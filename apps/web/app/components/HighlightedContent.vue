@@ -1,12 +1,11 @@
 <script setup lang="ts">
 // 正文容器：SSR 输出后端已消毒的 HTML，客户端挂载后对代码块做增强：
-// 语法高亮（highlight.js）+ Mac 风格窗口栏（圆点/语言名）+ 行号 + 一键复制。
-// 高亮不放服务端的原因：ammonia 消毒会剥离内联样式，syntect 高亮产物无法存活到浏览器。
-// 数学公式（KaTeX）与 Mermaid 图表同样只在客户端渲染：
-// 后端 comrak 输出 <span data-math-style="inline|display"> 与
-// <pre><code class="language-math|language-mermaid"> 线索，这里按需动态加载渲染库。
-import 'highlight.js/styles/atom-one-dark.css'
+// Shiki 亮/暗双主题语法高亮（CSS 变量即时切换）+ 窗口栏（圆点/标题/语言名）+ 纯 CSS 行号 +
+// 行高亮 / diff 标记 + 一键复制（复制不含指令注释的原始源码）。
+// 高亮放客户端的原因：ammonia 消毒会剥离内联样式，服务端内联颜色无法存活到浏览器。
+// 数学公式（KaTeX）与 Mermaid 图表同样只在客户端渲染。
 import type { LightboxImage } from '~/components/AppImageLightbox.vue'
+import { highlightCodeBlock } from '~/utils/shiki'
 
 // 多根节点（正文 div + 灯箱），调用方传入的 class（如 comment-content）需手动落到正文 div 上
 defineOptions({ inheritAttrs: false })
@@ -20,20 +19,7 @@ const zoomImages = ref<LightboxImage[]>([])
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 
-type Hljs = (typeof import('highlight.js/lib/common'))['default']
-type HljsWithLineNumbers = Hljs & { lineNumbersBlock: (el: HTMLElement) => void }
 type Mermaid = (typeof import('mermaid'))['default']
-
-async function loadHighlighter(): Promise<HljsWithLineNumbers> {
-  const hljs = (await import('highlight.js/lib/common')).default as HljsWithLineNumbers
-  if (!hljs.lineNumbersBlock) {
-    // highlightjs-line-numbers.js 是 UMD 插件，只在全局 hljs 上挂载能力
-    const w = window as unknown as { hljs?: Hljs }
-    w.hljs ??= hljs
-    await import('highlightjs-line-numbers.js')
-  }
-  return hljs
-}
 
 const COPY_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>'
@@ -42,6 +28,7 @@ const CHECK_ICON_SVG =
 
 function setCopyButtonState(button: HTMLButtonElement, state: 'idle' | 'copied' | 'error') {
   button.classList.toggle('is-copied', state === 'copied')
+  button.classList.toggle('is-error', state === 'error')
   if (state === 'copied') {
     button.innerHTML = `${CHECK_ICON_SVG}<span>已复制</span>`
   }
@@ -53,7 +40,7 @@ function setCopyButtonState(button: HTMLButtonElement, state: 'idle' | 'copied' 
   }
 }
 
-// 行号插件会把代码拆成表格，复制用增强前捕获的原始文本，保证完整且换行不丢
+// 复制使用剥离 `[!code ...]` 指令注释后的干净源码；行号由纯 CSS counter 渲染，不会混入剪贴板
 async function copyCode(rawText: string, button: HTMLButtonElement) {
   try {
     await navigator.clipboard.writeText(rawText)
@@ -67,24 +54,36 @@ async function copyCode(rawText: string, button: HTMLButtonElement) {
   }, 1500)
 }
 
-function extractCodeTitle(code: Element | null): string {
-  const meta = code?.getAttribute('data-meta') ?? ''
-  const match = meta.match(/(?:^|\s)title=(?:"([^"]+)"|'([^']+)'|(\S+))/)
-  return match?.[1] ?? match?.[2] ?? match?.[3] ?? ''
-}
-
-function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
+async function enhancePre(pre: HTMLElement) {
   pre.setAttribute('data-code-enhanced', '')
   const code = pre.querySelector('code')
   const rawText = code?.textContent ?? ''
-  const language = code?.className.match(/language-(\w+)/)?.[1] ?? ''
-  const title = extractCodeTitle(code)
-  if (code instanceof HTMLElement) {
-    if (!code.classList.contains('hljs')) hljs.highlightElement(code)
-    hljs.lineNumbersBlock(code)
+  const rawLang = code?.className.match(/language-([\w+-]+)/)?.[1] ?? ''
+  const meta = code?.getAttribute('data-meta') ?? ''
+
+  let renderedPre: HTMLElement = pre
+  let copyText = rawText
+  let displayLabel = rawLang
+
+  try {
+    const result = await highlightCodeBlock(rawText, rawLang, meta)
+    copyText = result.cleanCode
+    displayLabel = result.title
+      ? (result.language ? `${result.title} · ${result.language}` : result.title)
+      : result.language
+
+    const holder = document.createElement('div')
+    holder.innerHTML = result.html
+    const nextPre = holder.querySelector('pre')
+    if (nextPre instanceof HTMLElement) {
+      nextPre.setAttribute('data-code-enhanced', '')
+      renderedPre = nextPre
+    }
+  }
+  catch {
+    // 高亮失败时保留原始 pre，仍包上窗口栏与复制按钮
   }
 
-  // 外包一层克制的暗色代码窗口：柔化圆点 + 语言标签/文件名标题 + 图标化复制按钮
   const wrap = document.createElement('div')
   wrap.className = 'code-window'
   const header = document.createElement('div')
@@ -98,10 +97,10 @@ function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
     dots.append(dot)
   }
   header.append(dots)
-  if (title || language) {
+  if (displayLabel) {
     const lang = document.createElement('span')
     lang.className = 'code-window-lang'
-    lang.textContent = title ? (language ? `${title} · ${language}` : title) : language
+    lang.textContent = displayLabel
     header.append(lang)
   }
   const button = document.createElement('button')
@@ -109,11 +108,14 @@ function enhancePre(pre: HTMLElement, hljs: HljsWithLineNumbers) {
   button.className = 'code-copy'
   button.setAttribute('aria-label', '复制代码')
   setCopyButtonState(button, 'idle')
-  button.addEventListener('click', () => copyCode(rawText, button))
+  button.addEventListener('click', () => copyCode(copyText, button))
   header.append(button)
 
+  // 路由切换可能在高亮异步完成前卸载原 DOM 节点，挂载前确认仍在文档中
+  if (!pre.isConnected) return
   pre.parentNode?.insertBefore(wrap, pre)
-  wrap.append(header, pre)
+  wrap.append(header, renderedPre)
+  if (renderedPre !== pre) pre.remove()
 }
 
 // ---------- 数学公式（KaTeX） ----------
@@ -192,7 +194,7 @@ async function renderMermaidDiagrams() {
       pre.replaceWith(container)
     }
     catch {
-      // 渲染失败：保留原始 pre，交由 hljs 降级为普通代码块展示
+      // 渲染失败：保留原始 pre，交由 Shiki 降级为普通代码块展示
     }
   }
 }
@@ -218,17 +220,13 @@ let themeObserver: MutationObserver | null = null
 
 async function enhance() {
   if (!root.value) return
-  // mermaid / ```math 的 pre 先替换掉，剩下的 pre 才进 hljs 流程
+  // mermaid / ```math 的 pre 先替换掉，剩下的 pre 才进 Shiki 流程
   await renderMermaidDiagrams()
   await renderMath()
-  const pres = root.value.querySelectorAll('pre:not([data-code-enhanced])')
-  if (pres.length > 0) {
-    // 动态导入，避免高亮库拖慢首屏
-    const hljs = await loadHighlighter()
-    pres.forEach((pre) => {
-      if (pre instanceof HTMLElement) enhancePre(pre, hljs)
-    })
-  }
+  const pres = Array.from(root.value.querySelectorAll('pre:not([data-code-enhanced])'))
+  await Promise.all(
+    pres.map(pre => (pre instanceof HTMLElement ? enhancePre(pre) : Promise.resolve())),
+  )
   bindImageZoom()
   enhanceExternalLinks()
 }

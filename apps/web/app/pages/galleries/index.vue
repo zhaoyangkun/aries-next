@@ -32,7 +32,20 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
   <PageHero title="图库" label="光影记录" />
 
   <div v-if="status === 'pending'" class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="正在加载图库">
-    <div v-for="i in 6" :key="i" class="aspect-[4/3] animate-pulse rounded-xl bg-muted" aria-hidden="true" />
+    <div
+      v-for="i in 6"
+      :key="i"
+      class="overflow-hidden rounded-xl border border-border/80 bg-card"
+      aria-hidden="true"
+    >
+      <div class="aspect-[3/2] w-full animate-pulse bg-muted" />
+      <div class="space-y-2 p-4">
+        <div class="h-5 w-2/3 animate-pulse rounded bg-muted" />
+        <div class="h-3.5 w-full animate-pulse rounded bg-muted/80" />
+        <div class="h-3.5 w-4/5 animate-pulse rounded bg-muted/70" />
+      </div>
+    </div>
+    <span class="sr-only">正在加载图库…</span>
   </div>
   <AppEmptyState v-else-if="!data || data.items.length === 0" icon="image" message="暂无图库" />
 

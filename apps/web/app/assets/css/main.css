@@ -955,19 +955,61 @@
   @apply pointer-events-auto visible translate-y-0 scale-100 opacity-100;
 }
 
-/* AI 导读卡片：克制的编辑风 Callout，带极浅主色光泽与左侧细条 */
-.ai-brief-card {
-  @apply relative overflow-hidden rounded-xl border border-primary/20 px-5 py-4;
-  background: linear-gradient(
-    135deg,
-    color-mix(in oklab, var(--primary) 6%, var(--card)) 0%,
-    var(--card) 72%
-  );
+/* 文章顶部提示块统一视觉语言：中性低饱和表面 + 左侧细色条，避免多块彩色横幅叠加抢夺正文焦点 */
+.article-callout {
+  @apply relative overflow-hidden rounded-xl border border-border/80 bg-muted/35 px-4 py-3.5 pl-5;
 }
 
-.ai-brief-card::before {
+.article-callout::before {
   content: '';
-  @apply absolute top-3.5 bottom-3.5 left-0 w-0.5 rounded-r-full bg-primary/70;
+  @apply absolute top-3 bottom-3 left-0 w-0.5 rounded-r-full bg-border;
+}
+
+.article-callout--warning {
+  background: color-mix(in oklab, #f59e0b 5%, var(--card));
+}
+
+.article-callout--warning::before {
+  background: rgb(245 158 11 / 0.72);
+}
+
+.article-callout--ai {
+  background: color-mix(in oklab, var(--primary) 3.5%, var(--card));
+}
+
+.article-callout--ai::before {
+  background: color-mix(in oklab, var(--primary) 68%, transparent);
+}
+
+.article-callout--series {
+  background: var(--card);
+}
+
+.article-callout--series::before {
+  background: color-mix(in oklab, var(--foreground) 22%, transparent);
+}
+
+/* 轻量点赞 / 表情回应弹跳反馈 */
+.micro-pop {
+  animation: micro-pop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes micro-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .micro-pop {
+    animation: none;
+  }
 }
 
 /* 移动端全屏导航抽屉：z-50 压过 sticky header(20) 与浮动工具栏(40)，
@@ -1157,15 +1199,31 @@
   @apply rounded border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.875em];
 }
 
-/* 代码块在亮/暗两套主题下都保持统一深邃暗色（匹配 atom-one-dark） */
+/* 代码块在亮/暗两套主题下自适应 Shiki 双主题变量（github-light / github-dark） */
 .article-content pre {
-  @apply my-6 overflow-x-auto rounded-xl bg-[#16181d] p-4 text-sm leading-relaxed text-neutral-100;
+  @apply my-6 overflow-x-auto rounded-xl border border-border/80 bg-[#f8fafc] p-4 text-sm leading-relaxed text-[#24292e];
   scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
+}
+
+.dark .article-content pre {
+  @apply border-white/10 bg-[#16181d] text-neutral-100;
   scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
 .article-content pre code {
   @apply rounded-none border-0 bg-transparent p-0 text-inherit;
+}
+
+/* Shiki 双主题切换：不依赖 JS 重渲染，html.dark 翻转即生效 */
+.article-content pre.shiki,
+.article-content pre.shiki span {
+  color: var(--shiki-light);
+}
+
+.dark .article-content pre.shiki,
+.dark .article-content pre.shiki span {
+  color: var(--shiki-dark);
 }
 
 /* KaTeX 展示公式：居中、横向溢出可滚动、字号略大于正文 */
@@ -1191,22 +1249,24 @@
   @apply h-auto max-w-full;
 }
 
-/* 现代暗色代码窗口（Linear / Vercel 风格）：柔化圆点 + 亮边 + 图标化复制按钮 */
+/* 现代双主题代码窗口：亮色清爽纸面、暗色深邃炭黑 */
 .article-content .code-window {
-  @apply my-6 overflow-hidden rounded-xl border border-black/10 bg-[#16181d] text-sm shadow-md dark:border-white/10;
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.05),
-    0 8px 24px rgb(15 23 42 / 0.12);
+  @apply my-6 overflow-hidden rounded-xl border border-border/85 bg-[#f8fafc] text-sm shadow-xs;
 }
 
 .dark .article-content .code-window {
+  @apply border-white/10 bg-[#16181d];
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.06),
     0 10px 28px rgb(0 0 0 / 0.36);
 }
 
 .article-content .code-window-header {
-  @apply flex items-center gap-2.5 border-b border-white/[0.08] bg-[#1e2128] px-4 py-2.5;
+  @apply flex items-center gap-2.5 border-b border-border/75 bg-[#f1f5f9] px-4 py-2.5;
+}
+
+.dark .article-content .code-window-header {
+  @apply border-white/[0.08] bg-[#1e2128];
 }
 
 .article-content .code-window-dots {
@@ -1218,39 +1278,76 @@
 }
 
 .article-content .code-window-lang {
-  @apply ml-1 rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] tracking-wider text-neutral-400 uppercase;
+  @apply ml-1 rounded bg-black/[0.05] px-1.5 py-0.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase;
+}
+
+.dark .article-content .code-window-lang {
+  @apply bg-white/[0.06] text-neutral-400;
 }
 
 .article-content .code-copy {
-  @apply ml-auto inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs text-neutral-400 transition-colors hover:border-white/10 hover:bg-white/[0.07] hover:text-neutral-100;
+  @apply ml-auto inline-flex items-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-xs text-muted-foreground transition-colors hover:border-border hover:bg-background/80 hover:text-foreground;
+}
+
+.dark .article-content .code-copy {
+  @apply text-neutral-400 hover:border-white/10 hover:bg-white/[0.07] hover:text-neutral-100;
 }
 
 .article-content .code-copy.is-copied {
-  @apply border-emerald-500/25 bg-emerald-500/12 text-emerald-400;
+  @apply border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400;
+}
+
+.article-content .code-copy.is-error {
+  @apply border-destructive/35 bg-destructive/10 text-destructive;
 }
 
 .article-content .code-window pre {
-  @apply my-0 rounded-none bg-transparent;
+  @apply my-0 rounded-none border-0 bg-transparent px-0 py-3.5;
 }
 
-/* 行号：highlightjs-line-numbers.js 把 code 拆成两列表格，数字列禁止选中以便复制纯净代码 */
-.article-content .code-window pre .hljs-ln {
-  /* 覆盖全局 .article-content table 的外边距，行号表不是内容表格 */
-  @apply m-0 w-full border-collapse;
+.article-content .code-window pre.shiki code {
+  counter-reset: shiki-line;
+  @apply grid min-w-max;
 }
 
-.article-content .code-window pre .hljs-ln td {
-  /* 覆盖全局 .article-content td 的边框与内边距，否则每行都有浅色边框 */
-  @apply border-0 p-0 align-top;
+.article-content .code-window pre.shiki .line {
+  @apply relative min-h-[1.6em] px-4 pl-14 whitespace-pre;
 }
 
-.article-content .code-window pre .hljs-ln .hljs-ln-numbers {
-  @apply w-8 border-r border-white/[0.08] pr-3 text-right text-neutral-500 select-none;
+.article-content .code-window pre.shiki .line::before {
+  counter-increment: shiki-line;
+  content: counter(shiki-line);
+  @apply absolute top-0 left-0 w-10 border-r border-border/70 pr-2.5 text-right font-mono text-xs leading-[1.95em] text-muted-foreground/65 select-none;
 }
 
-.article-content .code-window pre .hljs-ln .hljs-ln-code {
-  /* 行号模式下禁止折行，宽行交给 pre 的横向滚动，否则行号与代码错位 */
-  @apply w-full pl-4 whitespace-pre;
+.dark .article-content .code-window pre.shiki .line::before {
+  @apply border-white/[0.08] text-neutral-500;
+}
+
+/* 行高亮与 diff 增删行 */
+.article-content .code-window pre.shiki .line.highlighted {
+  background: color-mix(in oklab, var(--primary) 8%, transparent);
+  box-shadow: inset 2px 0 0 color-mix(in oklab, var(--primary) 75%, transparent);
+}
+
+.article-content .code-window pre.shiki .line.diff.add {
+  background: rgb(16 185 129 / 0.12);
+  box-shadow: inset 2px 0 0 rgb(16 185 129 / 0.78);
+}
+
+.article-content .code-window pre.shiki .line.diff.add::after {
+  content: '+';
+  @apply absolute top-0 left-11 font-mono text-xs leading-[1.95em] font-semibold text-emerald-600 select-none dark:text-emerald-400;
+}
+
+.article-content .code-window pre.shiki .line.diff.remove {
+  background: rgb(244 63 94 / 0.11);
+  box-shadow: inset 2px 0 0 rgb(244 63 94 / 0.75);
+}
+
+.article-content .code-window pre.shiki .line.diff.remove::after {
+  content: '-';
+  @apply absolute top-0 left-11 font-mono text-xs leading-[1.95em] font-semibold text-rose-600 select-none dark:text-rose-400;
 }
 
 .article-content img {
