@@ -20,4 +20,7 @@ fn main() {
         std::fs::write(dist.join("index.html"), PLACEHOLDER)
             .expect("write apps/admin/dist placeholder index.html");
     }
+    // include_dir! 不自动追踪目录变更，声明依赖以防增量构建/BuildKit target 缓存复用旧的 Admin SPA。
+    println!("cargo:rerun-if-changed=../../apps/admin/dist");
+    println!("cargo:rerun-if-changed=../../apps/admin/dist/index.html");
 }

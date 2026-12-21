@@ -11,8 +11,19 @@ RUN if [ -n "$USE_CN_MIRROR" ]; then \
     fi \
  && corepack enable && corepack prepare pnpm@11.9.0 --activate
 WORKDIR /build
-COPY . .
-RUN pnpm install --frozen-lockfile && pnpm --filter @aries/web build
+# 先只拷贝 Workspace 清单与各包 package.json，利用层缓存隔离业务代码改动与依赖安装
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/admin/package.json ./apps/admin/
+COPY apps/web/package.json ./apps/web/
+COPY packages/api-client/package.json ./packages/api-client/
+COPY packages/design-tokens/package.json ./packages/design-tokens/
+# 与 server.Dockerfile 共享 BuildKit pnpm store 缓存；仅安装 @aries/web 及其 Workspace 依赖
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --filter @aries/web... --store-dir=/pnpm/store
+# 仅拷贝构建公开站所需目录，避免 backend/ 或 apps/admin/ 改动使本阶段缓存失效
+COPY packages ./packages
+COPY apps/web ./apps/web
+RUN pnpm --filter @aries/web build
 
 # 运行时阶段：node:24-alpine（无原生模块，纯 JS 产物可安全使用 musl 版 Node，比 bookworm-slim 小约 200MB）
 FROM node:24-alpine
