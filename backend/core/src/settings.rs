@@ -97,12 +97,117 @@ pub struct EmailSettings {
     pub from_name: Option<String>,
 }
 
-/// 第三方集成设置：受控 Integration Slot，仅结构化字段。
+/// 统计服务商：支持隐私友好的 Umami / Plausible 以及传统 GA4。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnalyticsProvider {
+    Ga4,
+    Umami,
+    Plausible,
+}
+
+impl AnalyticsProvider {
+    /// 返回服务商的小写字符串标识。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Ga4 => "ga4",
+            Self::Umami => "umami",
+            Self::Plausible => "plausible",
+        }
+    }
+}
+
+/// 人机验证提供商：关闭 / Cloudflare Turnstile / 自托管 Altcha（PoW）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptchaProvider {
+    None,
+    Turnstile,
+    Altcha,
+}
+
+impl CaptchaProvider {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Turnstile => "turnstile",
+            Self::Altcha => "altcha",
+        }
+    }
+}
+
+/// 第三方集成设置：受控 Integration Slot，仅结构化字段（禁止任意脚本片段注入）。
+/// `turnstile_secret_key` 为 write-only Secret，GET 永不回传明文。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IntegrationSettings {
+    /// 统计服务商（留空且 `analytics_id` 非空时前端按 `ga4` 兼容处理）。
+    pub analytics_provider: Option<AnalyticsProvider>,
     pub analytics_id: Option<String>,
+    /// 自建 Umami / Plausible 实例脚本地址，必须是绝对 http/https URL。
+    pub analytics_script_url: Option<String>,
     pub site_verification_token: Option<String>,
+    /// 人机验证方案。
+    pub captcha_provider: Option<CaptchaProvider>,
+    pub turnstile_site_key: Option<String>,
+    pub turnstile_secret_key: Option<String>,
+    /// 启用验证的作用域（白名单：`comment` / `link_apply`）。
+    pub captcha_scopes: Vec<String>,
+}
+
+impl IntegrationSettings {
+    pub const MAX_ID_CHARS: usize = 128;
+    pub const MAX_TOKEN_CHARS: usize = 128;
+    pub const MAX_URL_CHARS: usize = 512;
+
+    /// 校验第三方集成配置：脚本地址仅允许 http/https 绝对 URL，ID 与验证 Token 仅允许安全字符集。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        if let Some(id) = self.analytics_id.as_deref().map(str::trim)
+            && !id.is_empty()
+            && (id.chars().count() > Self::MAX_ID_CHARS || !is_safe_token(id))
+        {
+            return Err(SettingError::Validation);
+        }
+        if let Some(url) = self.analytics_script_url.as_deref().map(str::trim)
+            && !url.is_empty()
+            && (url.chars().count() > Self::MAX_URL_CHARS || !is_absolute_http_url(url))
+        {
+            return Err(SettingError::Validation);
+        }
+        if let Some(token) = self.site_verification_token.as_deref().map(str::trim)
+            && !token.is_empty()
+            && (token.chars().count() > Self::MAX_TOKEN_CHARS || !is_safe_token(token))
+        {
+            return Err(SettingError::Validation);
+        }
+        if let Some(site_key) = self.turnstile_site_key.as_deref().map(str::trim)
+            && !site_key.is_empty()
+            && (site_key.chars().count() > Self::MAX_TOKEN_CHARS || !is_safe_token(site_key))
+        {
+            return Err(SettingError::Validation);
+        }
+        for scope in &self.captcha_scopes {
+            if !matches!(scope.as_str(), "comment" | "link_apply") {
+                return Err(SettingError::Validation);
+            }
+        }
+        Ok(())
+    }
+
+    /// 判断指定作用域是否需要通过 Captcha 校验。
+    pub fn requires_captcha(&self, scope: &str) -> bool {
+        matches!(
+            self.captcha_provider,
+            Some(CaptchaProvider::Turnstile | CaptchaProvider::Altcha)
+        ) && (self.captcha_scopes.is_empty() || self.captcha_scopes.iter().any(|s| s == scope))
+    }
+}
+
+/// 限制 Token / 统计 ID 字符集，避免注入 HTML 属性或 URL 参数。
+fn is_safe_token(value: &str) -> bool {
+    value
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':' | '/'))
 }
 
 /// 社交链接条目：公开端 footer 展示的外部站点链接（Owner 配置，公开只读投影）。

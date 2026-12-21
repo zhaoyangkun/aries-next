@@ -153,6 +153,10 @@ async fn resolve_target(
                 format!("{site_url}/custom/{}#comment-{}", page.slug, comment.id),
             )
         }),
+        CommentTargetType::Journal => Some((
+            format!("日志 #{}", comment.target_id),
+            format!("{site_url}/journals#comment-{}", comment.id),
+        )),
         CommentTargetType::Link => None,
     }
 }

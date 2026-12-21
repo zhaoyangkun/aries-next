@@ -204,6 +204,7 @@ impl ContentRepository for MockContentRepository {
             version: 1,
             visit_count: 0,
             comment_count: 0,
+            scheduled_at: None,
             published_at: None,
             created_at: now,
             updated_at: now,
@@ -447,6 +448,7 @@ impl ContentRepository for MockContentRepository {
                 .or_else(|| Some(OffsetDateTime::now_utc())),
             ArticleStatus::Draft => None,
             ArticleStatus::Recycled => article.published_at,
+            ArticleStatus::Scheduled => article.published_at,
         };
         article.updated_at = OffsetDateTime::now_utc();
         Ok(article.clone())
@@ -1154,6 +1156,13 @@ fn test_app(role: Role) -> Router {
         email_deliveries: Arc::new(aries_infra::PostgresEmailDeliveryRepository::new(
             database.clone(),
         )),
+        series: Arc::new(aries_infra::PostgresSeriesRepository::new(database.clone())),
+        analytics: Arc::new(aries_infra::PostgresAnalyticsRepository::new(
+            database.clone(),
+        )),
+        webhooks: Arc::new(aries_infra::PostgresWebhookRepository::new(
+            database.clone(),
+        )),
         config: Arc::new(ServerConfig {
             address: "127.0.0.1:0".parse().unwrap(),
             admin_origins: vec![ORIGIN.to_owned()],
@@ -1233,7 +1242,10 @@ async fn preview_create_and_list_form_a_real_admin_contract() {
         .unwrap();
     assert_eq!(preview.status(), StatusCode::OK);
     let preview_body = response_body(preview).await;
-    assert!(preview_body.contains("<h1>Preview</h1>"));
+    // header_ids 会把锚点 <a> 放在标题内部；响应为 JSON 字符串，引号已转义。
+    assert!(preview_body.contains("<h1>"));
+    assert!(preview_body.contains("Preview</h1>"));
+    assert!(preview_body.contains("id=\\\"preview\\\""));
     assert!(!preview_body.contains("script"));
 
     let create = app

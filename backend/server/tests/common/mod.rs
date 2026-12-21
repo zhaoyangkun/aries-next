@@ -149,6 +149,15 @@ pub async fn maybe_app_with_ai_and_email(
                 test_pool.clone(),
             )),
             links: std::sync::Arc::new(aries_infra::PostgresLinkRepository::new(test_pool.clone())),
+            series: std::sync::Arc::new(aries_infra::PostgresSeriesRepository::new(
+                test_pool.clone(),
+            )),
+            analytics: std::sync::Arc::new(aries_infra::PostgresAnalyticsRepository::new(
+                test_pool.clone(),
+            )),
+            webhooks: std::sync::Arc::new(aries_infra::PostgresWebhookRepository::new(
+                test_pool.clone(),
+            )),
             logs: std::sync::Arc::new(aries_infra::PostgresLogRepository::new(test_pool.clone())),
             navigation: std::sync::Arc::new(aries_infra::PostgresNavigationRepository::new(
                 test_pool.clone(),
@@ -585,6 +594,13 @@ pub fn lazy_state(config: aries_server::config::ServerConfig) -> aries_server::s
             database.clone(),
         )),
         links: Arc::new(aries_infra::PostgresLinkRepository::new(database.clone())),
+        series: Arc::new(aries_infra::PostgresSeriesRepository::new(database.clone())),
+        analytics: Arc::new(aries_infra::PostgresAnalyticsRepository::new(
+            database.clone(),
+        )),
+        webhooks: Arc::new(aries_infra::PostgresWebhookRepository::new(
+            database.clone(),
+        )),
         logs: Arc::new(aries_infra::PostgresLogRepository::new(database.clone())),
         navigation: Arc::new(aries_infra::PostgresNavigationRepository::new(
             database.clone(),

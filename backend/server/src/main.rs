@@ -6,12 +6,13 @@ use std::sync::Arc;
 use anyhow::Context;
 use aries_infra::{
     Argon2PasswordHasher, ComrakMarkdownRenderer, DispatchingAiProvider, LettreEmailSender,
-    PostgresAiRequestRepository, PostgresAuthRepository, PostgresChunkRepository,
-    PostgresCommentRepository, PostgresContentRepository, PostgresEmailDeliveryRepository,
-    PostgresGalleryRepository, PostgresJobRepository, PostgresJournalRepository,
-    PostgresLinkRepository, PostgresLogRepository, PostgresMediaRepository,
-    PostgresNavigationRepository, PostgresPageRepository, PostgresSettingRepository,
-    PostgresSiteSettingsRepository,
+    PostgresAiRequestRepository, PostgresAnalyticsRepository, PostgresAuthRepository,
+    PostgresChunkRepository, PostgresCommentRepository, PostgresContentRepository,
+    PostgresEmailDeliveryRepository, PostgresGalleryRepository, PostgresJobRepository,
+    PostgresJournalRepository, PostgresLinkRepository, PostgresLogRepository,
+    PostgresMediaRepository, PostgresNavigationRepository, PostgresPageRepository,
+    PostgresSeriesRepository, PostgresSettingRepository, PostgresSiteSettingsRepository,
+    PostgresWebhookRepository,
 };
 use aries_server::{build_app, config::ServerConfig, log_store, logging, state::AppState, worker};
 use tracing::info;
@@ -75,6 +76,9 @@ async fn main() -> anyhow::Result<()> {
         ai_requests: Arc::new(PostgresAiRequestRepository::new(database.clone())),
         email: Arc::new(LettreEmailSender),
         email_deliveries: Arc::new(PostgresEmailDeliveryRepository::new(database.clone())),
+        series: Arc::new(PostgresSeriesRepository::new(database.clone())),
+        analytics: Arc::new(PostgresAnalyticsRepository::new(database.clone())),
+        webhooks: Arc::new(PostgresWebhookRepository::new(database.clone())),
         config: Arc::new(config.clone()),
         rate_limiter: Default::default(),
         log_handle,

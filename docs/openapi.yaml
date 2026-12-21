@@ -332,6 +332,32 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/analytics/overview:
+    get:
+      tags:
+      - Admin Dashboard
+      summary: 获取阅读趋势、热门文章、来源域名与搜索热词统计
+      operationId: getAnalyticsOverview
+      parameters:
+      - name: days
+        in: path
+        description: 统计天数：`7` / `30` / `90`（默认 `30`）。
+        required: true
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+      responses:
+        '200':
+          description: 分析概览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsOverviewResponse'
+      security:
+      - cookieAuth: []
   /api/admin/articles:
     get:
       tags:
@@ -793,6 +819,103 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/articles/{id}/preview-links:
+    get:
+      tags:
+      - Admin Articles
+      summary: 列出文章临时预览链接
+      operationId: listArticlePreviewLinks
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 预览链接列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PreviewLinkResponse'
+      security:
+      - cookieAuth: []
+    post:
+      tags:
+      - Admin Articles
+      summary: 创建草稿临时预览链接
+      operationId: createArticlePreviewLink
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePreviewLinkRequest'
+        required: true
+      responses:
+        '201':
+          description: 预览链接创建成功（token 仅此次返回）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedPreviewLinkResponse'
+        '400':
+          description: 标签超长或有效期越界
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 文章不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/articles/{id}/preview-links/{link_id}:
+    delete:
+      tags:
+      - Admin Articles
+      summary: 撤销草稿临时预览链接
+      operationId: revokeArticlePreviewLink
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: link_id
+        in: path
+        description: 预览链接 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: 已撤销
+        '404':
+          description: 预览链接不存在
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/articles/{id}/revisions:
     get:
       tags:
@@ -898,6 +1021,48 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/articles/{id}/schedule:
+    post:
+      tags:
+      - Admin Articles
+      summary: 定时发布文章
+      description: 将 `draft` 或 `scheduled` 文章设置为定时发布，到点由后台 Worker 自动晋升为 `published`。`scheduled_at` 必须晚于当前时间至少 30 秒。
+      operationId: scheduleArticle
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScheduleArticleRequest'
+        required: true
+      responses:
+        '200':
+          description: 定时设置成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleResponse'
+        '400':
+          description: 时间非法或内容不完整
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: 版本冲突或状态不允许定时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/articles/{id}/status:
     patch:
       tags:
@@ -952,6 +1117,42 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: 版本冲突或非法状态迁移（ARTICLE_CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/articles/{id}/unschedule:
+    post:
+      tags:
+      - Admin Articles
+      summary: 取消定时发布
+      description: 将 `scheduled` 文章退回 `draft` 并清除 `scheduled_at`。
+      operationId: unscheduleArticle
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UnscheduleArticleRequest'
+        required: true
+      responses:
+        '200':
+          description: 已取消定时
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleResponse'
+        '409':
+          description: 版本冲突或状态不是 scheduled
           content:
             application/json:
               schema:
@@ -3500,6 +3701,28 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/links/health-check:
+    post:
+      tags:
+      - Admin Links
+      summary: 手动触发全部活跃友链探活
+      operationId: triggerLinkHealthCheck
+      responses:
+        '202':
+          description: 任务已入队
+      security:
+      - cookieAuth: []
+  /api/admin/links/sync-feeds:
+    post:
+      tags:
+      - Admin Links
+      summary: 手动触发友链朋友圈 RSS 同步
+      operationId: triggerLinkFeedSync
+      responses:
+        '202':
+          description: 任务已入队
+      security:
+      - cookieAuth: []
   /api/admin/links/{id}:
     get:
       tags:
@@ -5283,6 +5506,137 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/series:
+    get:
+      tags:
+      - Admin Series
+      summary: 列出全部专栏
+      operationId: listAdminSeries
+      responses:
+        '200':
+          description: 专栏列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SeriesResponse'
+      security:
+      - cookieAuth: []
+    post:
+      tags:
+      - Admin Series
+      summary: 新建专栏
+      operationId: createSeries
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesPayload'
+        required: true
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/series/{id}:
+    get:
+      tags:
+      - Admin Series
+      summary: 获取专栏详情及文章顺序
+      operationId: getAdminSeries
+      parameters:
+      - name: id
+        in: path
+        description: 专栏 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 专栏详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesDetailResponse'
+      security:
+      - cookieAuth: []
+    put:
+      tags:
+      - Admin Series
+      summary: 更新专栏
+      operationId: updateSeries
+      parameters:
+      - name: id
+        in: path
+        description: 专栏 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeriesPayload'
+        required: true
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SeriesResponse'
+      security:
+      - cookieAuth: []
+    delete:
+      tags:
+      - Admin Series
+      summary: 软删除专栏
+      operationId: deleteSeries
+      parameters:
+      - name: id
+        in: path
+        description: 专栏 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: 已删除
+      security:
+      - cookieAuth: []
+  /api/admin/series/{id}/articles:
+    put:
+      tags:
+      - Admin Series
+      summary: 全量更新专栏内文章列表与顺序
+      operationId: replaceSeriesArticles
+      parameters:
+      - name: id
+        in: path
+        description: 专栏 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReplaceSeriesArticlesRequest'
+        required: true
+      responses:
+        '204':
+          description: 已更新
+      security:
+      - cookieAuth: []
   /api/admin/settings/email/test:
     post:
       tags:
@@ -5897,6 +6251,138 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/webhooks:
+    get:
+      tags:
+      - Admin Webhooks
+      summary: 列出全部 Webhook 订阅
+      operationId: listWebhooks
+      responses:
+        '200':
+          description: Webhook 列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebhookResponse'
+      security:
+      - cookieAuth: []
+    post:
+      tags:
+      - Admin Webhooks
+      summary: 新建 Webhook
+      operationId: createWebhook
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookPayload'
+        required: true
+      responses:
+        '201':
+          description: 创建成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/webhooks/{id}:
+    put:
+      tags:
+      - Admin Webhooks
+      summary: 更新 Webhook
+      operationId: updateWebhook
+      parameters:
+      - name: id
+        in: path
+        description: Webhook ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookPayload'
+        required: true
+      responses:
+        '200':
+          description: 更新成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookResponse'
+      security:
+      - cookieAuth: []
+    delete:
+      tags:
+      - Admin Webhooks
+      summary: 删除 Webhook
+      operationId: deleteWebhook
+      parameters:
+      - name: id
+        in: path
+        description: Webhook ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: 已删除
+      security:
+      - cookieAuth: []
+  /api/admin/webhooks/{id}/deliveries:
+    get:
+      tags:
+      - Admin Webhooks
+      summary: 查询 Webhook 投递记录
+      operationId: listWebhookDeliveries
+      parameters:
+      - name: id
+        in: path
+        description: Webhook ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 投递记录列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/WebhookDeliveryResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/webhooks/{id}/test:
+    post:
+      tags:
+      - Admin Webhooks
+      summary: 发送一条测试 Webhook（同步返回状态）
+      operationId: testWebhook
+      parameters:
+      - name: id
+        in: path
+        description: Webhook ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 测试投递结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookDeliveryResponse'
+      security:
+      - cookieAuth: []
   /api/health/live:
     get:
       tags:
@@ -6195,6 +6681,84 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/public/articles/{slug}/markdown:
+    get:
+      tags:
+      - Public Articles
+      summary: 获取公开文章 Markdown 原文
+      description: 返回已发布且非密码保护文章的 YAML Frontmatter + Markdown 原文（`text/markdown; charset=utf-8`）。密码保护文章返回 403 `ARTICLE_LOCKED`，未发布或不存在返回 404。
+      operationId: getPublicArticleMarkdown
+      parameters:
+      - name: slug
+        in: path
+        description: 文章 Slug（不区分大小写）
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Markdown 原文
+          content:
+            text/markdown; charset=utf-8:
+              schema:
+                type: string
+        '403':
+          description: 密码保护文章拒绝公开导出（ARTICLE_LOCKED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 文章不存在或未发布（ARTICLE_NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/articles/{slug}/reactions:
+    get:
+      tags:
+      - Public Articles
+      summary: 获取文章表情回应计数
+      operationId: getPublicArticleReactions
+      parameters:
+      - name: slug
+        in: path
+        description: 文章 Slug
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 回应计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleReactionsResponse'
+    post:
+      tags:
+      - Public Articles
+      summary: 切换文章表情回应
+      operationId: togglePublicArticleReaction
+      parameters:
+      - name: slug
+        in: path
+        description: 文章 Slug
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ToggleReactionRequest'
+        required: true
+      responses:
+        '200':
+          description: 更新后的回应计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArticleReactionsResponse'
   /api/public/articles/{slug}/related:
     get:
       tags:
@@ -6256,6 +6820,25 @@ paths:
                 $ref: '#/components/schemas/ArticleViewResponse'
         '404':
           description: 文章不存在或未发布（`ARTICLE_NOT_FOUND`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/captcha/challenge:
+    get:
+      tags:
+      - Public Site
+      summary: 获取自托管 Altcha PoW 挑战
+      operationId: getAltchaChallenge
+      responses:
+        '200':
+          description: 挑战参数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AltchaChallengeResponse'
+        '429':
+          description: 请求过于频繁
           content:
             application/json:
               schema:
@@ -6485,6 +7068,49 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/public/feed/articles:
+    get:
+      tags:
+      - Public Articles
+      summary: 订阅源文章列表
+      description: 返回最新已发布文章（默认 30 篇，上限 50 篇），含分类、标签、作者展示名、封面 URL 及按站点开关决定的正文 HTML。密码保护文章绝不输出正文。
+      operationId: listPublicFeedArticles
+      parameters:
+      - name: category
+        in: path
+        description: 可选分类 Slug 过滤。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: tag
+        in: path
+        description: 可选标签 Slug 过滤。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
+      - name: limit
+        in: path
+        description: 返回条数（1–50，默认 30）。
+        required: true
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+      responses:
+        '200':
+          description: 订阅源文章列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublicFeedArticle'
   /api/public/galleries:
     get:
       tags:
@@ -6586,6 +7212,85 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/public/journals/{id}/comments:
+    get:
+      tags:
+      - Public Comments
+      summary: 分页获取日志评论列表
+      operationId: listPublicJournalComments
+      parameters:
+      - name: id
+        in: path
+        description: 日志 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: page
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: path
+        description: 缺省时取站点设置 `comments_per_page`。
+        required: true
+        schema:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          minimum: 0
+      - name: sort
+        in: path
+        description: 根评论排序：`oldest`（默认，按时间升序）或 `newest`（按时间降序）；置顶评论始终位于最前。
+        required: true
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          description: 已批准评论树分页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicCommentPageResponse'
+        '404':
+          description: 日志不存在或为私密
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/journals/{id}/like:
+    post:
+      tags:
+      - Public Journals
+      summary: 点赞或取消点赞公开日志
+      operationId: togglePublicJournalLike
+      parameters:
+      - name: id
+        in: path
+        description: 日志 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 点赞结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JournalLikeResponse'
+        '404':
+          description: 日志不存在或为私密
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/public/links:
     get:
       tags:
@@ -6602,6 +7307,67 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/PublicLinkResponse'
+  /api/public/links/apply:
+    post:
+      tags:
+      - Public Links
+      summary: 自助申请友情链接
+      operationId: applyPublicLink
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApplyLinkRequest'
+        required: true
+      responses:
+        '200':
+          description: 申请已提交待审核
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplyLinkResponse'
+        '400':
+          description: 参数非法或人机验证未通过
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 提交过于频繁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/links/feed:
+    get:
+      tags:
+      - Public Links
+      summary: 获取友链朋友圈动态分页
+      operationId: listPublicLinkFeed
+      parameters:
+      - name: page
+        in: path
+        description: 页码，从 1 开始。
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      - name: page_size
+        in: path
+        description: 每页条数，1–100。
+        required: true
+        schema:
+          type: integer
+          format: int32
+          minimum: 0
+      responses:
+        '200':
+          description: 朋友圈聚合列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicLinkFeedPageResponse'
   /api/public/navigation:
     get:
       tags:
@@ -6713,6 +7479,39 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/PublicPhotoResponse'
+  /api/public/preview/{token}:
+    get:
+      tags:
+      - Public Articles
+      summary: 凭临时分享 Token 预览草稿
+      description: '校验 Token 的 SHA-256 哈希，未撤销、未过期且文章未软删除才返回只读预览 DTO；响应始终携带 `Cache-Control: private, no-store`。'
+      operationId: getPublicPreviewArticle
+      parameters:
+      - name: token
+        in: path
+        description: 临时预览 Token
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 只读草稿预览内容
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicPreviewArticleResponse'
+        '404':
+          description: 链接无效、已过期或已撤销
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 请求过于频繁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/public/search:
     get:
       tags:
@@ -6829,6 +7628,47 @@ paths:
                   $ref: '#/components/schemas/SearchSuggestionResponse'
         '400':
           description: 关键词为空或过长（`INVALID_SEARCH_KEYWORD`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/series:
+    get:
+      tags:
+      - Public Series
+      summary: 获取公开专栏列表
+      operationId: listPublicSeries
+      responses:
+        '200':
+          description: 专栏列表
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PublicSeriesSummary'
+  /api/public/series/{slug}:
+    get:
+      tags:
+      - Public Series
+      summary: 获取公开专栏详情及已发布文章列表
+      operationId: getPublicSeries
+      parameters:
+      - name: slug
+        in: path
+        description: 专栏 Slug
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 专栏详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicSeriesDetail'
+        '404':
+          description: 专栏不存在
           content:
             application/json:
               schema:
@@ -7018,6 +7858,106 @@ components:
           type: integer
           format: int64
           description: 符合条件的总记录数。
+    AltchaChallengeResponse:
+      type: object
+      required:
+      - algorithm
+      - challenge
+      - maxnumber
+      - salt
+      - signature
+      properties:
+        algorithm:
+          type: string
+        challenge:
+          type: string
+        maxnumber:
+          type: integer
+          format: int64
+          minimum: 0
+        salt:
+          type: string
+        signature:
+          type: string
+    AnalyticsOverviewResponse:
+      type: object
+      required:
+      - days
+      - total_views
+      - daily_views
+      - top_articles
+      - top_referrers
+      - top_searches
+      - zero_result_searches
+      properties:
+        daily_views:
+          type: array
+          items:
+            $ref: '#/components/schemas/DailyViewResponse'
+        days:
+          type: integer
+          format: int32
+          minimum: 0
+        top_articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/TopArticleResponse'
+        top_referrers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReferrerResponse'
+        top_searches:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchTermResponse'
+        total_views:
+          type: integer
+          format: int64
+        zero_result_searches:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchTermResponse'
+    ApplyLinkRequest:
+      type: object
+      required:
+      - title
+      - url
+      properties:
+        captcha_token:
+          type:
+          - string
+          - 'null'
+          description: 可选人机验证 token（启用 Captcha 时必填）。
+        description:
+          type: string
+        feed_url:
+          type:
+          - string
+          - 'null'
+        icon_url:
+          type:
+          - string
+          - 'null'
+        owner_email:
+          type:
+          - string
+          - 'null'
+          description: 仅入库供站长审核联系，永不出任何 Public API。
+        title:
+          type: string
+        url:
+          type: string
+    ApplyLinkResponse:
+      type: object
+      required:
+      - id
+      - status
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
     ArchiveArticleResponse:
       type: object
       required:
@@ -7103,6 +8043,23 @@ components:
           type: integer
           format: int64
           description: 命中总数（稳定 Total 语义，与分页无关）。
+    ArticleReactionsResponse:
+      type: object
+      required:
+      - counts
+      - selected
+      properties:
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+            format: int64
+          propertyNames:
+            type: string
+        selected:
+          type: array
+          items:
+            type: string
     ArticleResponse:
       type: object
       required:
@@ -7172,6 +8129,12 @@ components:
         rendered_html:
           type: string
           description: 服务端渲染并 Sanitization 后的 HTML。
+        scheduled_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: 定时发布时间；非 `scheduled` 状态为 `null`。
         seo_keywords:
           type: array
           items:
@@ -7204,6 +8167,43 @@ components:
           type: integer
           format: int64
           description: 乐观锁版本号：每次更新递增。
+    ArticleSeriesContextRef:
+      type: object
+      required:
+      - slug
+      - title
+      - total
+      - current_index
+      - articles
+      properties:
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArticleSeriesEntryRef'
+        current_index:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        title:
+          type: string
+        total:
+          type: integer
+          format: int64
+    ArticleSeriesEntryRef:
+      type: object
+      required:
+      - slug
+      - title
+      - position
+      properties:
+        position:
+          type: integer
+          format: int32
+        slug:
+          type: string
+        title:
+          type: string
     ArticleStats:
       type: object
       title: ArticleStats
@@ -7870,6 +8870,11 @@ components:
       - email
       - content
       properties:
+        captcha_token:
+          type:
+          - string
+          - 'null'
+          description: 可选人机验证 token（启用 Captcha 时必填）。
         content:
           type: string
           description: Markdown 源文本，长度 1–2000 字符。
@@ -7890,6 +8895,18 @@ components:
           - string
           - 'null'
           description: 个人主页，可选且仅允许 http/https。
+    CreatePreviewLinkRequest:
+      type: object
+      properties:
+        expires_in_hours:
+          type:
+          - integer
+          - 'null'
+          format: int64
+          description: 有效小时数（1–720，默认 168 即 7 天）。
+        label:
+          type: string
+          description: 可选备注标签（最长 80 字）。
     CreateTaxonomyRequest:
       type: object
       title: CreateTaxonomyRequest
@@ -7919,6 +8936,31 @@ components:
           type: string
         title:
           type: string
+    CreatedPreviewLinkResponse:
+      allOf:
+      - $ref: '#/components/schemas/PreviewLinkResponse'
+      - type: object
+        required:
+        - token
+        - preview_path
+        properties:
+          preview_path:
+            type: string
+            description: 公开端相对预览路径。
+          token:
+            type: string
+            description: 明文分享 Token（仅创建时返回一次，数据库只存 SHA-256 哈希）。
+    DailyViewResponse:
+      type: object
+      required:
+      - day
+      - views
+      properties:
+        day:
+          type: string
+        views:
+          type: integer
+          format: int64
     DashboardResponse:
       type: object
       title: DashboardResponse
@@ -8457,6 +9499,17 @@ components:
           type: array
           items:
             type: string
+    JournalLikeResponse:
+      type: object
+      required:
+      - liked
+      - like_count
+      properties:
+        like_count:
+          type: integer
+          format: int64
+        liked:
+          type: boolean
     JournalPageResponse:
       type: object
       title: JournalPageResponse
@@ -8567,11 +9620,21 @@ components:
           description: 可空（允许未分类）；须指向 kind 为 `link` 的分类。
         description:
           type: string
+        feed_url:
+          type:
+          - string
+          - 'null'
+          description: RSS / Atom 订阅地址，可空（朋友圈聚合用）。
         icon_url:
           type:
           - string
           - 'null'
           description: 图标地址，可空。
+        owner_email:
+          type:
+          - string
+          - 'null'
+          description: 申请人邮箱，可空（仅管理端可见）。
         sort_order:
           type: integer
           format: int32
@@ -8579,7 +9642,7 @@ components:
           type:
           - string
           - 'null'
-          description: '`active` / `inactive`，缺省 `active`。'
+          description: '`pending` / `active` / `inactive` / `rejected`，缺省 `active`。'
         title:
           type: string
           description: 标题。
@@ -8595,6 +9658,7 @@ components:
       - url
       - description
       - status
+      - health_status
       - sort_order
       - created_at
       - updated_at
@@ -8609,6 +9673,12 @@ components:
           format: date-time
         description:
           type: string
+        feed_url:
+          type:
+          - string
+          - 'null'
+        health_status:
+          type: string
         icon_url:
           type:
           - string
@@ -8617,12 +9687,26 @@ components:
         id:
           type: integer
           format: int64
+        last_checked_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        last_http_status:
+          type:
+          - integer
+          - 'null'
+          format: int32
+        owner_email:
+          type:
+          - string
+          - 'null'
         sort_order:
           type: integer
           format: int32
         status:
           type: string
-          description: '`active` / `inactive`。'
+          description: '`pending` / `active` / `inactive` / `rejected`。'
         title:
           type: string
           description: 标题。
@@ -9309,6 +10393,43 @@ components:
         rendered_html:
           type: string
           description: 经过 `comrak` 渲染和 `ammonia` Sanitization 的 HTML。
+    PreviewLinkResponse:
+      type: object
+      required:
+      - id
+      - article_id
+      - label
+      - expires_at
+      - access_count
+      - created_at
+      properties:
+        access_count:
+          type: integer
+          format: int64
+        article_id:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        id:
+          type: integer
+          format: int64
+        label:
+          type: string
+        last_accessed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        revoked_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
     ProcessGroupMetrics:
       type: object
       title: ProcessGroupMetrics
@@ -9380,6 +10501,25 @@ components:
         status:
           type: string
           description: 进程状态（如 `Run` / `Sleep`）。
+    PublicAnalyticsConfig:
+      type: object
+      title: PublicAnalyticsConfig
+      description: 公开端受控统计配置；不含任何任意 HTML/JS 片段。
+      required:
+      - provider
+      - id
+      properties:
+        id:
+          type: string
+          description: 衡量 ID / Website ID / Domain。
+        provider:
+          type: string
+          description: 服务商：`ga4` / `umami` / `plausible`。
+        script_url:
+          type:
+          - string
+          - 'null'
+          description: 自建实例脚本绝对 URL（可选）。
     PublicArticleDetail:
       type: object
       description: |-
@@ -9397,6 +10537,7 @@ components:
       - seo_keywords
       - visit_count
       - comment_count
+      - series
       - created_at
       - updated_at
       properties:
@@ -9407,6 +10548,11 @@ components:
           description: AI 导读（TL;DR）：发布时在管理端生成并随文保存；未生成时不出现该字段。
         allow_comments:
           type: boolean
+        author:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/PublicAuthorRef'
+            description: 公开作者信息（仅展示名与头像，绝不含邮箱/用户名）。
         category:
           oneOf:
           - type: 'null'
@@ -9414,10 +10560,22 @@ components:
         comment_count:
           type: integer
           format: int64
+        cover_height:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 封面图原始高度（px；无法获取时为 null）。
         cover_url:
           type:
           - string
           - 'null'
+        cover_width:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 封面图原始宽度（px；无法获取时为 null）。
         created_at:
           type: string
           format: date-time
@@ -9449,6 +10607,11 @@ components:
           type: array
           items:
             type: string
+        series:
+          type: array
+          items:
+            $ref: '#/components/schemas/ArticleSeriesContextRef'
+          description: 所属专栏上下文列表（无专栏时为空数组）。
         slug:
           type: string
         summary:
@@ -9489,10 +10652,22 @@ components:
           type: integer
           format: int64
           description: 评论数（已发布评论的实时计数）。
+        cover_height:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 封面图原始高度（px；无法获取时为 null）。
         cover_url:
           type:
           - string
           - 'null'
+        cover_width:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 封面图原始宽度（px；无法获取时为 null）。
         id:
           type: integer
           format: int64
@@ -9548,6 +10723,39 @@ components:
         total:
           type: integer
           format: int64
+    PublicAuthorRef:
+      type: object
+      description: 公开作者投影：仅含展示名与头像，供文章详情页 JSON-LD `Person` 与版权卡使用。
+      required:
+      - display_name
+      properties:
+        avatar_url:
+          type:
+          - string
+          - 'null'
+        display_name:
+          type: string
+    PublicCaptchaConfig:
+      type: object
+      title: PublicCaptchaConfig
+      description: 公开人机验证配置。
+      required:
+      - provider
+      - scopes
+      properties:
+        provider:
+          type: string
+          description: '`none` / `turnstile` / `altcha`。'
+        scopes:
+          type: array
+          items:
+            type: string
+          description: 启用作用域（如 `["comment", "link_apply"]`）。
+        site_key:
+          type:
+          - string
+          - 'null'
+          description: Turnstile Site Key（仅 provider = turnstile 时有值）。
     PublicCategoryResponse:
       type: object
       title: PublicCategoryResponse
@@ -9705,6 +10913,59 @@ components:
           - string
           - 'null'
           description: 访客自填的主页链接（仅 http/https）；管理员回复为 null。
+    PublicFeedArticle:
+      type: object
+      description: |-
+        订阅源文章条目：供 RSS / Atom / JSON Feed 使用。
+        `rendered_html` 仅当站点开启 `rss_full_text` 且文章未设访问密码时填充。
+      required:
+      - slug
+      - title
+      - summary
+      - tags
+      - password_protected
+      - updated_at
+      properties:
+        author_name:
+          type:
+          - string
+          - 'null'
+        category_name:
+          type:
+          - string
+          - 'null'
+        category_slug:
+          type:
+          - string
+          - 'null'
+        cover_url:
+          type:
+          - string
+          - 'null'
+        password_protected:
+          type: boolean
+        published_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        rendered_html:
+          type:
+          - string
+          - 'null'
+        slug:
+          type: string
+        summary:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        title:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
     PublicGalleryItemResponse:
       type: object
       description: 公开图库条目：只回展示字段与媒体 URL/尺寸，不回内部 asset 元数据。
@@ -9834,12 +11095,18 @@ components:
           description: 总条目数。
     PublicJournalResponse:
       type: object
-      description: 公开日志条目：只含渲染后的 HTML。
+      description: 公开日志条目：含渲染后的 HTML 及点赞/评论计数。
       required:
       - id
       - content_html
+      - like_count
+      - comment_count
       - created_at
       properties:
+        comment_count:
+          type: integer
+          format: int64
+          description: 已通过审核的评论数。
         content_html:
           type: string
           description: 服务端渲染并 Sanitize 后的日志 HTML。
@@ -9851,6 +11118,64 @@ components:
           type: integer
           format: int64
           description: 日志 ID。
+        like_count:
+          type: integer
+          format: int64
+          description: 点赞数。
+    PublicLinkFeedItemResponse:
+      type: object
+      required:
+      - id
+      - link_title
+      - link_url
+      - title
+      - url
+      - summary
+      - published_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        link_icon_url:
+          type:
+          - string
+          - 'null'
+        link_title:
+          type: string
+        link_url:
+          type: string
+        published_at:
+          type: string
+          format: date-time
+        summary:
+          type: string
+        title:
+          type: string
+        url:
+          type: string
+    PublicLinkFeedPageResponse:
+      type: object
+      required:
+      - items
+      - total
+      - page
+      - page_size
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicLinkFeedItemResponse'
+        page:
+          type: integer
+          format: int32
+          minimum: 0
+        page_size:
+          type: integer
+          format: int32
+          minimum: 0
+        total:
+          type: integer
+          format: int64
     PublicLinkResponse:
       type: object
       description: |-
@@ -9860,6 +11185,7 @@ components:
       - title
       - url
       - description
+      - health_status
       properties:
         category_id:
           type:
@@ -9875,6 +11201,14 @@ components:
         description:
           type: string
           description: 友链描述。
+        feed_url:
+          type:
+          - string
+          - 'null'
+          description: 友链 RSS 订阅地址（公开展示用，可选）。
+        health_status:
+          type: string
+          description: 探活健康状态：`unknown` / `healthy` / `unreachable`。
         icon_url:
           type:
           - string
@@ -9991,10 +11325,125 @@ components:
           - 'null'
           format: int32
           description: 媒体宽度（像素）；未知为 null。
+    PublicPreviewArticleResponse:
+      type: object
+      description: 草稿临时预览响应（不含 `markdown_source`、`author_id`、访问密码哈希）。
+      required:
+      - title
+      - slug
+      - status
+      - summary
+      - tags
+      - rendered_html
+      - updated_at
+      - expires_at
+      properties:
+        ai_brief:
+          type:
+          - string
+          - 'null'
+        category:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/TaxonomyRef'
+        cover_url:
+          type:
+          - string
+          - 'null'
+        expires_at:
+          type: string
+          format: date-time
+        rendered_html:
+          type: string
+        scheduled_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        slug:
+          type: string
+        status:
+          type: string
+        summary:
+          type: string
+        tags:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaxonomyRef'
+        title:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+    PublicSeriesArticleItem:
+      type: object
+      required:
+      - slug
+      - title
+      - summary
+      - position
+      properties:
+        position:
+          type: integer
+          format: int32
+        published_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        slug:
+          type: string
+        summary:
+          type: string
+        title:
+          type: string
+    PublicSeriesDetail:
+      type: object
+      required:
+      - slug
+      - title
+      - description
+      - articles
+      properties:
+        articles:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicSeriesArticleItem'
+        cover_url:
+          type:
+          - string
+          - 'null'
+        description:
+          type: string
+        slug:
+          type: string
+        title:
+          type: string
+    PublicSeriesSummary:
+      type: object
+      required:
+      - slug
+      - title
+      - description
+      - article_count
+      properties:
+        article_count:
+          type: integer
+          format: int64
+        cover_url:
+          type:
+          - string
+          - 'null'
+        description:
+          type: string
+        slug:
+          type: string
+        title:
+          type: string
     PublicSiteResponse:
       type: object
       title: PublicSiteResponse
-      description: 站点公开信息；只含站点名称、描述、URL、Logo、ICP 备案号、公安备案号、社交链接与默认封面，绝不返回任何内部配置。
+      description: 站点公开信息；只含公开安全的站点配置、外观偏好、受控统计配置与社交链接，绝不返回任何内部配置或 Secret。
       required:
       - site_name
       - site_description
@@ -10005,8 +11454,27 @@ components:
       - default_cover_url
       - social_links
       - comment_policy
+      - rss_full_text
+      - outdated_notice_days
+      - license_text
+      - license_url
       - created_at
       properties:
+        analytics:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/PublicAnalyticsConfig'
+            description: 受控统计配置（未配置时为 null）。
+        captcha:
+          oneOf:
+          - type: 'null'
+          - $ref: '#/components/schemas/PublicCaptchaConfig'
+            description: 人机验证公开配置（未启用时为 null，不含任何 Secret）。
+        color_scheme:
+          type:
+          - string
+          - 'null'
+          description: 默认颜色模式偏好：`system` / `light` / `dark`。
         comment_policy:
           type: string
           description: 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。
@@ -10016,18 +11484,46 @@ components:
           description: 建站时间（展示端 footer「本站已运行 X 天」）。
         default_cover_url:
           type: string
+        favicon_url:
+          type:
+          - string
+          - 'null'
+          description: 独立 Favicon URL（来自 `appearance` 设置组，未配置时回退 `logo_url`）。
         icp_text:
           type: string
+        license_text:
+          type: string
+          description: 文章文末版权许可文案。
+        license_url:
+          type: string
+          description: 文章文末版权许可协议链接。
+        list_density:
+          type:
+          - string
+          - 'null'
+          description: 默认列表密度：`comfortable` / `compact`。
         logo_url:
           type: string
+        outdated_notice_days:
+          type: integer
+          format: int32
+          description: 文章过时提示天数阈值（0 表示关闭）。
         police_text:
           type: string
+        rss_full_text:
+          type: boolean
+          description: RSS / Atom / JSON Feed 是否输出全文。
         site_description:
           type: string
         site_name:
           type: string
         site_url:
           type: string
+        site_verification_token:
+          type:
+          - string
+          - 'null'
+          description: 搜索引擎站点验证 Token（未配置时为 null）。
         social_links:
           type: array
           items:
@@ -10087,6 +11583,17 @@ components:
           type: integer
           format: int64
           description: 已清空的评论数。
+    ReferrerResponse:
+      type: object
+      required:
+      - host
+      - hits
+      properties:
+        hits:
+          type: integer
+          format: int64
+        host:
+          type: string
     RelatedArticleResponse:
       type: object
       required:
@@ -10135,6 +11642,16 @@ components:
             type: integer
             format: int64
           description: 期望的新顺序（当前可视列表按展示顺序全量提交）。
+    ReplaceSeriesArticlesRequest:
+      type: object
+      required:
+      - article_ids
+      properties:
+        article_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
     ReplyCommentRequest:
       type: object
       description: 回复评论；规则同 CreateCommentRequest（目标继承被回复评论），只允许回复 `approved` 状态的评论。
@@ -10143,6 +11660,11 @@ components:
       - email
       - content
       properties:
+        captcha_token:
+          type:
+          - string
+          - 'null'
+          description: 可选人机验证 token（启用 Captcha 时必填）。
         content:
           type: string
           description: Markdown 源文本，长度 1–2000 字符。
@@ -10265,6 +11787,20 @@ components:
         text:
           type: string
           description: 选中的 Markdown 片段。
+    ScheduleArticleRequest:
+      type: object
+      required:
+      - scheduled_at
+      - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int64
+          description: 乐观锁版本号。
+        scheduled_at:
+          type: string
+          format: date-time
+          description: 计划发布时间（RFC 3339 UTC/带时区），必须晚于当前时间至少 30 秒。
     SearchSuggestionResponse:
       type: object
       required:
@@ -10274,6 +11810,21 @@ components:
         slug:
           type: string
         title:
+          type: string
+    SearchTermResponse:
+      type: object
+      required:
+      - query
+      - count
+      - avg_results
+      properties:
+        avg_results:
+          type: number
+          format: double
+        count:
+          type: integer
+          format: int64
+        query:
           type: string
     SendTestEmailRequest:
       type: object
@@ -10292,6 +11843,107 @@ components:
         status:
           type: string
           description: 发送结果：成功固定为 `sent`。
+    SeriesArticleResponse:
+      type: object
+      required:
+      - article_id
+      - slug
+      - title
+      - status
+      - position
+      properties:
+        article_id:
+          type: integer
+          format: int64
+        position:
+          type: integer
+          format: int32
+        published_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        slug:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+    SeriesDetailResponse:
+      allOf:
+      - $ref: '#/components/schemas/SeriesResponse'
+      - type: object
+        required:
+        - articles
+        properties:
+          articles:
+            type: array
+            items:
+              $ref: '#/components/schemas/SeriesArticleResponse'
+    SeriesPayload:
+      type: object
+      required:
+      - title
+      properties:
+        cover_url:
+          type:
+          - string
+          - 'null'
+        description:
+          type: string
+        slug:
+          type:
+          - string
+          - 'null'
+        sort_order:
+          type: integer
+          format: int32
+        status:
+          type:
+          - string
+          - 'null'
+        title:
+          type: string
+    SeriesResponse:
+      type: object
+      required:
+      - id
+      - slug
+      - title
+      - description
+      - status
+      - sort_order
+      - article_count
+      - created_at
+      - updated_at
+      properties:
+        article_count:
+          type: integer
+          format: int64
+        cover_url:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+        description:
+          type: string
+        id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        sort_order:
+          type: integer
+          format: int32
+        status:
+          type: string
+        title:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
     ServerMetrics:
       type: object
       title: ServerMetrics
@@ -10435,6 +12087,10 @@ components:
       - page_size_search
       - comment_policy
       - comments_per_page
+      - rss_full_text
+      - outdated_notice_days
+      - license_text
+      - license_url
       - updated_at
       properties:
         comment_policy:
@@ -10450,8 +12106,18 @@ components:
         icp_text:
           type: string
           description: ICP 备案号文本，展示在 Footer。
+        license_text:
+          type: string
+          description: 文章文末版权许可文案（如 `CC BY-NC-SA 4.0`）。
+        license_url:
+          type: string
+          description: 文章文末版权许可协议链接（空或合法 http/https URL）。
         logo_url:
           type: string
+        outdated_notice_days:
+          type: integer
+          format: int32
+          description: 文章距最后更新超过多少天后展示过时提示（0 表示关闭，范围 0–3650）。
         page_size_archive:
           type: integer
           format: int32
@@ -10467,6 +12133,9 @@ components:
         police_text:
           type: string
           description: 公安联网备案号（网安备号）文本，展示在 Footer。
+        rss_full_text:
+          type: boolean
+          description: RSS / Atom / JSON Feed 是否输出全文（默认 false，仅输出摘要）。
         site_description:
           type: string
         site_name:
@@ -10684,6 +12353,31 @@ components:
           type: number
           format: float
           description: 摄氏温度。
+    ToggleReactionRequest:
+      type: object
+      required:
+      - reaction
+      properties:
+        reaction:
+          type: string
+    TopArticleResponse:
+      type: object
+      required:
+      - article_id
+      - slug
+      - title
+      - views
+      properties:
+        article_id:
+          type: integer
+          format: int64
+        slug:
+          type: string
+        title:
+          type: string
+        views:
+          type: integer
+          format: int64
     TopProcessesResponse:
       type: object
       title: TopProcessesResponse
@@ -10735,6 +12429,15 @@ components:
         unlocked:
           type: boolean
           description: 恒为 `true`。
+    UnscheduleArticleRequest:
+      type: object
+      required:
+      - expected_version
+      properties:
+        expected_version:
+          type: integer
+          format: int64
+          description: 乐观锁版本号。
     UpdateArticleRequest:
       type: object
       required:
@@ -10864,8 +12567,18 @@ components:
           type: string
         icp_text:
           type: string
+        license_text:
+          type: string
+          description: 版权许可文案，缺省 `CC BY-NC-SA 4.0`。
+        license_url:
+          type: string
+          description: 版权许可协议链接，缺省 CC BY-NC-SA 4.0 官方链接。
         logo_url:
           type: string
+        outdated_notice_days:
+          type: integer
+          format: int32
+          description: 文章过时提示天数阈值（0 关闭，范围 0–3650），缺省 365。
         page_size_archive:
           type: integer
           format: int32
@@ -10877,6 +12590,9 @@ components:
           format: int32
         police_text:
           type: string
+        rss_full_text:
+          type: boolean
+          description: RSS / Atom / JSON Feed 是否输出全文，缺省 false。
         site_description:
           type: string
         site_name:
@@ -10935,6 +12651,108 @@ components:
         username:
           type: string
           description: 登录用户名。
+    WebhookDeliveryResponse:
+      type: object
+      required:
+      - id
+      - webhook_id
+      - event_type
+      - payload
+      - status
+      - attempts
+      - created_at
+      - updated_at
+      properties:
+        attempts:
+          type: integer
+          format: int32
+        created_at:
+          type: string
+          format: date-time
+        event_type:
+          type: string
+        http_status:
+          type:
+          - integer
+          - 'null'
+          format: int32
+        id:
+          type: integer
+          format: int64
+        last_error:
+          type:
+          - string
+          - 'null'
+        payload: {}
+        status:
+          type: string
+        updated_at:
+          type: string
+          format: date-time
+        webhook_id:
+          type: integer
+          format: int64
+    WebhookPayload:
+      type: object
+      required:
+      - name
+      - provider
+      - url
+      properties:
+        enabled:
+          type: boolean
+        events:
+          type: array
+          items:
+            type: string
+        name:
+          type: string
+        provider:
+          type: string
+        secret:
+          type:
+          - string
+          - 'null'
+          description: 三态：省略保持不变、显式 `null` 或空串清空、非空字符串更新。
+        url:
+          type: string
+    WebhookResponse:
+      type: object
+      required:
+      - id
+      - name
+      - provider
+      - url
+      - secret_set
+      - events
+      - enabled
+      - created_at
+      - updated_at
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        enabled:
+          type: boolean
+        events:
+          type: array
+          items:
+            type: string
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        provider:
+          type: string
+        secret_set:
+          type: boolean
+          description: '`secret` 为 write-only，永不回传明文。'
+        updated_at:
+          type: string
+          format: date-time
+        url:
+          type: string
   securitySchemes:
     cookieAuth:
       type: apiKey

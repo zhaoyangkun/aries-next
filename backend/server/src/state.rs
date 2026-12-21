@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use aries_core::{
     ai::{AiProvider, AiRequestRepository},
+    analytics::AnalyticsRepository,
     auth::{AuthRepository, PasswordHasher},
     comments::CommentRepository,
     content::{ContentRepository, MarkdownRenderer},
@@ -16,7 +17,9 @@ use aries_core::{
     navigation::NavigationRepository,
     pages::PageRepository,
     retrieval::ChunkRepository,
+    series::SeriesRepository,
     settings::SettingRepository,
+    webhooks::WebhookRepository,
 };
 use sqlx::PgPool;
 
@@ -52,6 +55,9 @@ pub struct AppState {
     pub ai_requests: Arc<dyn AiRequestRepository>,
     pub email: Arc<dyn EmailSender>,
     pub email_deliveries: Arc<dyn EmailDeliveryRepository>,
+    pub series: Arc<dyn SeriesRepository>,
+    pub analytics: Arc<dyn AnalyticsRepository>,
+    pub webhooks: Arc<dyn WebhookRepository>,
     pub config: Arc<ServerConfig>,
     pub rate_limiter: RateLimiter,
     pub log_handle: Arc<LogHandle>,

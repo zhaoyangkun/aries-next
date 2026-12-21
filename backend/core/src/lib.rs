@@ -9,6 +9,7 @@
 
 pub mod ai;
 pub mod ai_prompts;
+pub mod analytics;
 pub mod auth;
 pub mod chunking;
 pub mod comments;
@@ -25,4 +26,6 @@ pub mod navigation;
 pub mod pages;
 pub mod retrieval;
 pub mod search;
+pub mod series;
 pub mod settings;
+pub mod webhooks;

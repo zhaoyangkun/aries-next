@@ -14,6 +14,9 @@ pub enum JobKind {
     MetadataProbe,
     CommentNotification,
     ArticleEmbed,
+    LinkHealthCheck,
+    FriendFeedSync,
+    WebhookDelivery,
 }
 
 impl JobKind {
@@ -25,6 +28,9 @@ impl JobKind {
             Self::MetadataProbe => "metadata_probe",
             Self::CommentNotification => "comment_notification",
             Self::ArticleEmbed => "article_embed",
+            Self::LinkHealthCheck => "link_health_check",
+            Self::FriendFeedSync => "friend_feed_sync",
+            Self::WebhookDelivery => "webhook_delivery",
         }
     }
 }
@@ -46,6 +52,9 @@ impl FromStr for JobKind {
             "metadata_probe" => Ok(Self::MetadataProbe),
             "comment_notification" => Ok(Self::CommentNotification),
             "article_embed" => Ok(Self::ArticleEmbed),
+            "link_health_check" => Ok(Self::LinkHealthCheck),
+            "friend_feed_sync" => Ok(Self::FriendFeedSync),
+            "webhook_delivery" => Ok(Self::WebhookDelivery),
             _ => Err(JobError::InvalidKind),
         }
     }

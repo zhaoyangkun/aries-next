@@ -32,6 +32,11 @@ use utoipa::{Modify, OpenApi};
         crate::http::articles::get_article,
         crate::http::articles::update_article,
         crate::http::articles::change_status,
+        crate::http::articles::schedule_article,
+        crate::http::articles::unschedule_article,
+        crate::http::articles::list_preview_links,
+        crate::http::articles::create_preview_link,
+        crate::http::articles::revoke_preview_link,
         crate::http::articles::preview_article,
         crate::http::articles::delete_article,
         crate::http::articles::list_revisions,
@@ -77,6 +82,7 @@ use utoipa::{Modify, OpenApi};
         crate::http::dashboard::get_dashboard,
         crate::http::dashboard::retry_failed_job,
         crate::http::dashboard::dismiss_failed_job,
+        crate::http::analytics::get_analytics_overview,
         crate::http::audit::list_audit_logs,
         // Admin Pages
         crate::http::pages::list_pages,
@@ -111,6 +117,8 @@ use utoipa::{Modify, OpenApi};
         crate::http::links::get_link,
         crate::http::links::update_link,
         crate::http::links::delete_link,
+        crate::http::links::trigger_link_health_check,
+        crate::http::links::trigger_link_feed_sync,
         crate::http::links::list_link_categories,
         crate::http::links::create_link_category,
         crate::http::links::update_link_category,
@@ -124,6 +132,20 @@ use utoipa::{Modify, OpenApi};
         // Admin Settings Groups
         crate::http::settings_groups::get_setting_group,
         crate::http::settings_groups::update_setting_group,
+        // Admin Series
+        crate::http::series::list_series,
+        crate::http::series::get_series,
+        crate::http::series::create_series,
+        crate::http::series::update_series,
+        crate::http::series::delete_series,
+        crate::http::series::replace_series_articles,
+        // Admin Webhooks
+        crate::http::webhooks::list_webhooks,
+        crate::http::webhooks::create_webhook,
+        crate::http::webhooks::update_webhook,
+        crate::http::webhooks::delete_webhook,
+        crate::http::webhooks::test_webhook,
+        crate::http::webhooks::list_webhook_deliveries,
         // Admin Email
         crate::http::email::send_test_email,
         crate::http::email::list_email_deliveries,
@@ -156,11 +178,17 @@ use utoipa::{Modify, OpenApi};
         crate::http::profile::update_password,
         // Public Site
         crate::http::public::site::get_public_site,
+        crate::http::public::captcha::get_altcha_challenge,
         // Public Articles（含搜索）
         crate::http::public::articles::list_public_articles,
         crate::http::public::articles::get_public_article,
+        crate::http::public::articles::get_public_article_markdown,
+        crate::http::public::articles::get_preview_article,
+        crate::http::public::articles::list_public_feed_articles,
         crate::http::public::articles::unlock_article,
         crate::http::public::articles::record_article_view,
+        crate::http::public::articles::get_article_reactions,
+        crate::http::public::articles::toggle_article_reaction,
         crate::http::public::articles::search_public_articles,
         crate::http::public::articles::search_suggest,
         crate::http::public::articles::search_ask,
@@ -174,6 +202,7 @@ use utoipa::{Modify, OpenApi};
         // Public Comments
         crate::http::public::comments::list_article_comments,
         crate::http::public::comments::list_page_comments,
+        crate::http::public::comments::list_journal_comments,
         crate::http::public::comments::create_comment,
         crate::http::public::comments::reply_comment,
         crate::http::public::comments::toggle_comment_like,
@@ -181,11 +210,17 @@ use utoipa::{Modify, OpenApi};
         // Public Extended（Pages / Journals / Galleries / Links / Navigation）
         crate::http::public::extended::get_page,
         crate::http::public::extended::list_journals,
+        crate::http::public::extended::toggle_journal_like,
         crate::http::public::extended::list_galleries,
         crate::http::public::extended::get_gallery,
         crate::http::public::extended::list_photos,
         crate::http::public::extended::list_links,
+        crate::http::public::extended::apply_link,
+        crate::http::public::extended::list_link_feed,
         crate::http::public::extended::list_navigation,
+        // Public Series
+        crate::http::public::series::list_public_series,
+        crate::http::public::series::get_public_series,
         // Public Media（匿名文件服务）
         crate::http::media::serve_media_file,
         // Health

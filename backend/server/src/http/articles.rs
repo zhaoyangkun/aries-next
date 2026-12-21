@@ -37,6 +37,16 @@ pub fn router() -> Router<AppState> {
             get(get_article).put(update_article).delete(delete_article),
         )
         .route("/articles/{id}/status", axum::routing::patch(change_status))
+        .route("/articles/{id}/schedule", post(schedule_article))
+        .route("/articles/{id}/unschedule", post(unschedule_article))
+        .route(
+            "/articles/{id}/preview-links",
+            get(list_preview_links).post(create_preview_link),
+        )
+        .route(
+            "/articles/{id}/preview-links/{link_id}",
+            axum::routing::delete(revoke_preview_link),
+        )
         .route("/articles/reorder", put(reorder_articles))
         .route("/articles/{id}/move", put(move_article))
         .route("/articles/{id}/revisions", get(list_revisions))
@@ -248,6 +258,9 @@ struct ArticleResponse {
     is_pinned: bool,
     /// 乐观锁版本号：每次更新递增。
     version: i64,
+    /// 定时发布时间；非 `scheduled` 状态为 `null`。
+    #[serde(with = "time::serde::rfc3339::option")]
+    scheduled_at: Option<time::OffsetDateTime>,
     /// 发布时间；草稿为 `null`。
     #[serde(with = "time::serde::rfc3339::option")]
     published_at: Option<time::OffsetDateTime>,
@@ -280,6 +293,7 @@ impl From<Article> for ArticleResponse {
             allow_comments: article.allow_comments,
             is_pinned: article.is_pinned,
             version: article.version,
+            scheduled_at: article.scheduled_at,
             published_at: article.published_at,
             created_at: article.created_at,
             updated_at: article.updated_at,
@@ -675,7 +689,320 @@ async fn change_status(
         })
         .await?;
     enqueue_article_embed(&state, article.id).await;
+    if target == ArticleStatus::Published {
+        crate::http::webhooks::enqueue_event(
+            &state,
+            "article.published",
+            serde_json::json!({
+                "title": "文章已发布",
+                "summary": article.title,
+                "slug": article.slug,
+                "article_id": article.id,
+            }),
+        )
+        .await;
+    }
     Ok(Json(article.into()))
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct ScheduleArticleRequest {
+    /// 计划发布时间（RFC 3339 UTC/带时区），必须晚于当前时间至少 30 秒。
+    #[serde(with = "time::serde::rfc3339")]
+    scheduled_at: time::OffsetDateTime,
+    /// 乐观锁版本号。
+    expected_version: i64,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct UnscheduleArticleRequest {
+    /// 乐观锁版本号。
+    expected_version: i64,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct CreatePreviewLinkRequest {
+    /// 可选备注标签（最长 80 字）。
+    #[serde(default)]
+    label: String,
+    /// 有效小时数（1–720，默认 168 即 7 天）。
+    expires_in_hours: Option<i64>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PreviewLinkResponse {
+    id: i64,
+    article_id: i64,
+    label: String,
+    #[serde(with = "time::serde::rfc3339")]
+    expires_at: time::OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    revoked_at: Option<time::OffsetDateTime>,
+    access_count: i64,
+    #[serde(with = "time::serde::rfc3339::option")]
+    last_accessed_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    created_at: time::OffsetDateTime,
+}
+
+impl From<aries_core::content::ArticlePreviewLink> for PreviewLinkResponse {
+    fn from(link: aries_core::content::ArticlePreviewLink) -> Self {
+        Self {
+            id: link.id,
+            article_id: link.article_id,
+            label: link.label,
+            expires_at: link.expires_at,
+            revoked_at: link.revoked_at,
+            access_count: link.access_count,
+            last_accessed_at: link.last_accessed_at,
+            created_at: link.created_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct CreatedPreviewLinkResponse {
+    #[serde(flatten)]
+    link: PreviewLinkResponse,
+    /// 明文分享 Token（仅创建时返回一次，数据库只存 SHA-256 哈希）。
+    token: String,
+    /// 公开端相对预览路径。
+    preview_path: String,
+}
+
+/// 设定或调整文章定时发布时间；需要 `content:manage` 权限。
+#[utoipa::path(
+    post,
+    path = "/api/admin/articles/{id}/schedule",
+    tag = "Admin Articles",
+    operation_id = "scheduleArticle",
+    summary = "定时发布文章",
+    description = "将 `draft` 或 `scheduled` 文章设置为定时发布，到点由后台 Worker 自动晋升为 `published`。`scheduled_at` 必须晚于当前时间至少 30 秒。",
+    security(("cookieAuth" = [])),
+    params(("id" = i64, Path, description = "文章 ID")),
+    request_body(content = ScheduleArticleRequest, content_type = "application/json"),
+    responses(
+        (status = 200, description = "定时设置成功", body = ArticleResponse),
+        (status = 400, description = "时间非法或内容不完整", body = crate::openapi::ErrorResponse),
+        (status = 409, description = "版本冲突或状态不允许定时", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn schedule_article(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(article_id): Path<i64>,
+    ApiJson(request): ApiJson<ScheduleArticleRequest>,
+) -> Result<Json<ArticleResponse>, ApiError> {
+    current.require(Permission::ManageContent)?;
+    let min_time = time::OffsetDateTime::now_utc() + time::Duration::seconds(30);
+    if request.scheduled_at < min_time {
+        return Err(ApiError::bad_request(
+            "INVALID_SCHEDULE_TIME",
+            "scheduled_at must be at least 30 seconds in the future",
+        ));
+    }
+    let article = state
+        .content
+        .schedule_article(
+            article_id,
+            request.expected_version,
+            request.scheduled_at,
+            current.user.id,
+        )
+        .await?;
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(current.user.id),
+            action: "article.scheduled".to_owned(),
+            target_type: "article".to_owned(),
+            target_id: Some(article.id.to_string()),
+            metadata: serde_json::json!({
+                "scheduled_at": request.scheduled_at.to_string(),
+                "version": article.version,
+            }),
+        })
+        .await?;
+    Ok(Json(article.into()))
+}
+
+/// 取消定时发布并退回草稿；需要 `content:manage` 权限。
+#[utoipa::path(
+    post,
+    path = "/api/admin/articles/{id}/unschedule",
+    tag = "Admin Articles",
+    operation_id = "unscheduleArticle",
+    summary = "取消定时发布",
+    description = "将 `scheduled` 文章退回 `draft` 并清除 `scheduled_at`。",
+    security(("cookieAuth" = [])),
+    params(("id" = i64, Path, description = "文章 ID")),
+    request_body(content = UnscheduleArticleRequest, content_type = "application/json"),
+    responses(
+        (status = 200, description = "已取消定时", body = ArticleResponse),
+        (status = 409, description = "版本冲突或状态不是 scheduled", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn unschedule_article(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(article_id): Path<i64>,
+    ApiJson(request): ApiJson<UnscheduleArticleRequest>,
+) -> Result<Json<ArticleResponse>, ApiError> {
+    current.require(Permission::ManageContent)?;
+    let article = state
+        .content
+        .unschedule_article(article_id, request.expected_version, current.user.id)
+        .await?;
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(current.user.id),
+            action: "article.unscheduled".to_owned(),
+            target_type: "article".to_owned(),
+            target_id: Some(article.id.to_string()),
+            metadata: serde_json::json!({ "version": article.version }),
+        })
+        .await?;
+    Ok(Json(article.into()))
+}
+
+/// 列出指定文章的预览分享链接（不含 `token_hash`）。
+#[utoipa::path(
+    get,
+    path = "/api/admin/articles/{id}/preview-links",
+    tag = "Admin Articles",
+    operation_id = "listArticlePreviewLinks",
+    summary = "列出文章临时预览链接",
+    security(("cookieAuth" = [])),
+    params(("id" = i64, Path, description = "文章 ID")),
+    responses(
+        (status = 200, description = "预览链接列表", body = [PreviewLinkResponse]),
+    )
+)]
+async fn list_preview_links(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(article_id): Path<i64>,
+) -> Result<Json<Vec<PreviewLinkResponse>>, ApiError> {
+    current.require(Permission::ManageContent)?;
+    let links = state.content.list_preview_links(article_id).await?;
+    Ok(Json(links.into_iter().map(Into::into).collect()))
+}
+
+/// 为指定文章生成临时只读预览链接（原文 Token 仅返回一次）。
+#[utoipa::path(
+    post,
+    path = "/api/admin/articles/{id}/preview-links",
+    tag = "Admin Articles",
+    operation_id = "createArticlePreviewLink",
+    summary = "创建草稿临时预览链接",
+    security(("cookieAuth" = [])),
+    params(("id" = i64, Path, description = "文章 ID")),
+    request_body(content = CreatePreviewLinkRequest, content_type = "application/json"),
+    responses(
+        (status = 201, description = "预览链接创建成功（token 仅此次返回）", body = CreatedPreviewLinkResponse),
+        (status = 400, description = "标签超长或有效期越界", body = crate::openapi::ErrorResponse),
+        (status = 404, description = "文章不存在", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn create_preview_link(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(article_id): Path<i64>,
+    ApiJson(request): ApiJson<CreatePreviewLinkRequest>,
+) -> Result<(StatusCode, Json<CreatedPreviewLinkResponse>), ApiError> {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use sha2::{Digest, Sha256};
+
+    current.require(Permission::ManageContent)?;
+    let label = request.label.trim().to_owned();
+    if label.chars().count() > 80 {
+        return Err(ApiError::bad_request(
+            "INVALID_PREVIEW_LABEL",
+            "Preview label must be at most 80 characters",
+        ));
+    }
+    let hours = request.expires_in_hours.unwrap_or(168);
+    if !(1..=720).contains(&hours) {
+        return Err(ApiError::bad_request(
+            "INVALID_PREVIEW_TTL",
+            "expires_in_hours must be between 1 and 720",
+        ));
+    }
+    let mut raw = [0u8; 32];
+    getrandom::fill(&mut raw).map_err(|_| ApiError::internal())?;
+    let token = URL_SAFE_NO_PAD.encode(raw);
+    let token_hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let expires_at = time::OffsetDateTime::now_utc() + time::Duration::hours(hours);
+    let link = state
+        .content
+        .create_preview_link(article_id, &token_hash, &label, current.user.id, expires_at)
+        .await?;
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(current.user.id),
+            action: "article.preview_link_created".to_owned(),
+            target_type: "article".to_owned(),
+            target_id: Some(article_id.to_string()),
+            metadata: serde_json::json!({ "link_id": link.id, "expires_in_hours": hours }),
+        })
+        .await?;
+    let preview_path = format!("/preview/{token}");
+    Ok((
+        StatusCode::CREATED,
+        Json(CreatedPreviewLinkResponse {
+            link: link.into(),
+            token,
+            preview_path,
+        }),
+    ))
+}
+
+/// 撤销指定文章的临时预览链接。
+#[utoipa::path(
+    delete,
+    path = "/api/admin/articles/{id}/preview-links/{link_id}",
+    tag = "Admin Articles",
+    operation_id = "revokeArticlePreviewLink",
+    summary = "撤销草稿临时预览链接",
+    security(("cookieAuth" = [])),
+    params(
+        ("id" = i64, Path, description = "文章 ID"),
+        ("link_id" = i64, Path, description = "预览链接 ID"),
+    ),
+    responses(
+        (status = 204, description = "已撤销"),
+        (status = 404, description = "预览链接不存在", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn revoke_preview_link(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path((article_id, link_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    current.require(Permission::ManageContent)?;
+    let revoked = state
+        .content
+        .revoke_preview_link(article_id, link_id)
+        .await?;
+    if !revoked {
+        return Err(ApiError::not_found(
+            "PREVIEW_LINK_NOT_FOUND",
+            "Preview link was not found",
+        ));
+    }
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(current.user.id),
+            action: "article.preview_link_revoked".to_owned(),
+            target_type: "article".to_owned(),
+            target_id: Some(article_id.to_string()),
+            metadata: serde_json::json!({ "link_id": link_id }),
+        })
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(

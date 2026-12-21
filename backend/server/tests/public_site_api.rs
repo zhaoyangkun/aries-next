@@ -11,16 +11,26 @@ use axum::http::StatusCode;
 use common::TestApp;
 
 /// 期望的公开字段集合：与 `PublicSiteResponse` 一一对应，新增内部配置默认不得出现。
-const PUBLIC_SITE_KEYS: [&str; 10] = [
+const PUBLIC_SITE_KEYS: [&str; 20] = [
+    "analytics",
+    "captcha",
+    "color_scheme",
     "comment_policy",
     "created_at",
     "default_cover_url",
+    "favicon_url",
     "icp_text",
+    "license_text",
+    "license_url",
+    "list_density",
     "logo_url",
+    "outdated_notice_days",
     "police_text",
+    "rss_full_text",
     "site_description",
     "site_name",
     "site_url",
+    "site_verification_token",
     "social_links",
 ];
 
@@ -241,15 +251,36 @@ async fn public_site_never_leaks_setting_group_secrets() -> anyhow::Result<()> {
         ] {
             ensure!(body.get(key).is_none(), "setting group field leaked: {key}");
         }
-        // 所有标量字段均为字符串类型，不夹带结构化内部配置（social_links 为公开链接数组，单独校验）。
+        // 明确校验每个公开字段的预期类型，确保不夹带内部配置或 Secret。
+        ensure!(
+            !raw.contains("turnstile_secret_key"),
+            "captcha secret field leaked to public site"
+        );
         for (key, value) in body.as_object().context("site object")? {
-            if key == "social_links" {
-                continue;
+            match key.as_str() {
+                "social_links" => ensure!(value.is_array(), "social_links must be array: {value}"),
+                "analytics" | "captcha" => ensure!(
+                    value.is_null() || value.is_object(),
+                    "{key} must be object or null: {value}"
+                ),
+                "favicon_url" | "color_scheme" | "list_density" | "site_verification_token" => {
+                    ensure!(
+                        value.is_null() || value.is_string(),
+                        "{key} must be string or null: {value}"
+                    )
+                }
+                "rss_full_text" => {
+                    ensure!(value.is_boolean(), "rss_full_text must be bool: {value}")
+                }
+                "outdated_notice_days" => ensure!(
+                    value.is_number(),
+                    "outdated_notice_days must be number: {value}"
+                ),
+                _ => ensure!(
+                    value.is_string(),
+                    "non-string field in public site ({key}): {value}"
+                ),
             }
-            ensure!(
-                value.is_string(),
-                "non-string field in public site: {value}"
-            );
         }
         // 社交链接只含公开投影字段，绝不带内部配置。
         for link in body["social_links"]

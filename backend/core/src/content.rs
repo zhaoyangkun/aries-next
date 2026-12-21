@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 #[serde(rename_all = "snake_case")]
 pub enum ArticleStatus {
     Draft,
+    Scheduled,
     Published,
     Recycled,
 }
@@ -20,6 +21,7 @@ impl ArticleStatus {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Draft => "draft",
+            Self::Scheduled => "scheduled",
             Self::Published => "published",
             Self::Recycled => "recycled",
         }
@@ -29,8 +31,13 @@ impl ArticleStatus {
     pub const fn can_transition_to(self, target: Self) -> bool {
         matches!(
             (self, target),
-            (Self::Draft, Self::Published | Self::Recycled)
-                | (Self::Published, Self::Recycled)
+            (
+                Self::Draft,
+                Self::Scheduled | Self::Published | Self::Recycled
+            ) | (
+                Self::Scheduled,
+                Self::Draft | Self::Published | Self::Recycled
+            ) | (Self::Published, Self::Recycled)
                 | (Self::Recycled, Self::Draft)
         )
     }
@@ -49,6 +56,7 @@ impl FromStr for ArticleStatus {
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
             "draft" => Ok(Self::Draft),
+            "scheduled" => Ok(Self::Scheduled),
             "published" => Ok(Self::Published),
             "recycled" => Ok(Self::Recycled),
             _ => Err(ContentError::InvalidStatus),
@@ -97,6 +105,38 @@ impl FromStr for CategoryKind {
     }
 }
 
+/// 草稿临时预览分享链接记录；数据库仅保存 Token 的 SHA-256 Hash。
+#[derive(Debug, Clone)]
+pub struct ArticlePreviewLink {
+    pub id: i64,
+    pub article_id: i64,
+    pub label: String,
+    pub created_by: Option<i64>,
+    pub expires_at: OffsetDateTime,
+    pub revoked_at: Option<OffsetDateTime>,
+    pub access_count: i64,
+    pub last_accessed_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
+}
+
+/// 文章轻量回应白名单（与数据库 `article_reactions.reaction` CHECK 一一对应）。
+pub const ALLOWED_ARTICLE_REACTIONS: [&str; 5] =
+    ["like", "love", "celebrate", "insightful", "rocket"];
+
+/// 单篇文章 Reactions 聚合计数与当前访客已激活的 key。
+#[derive(Debug, Clone, Default)]
+pub struct ArticleReactionsSnapshot {
+    pub counts: std::collections::BTreeMap<String, i64>,
+    pub selected: Vec<String>,
+}
+
+/// 公开文章作者投影：仅暴露展示名与头像，绝不携带邮箱/用户名/密码等敏感字段。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicAuthor {
+    pub display_name: String,
+    pub avatar_url: Option<String>,
+}
+
 /// 文章领域实体；`rendered_html` 是 Markdown 的派生列，随保存/发布由渲染器重算。
 #[derive(Debug, Clone)]
 pub struct Article {
@@ -122,6 +162,7 @@ pub struct Article {
     pub version: i64,
     pub visit_count: i64,
     pub comment_count: i64,
+    pub scheduled_at: Option<OffsetDateTime>,
     pub published_at: Option<OffsetDateTime>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
@@ -578,6 +619,67 @@ pub trait ContentRepository: Send + Sync {
     ) -> Result<Article, ContentError>;
     /// 仅允许物理删除 `recycled` 状态的文章，其他状态返回 `NotRecycled`。
     async fn delete_article(&self, article_id: i64) -> Result<(), ContentError>;
+    /// 设定/修改定时发布时间（`draft` 或 `scheduled` → `scheduled`），乐观锁校验。
+    async fn schedule_article(
+        &self,
+        _article_id: i64,
+        _expected_version: i64,
+        _scheduled_at: OffsetDateTime,
+        _operator_id: i64,
+    ) -> Result<Article, ContentError> {
+        Err(ContentError::StoreUnavailable)
+    }
+    /// 取消定时发布（`scheduled` → `draft`），清除 `scheduled_at`。
+    async fn unschedule_article(
+        &self,
+        _article_id: i64,
+        _expected_version: i64,
+        _operator_id: i64,
+    ) -> Result<Article, ContentError> {
+        Err(ContentError::StoreUnavailable)
+    }
+    /// 后台 Worker 调用：原子晋升所有已到点的定时文章为 `published`。
+    async fn promote_due_scheduled_articles(
+        &self,
+        _now: OffsetDateTime,
+        _limit: i64,
+    ) -> Result<Vec<Article>, ContentError> {
+        Ok(Vec::new())
+    }
+    /// 创建草稿分享预览链接（仅保存 `token_hash`）。
+    async fn create_preview_link(
+        &self,
+        _article_id: i64,
+        _token_hash: &str,
+        _label: &str,
+        _created_by: i64,
+        _expires_at: OffsetDateTime,
+    ) -> Result<ArticlePreviewLink, ContentError> {
+        Err(ContentError::StoreUnavailable)
+    }
+    /// 列出文章的全部预览链接（按创建时间倒序，不含 `token_hash`）。
+    async fn list_preview_links(
+        &self,
+        _article_id: i64,
+    ) -> Result<Vec<ArticlePreviewLink>, ContentError> {
+        Ok(Vec::new())
+    }
+    /// 撤销预览链接（置 `revoked_at = now()`），返回是否命中有效行。
+    async fn revoke_preview_link(
+        &self,
+        _article_id: i64,
+        _link_id: i64,
+    ) -> Result<bool, ContentError> {
+        Ok(false)
+    }
+    /// 原子校验并消费一次预览链接：未撤销、未过期、文章未软删除才返回文章与链接元信息。
+    async fn consume_preview_link(
+        &self,
+        _token_hash: &str,
+        _now: OffsetDateTime,
+    ) -> Result<Option<(Article, ArticlePreviewLink)>, ContentError> {
+        Ok(None)
+    }
     /// 原子批量重排：按入参顺序重写 `sort_order`。
     /// 语义：取这批文章当前 `sort_order` 的最小值 `base`，把 `base - len + 序位`
     /// 依次赋给入参条目——这批文章整体落到原槽位区间正前方的一个连续新区块，
@@ -641,8 +743,39 @@ pub trait ContentRepository: Send + Sync {
     async fn article_password_hash(&self, article_id: i64) -> Result<Option<String>, ContentError>;
     /// 浏览量 +1 并返回新值；去重由 HTTP 层滑动窗口负责。
     async fn increment_visit_count(&self, article_id: i64) -> Result<i64, ContentError>;
+    /// 查询公开文章 Reactions 计数与当前访客已选 key。
+    async fn get_article_reactions(
+        &self,
+        _article_id: i64,
+        _fingerprint_hash: &str,
+    ) -> Result<ArticleReactionsSnapshot, ContentError> {
+        Ok(ArticleReactionsSnapshot::default())
+    }
+    /// 切换公开文章某枚 Reaction 并返回最新聚合状态。
+    async fn toggle_article_reaction(
+        &self,
+        _article_id: i64,
+        _reaction: &str,
+        _fingerprint_hash: &str,
+    ) -> Result<ArticleReactionsSnapshot, ContentError> {
+        Ok(ArticleReactionsSnapshot::default())
+    }
     /// 公开分类列表（kind = article），带实时 Published 文章数。
     async fn list_public_categories(&self) -> Result<Vec<CategorySummary>, ContentError>;
+    /// 按文章 ID 查询作者公开信息（仅 `display_name` / `avatar_url`），未删除。
+    async fn find_public_author(
+        &self,
+        _author_id: i64,
+    ) -> Result<Option<PublicAuthor>, ContentError> {
+        Ok(None)
+    }
+    /// 批量解析文章封面的原始像素尺寸（优先走 `media_usages` 的 `article_cover`，缺失时按 `url` 兜底）。
+    async fn find_article_cover_dimensions(
+        &self,
+        _articles: &[(i64, String)],
+    ) -> Result<std::collections::HashMap<i64, (i32, i32)>, ContentError> {
+        Ok(std::collections::HashMap::new())
+    }
     /// 公开标签列表，带实时 Published 文章数。
     async fn list_public_tags(&self) -> Result<Vec<TagSummary>, ContentError>;
     /// 按 Slug 查找公开分类（未删除）；slug 仅在同一 kind 内唯一，必须带 kind。
@@ -715,10 +848,15 @@ mod tests {
     #[test]
     fn article_state_machine_rejects_implicit_republish() {
         assert!(ArticleStatus::Draft.can_transition_to(ArticleStatus::Published));
+        assert!(ArticleStatus::Draft.can_transition_to(ArticleStatus::Scheduled));
+        assert!(ArticleStatus::Scheduled.can_transition_to(ArticleStatus::Published));
+        assert!(ArticleStatus::Scheduled.can_transition_to(ArticleStatus::Draft));
+        assert!(ArticleStatus::Scheduled.can_transition_to(ArticleStatus::Recycled));
         assert!(ArticleStatus::Published.can_transition_to(ArticleStatus::Recycled));
         assert!(ArticleStatus::Recycled.can_transition_to(ArticleStatus::Draft));
         assert!(!ArticleStatus::Recycled.can_transition_to(ArticleStatus::Published));
         assert!(!ArticleStatus::Published.can_transition_to(ArticleStatus::Draft));
+        assert!(!ArticleStatus::Published.can_transition_to(ArticleStatus::Scheduled));
     }
 
     #[test]
@@ -728,6 +866,7 @@ mod tests {
         // 任何状态都不允许原地迁移，版本号语义只跟随真实变更。
         for status in [
             ArticleStatus::Draft,
+            ArticleStatus::Scheduled,
             ArticleStatus::Published,
             ArticleStatus::Recycled,
         ] {
@@ -739,6 +878,7 @@ mod tests {
     fn article_status_round_trips_through_str() {
         for status in [
             ArticleStatus::Draft,
+            ArticleStatus::Scheduled,
             ArticleStatus::Published,
             ArticleStatus::Recycled,
         ] {
@@ -852,6 +992,7 @@ mod tests {
             version: 1,
             visit_count: 0,
             comment_count: 0,
+            scheduled_at: None,
             published_at: None,
             created_at: now,
             updated_at: now,
@@ -889,6 +1030,7 @@ mod tests {
             version: 1,
             visit_count: 0,
             comment_count: 0,
+            scheduled_at: None,
             published_at: None,
             created_at: now,
             updated_at: now,

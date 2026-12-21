@@ -240,6 +240,10 @@ pub struct SiteSettings {
     pub page_size_search: i32,
     pub comment_policy: CommentPolicy,
     pub comments_per_page: i32,
+    pub rss_full_text: bool,
+    pub outdated_notice_days: i32,
+    pub license_text: String,
+    pub license_url: String,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -259,6 +263,10 @@ pub struct SiteSettingsUpdate {
     pub page_size_search: i32,
     pub comment_policy: CommentPolicy,
     pub comments_per_page: i32,
+    pub rss_full_text: bool,
+    pub outdated_notice_days: i32,
+    pub license_text: String,
+    pub license_url: String,
 }
 
 /// 媒体与站点设置领域错误。

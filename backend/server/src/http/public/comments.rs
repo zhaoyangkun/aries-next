@@ -43,6 +43,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/articles/{slug}/comments", get(list_article_comments))
         .route("/pages/{slug}/comments", get(list_page_comments))
+        .route("/journals/{id}/comments", get(list_journal_comments))
         .route("/comments", post(create_comment))
         .route("/comments/preview", post(preview_comment_markdown))
         .route("/comments/{id}/replies", post(reply_comment))
@@ -341,6 +342,8 @@ struct CreateCommentRequest {
     website: Option<String>,
     /// Markdown 源文本，长度 1–2000 字符。
     content: String,
+    /// 可选人机验证 token（启用 Captcha 时必填）。
+    captcha_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -356,6 +359,8 @@ struct ReplyCommentRequest {
     website: Option<String>,
     /// Markdown 源文本，长度 1–2000 字符。
     content: String,
+    /// 可选人机验证 token（启用 Captcha 时必填）。
+    captcha_token: Option<String>,
 }
 
 /// 一次访客提交通过全部前置检查后的产物。
@@ -402,6 +407,36 @@ async fn notify_root_comment(state: &AppState, comment: &Comment) {
     }
 }
 
+/// 公开日志评论列表（仅 `visibility = public` 的日志）。
+#[utoipa::path(
+    get,
+    path = "/api/public/journals/{id}/comments",
+    tag = "Public Comments",
+    operation_id = "listPublicJournalComments",
+    summary = "分页获取日志评论列表",
+    params(
+        ("id" = i64, Path, description = "日志 ID"),
+        CommentListParams,
+    ),
+    responses(
+        (status = 200, description = "已批准评论树分页", body = PublicCommentPageResponse),
+        (status = 404, description = "日志不存在或为私密", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn list_journal_comments(
+    state: State<AppState>,
+    Path(id): Path<i64>,
+    params: Query<CommentListParams>,
+) -> Result<Response, ApiError> {
+    list_approved_comments(
+        state,
+        Path(id.to_string()),
+        params,
+        CommentTargetType::Journal,
+    )
+    .await
+}
+
 /// 解析评论目标：只允许已发布文章 / 已发布页面（link 暂不对访客开放）。
 /// 提交场景（`for_submission = true`）同时校验文章的 `allow_comments` 开关，防止绕过前端向关评文章发表评论。
 async fn resolve_target(
@@ -428,6 +463,18 @@ async fn resolve_target(
             .await?
             .map(|page| page.id)
             .ok_or_else(|| CommentError::TargetNotFound.into()),
+        CommentTargetType::Journal => {
+            let id: i64 = slug.parse().map_err(|_| CommentError::TargetNotFound)?;
+            let journal = state
+                .journals
+                .find(id)
+                .await?
+                .ok_or(CommentError::TargetNotFound)?;
+            if journal.visibility != aries_core::journals::JournalVisibility::Public {
+                return Err(CommentError::TargetNotFound.into());
+            }
+            Ok(journal.id)
+        }
         CommentTargetType::Link => Err(CommentError::TargetNotFound.into()),
     }
 }
@@ -505,6 +552,8 @@ async fn create_comment(
 ) -> Result<Response, ApiError> {
     let target_type = CommentTargetType::from_str(&request.target_type)?;
     let target_id = resolve_target(&state, target_type, &request.target_slug, true).await?;
+    super::captcha::verify_captcha_if_required(&state, "comment", request.captcha_token.as_deref())
+        .await?;
     let prepared = prepare_submission(
         &state,
         &headers,
@@ -537,6 +586,17 @@ async fn create_comment(
 
     // 评论落库成功即异步通知站点管理员；失败只记日志，不影响响应。
     notify_root_comment(&state, &comment).await;
+    crate::http::webhooks::enqueue_event(
+        &state,
+        "comment.created",
+        serde_json::json!({
+            "title": format!("{} 发表了新评论", comment.author_name),
+            "summary": comment.content_markdown.chars().take(120).collect::<String>(),
+            "comment_id": comment.id,
+            "status": comment.status.as_str(),
+        }),
+    )
+    .await;
 
     let logo = state.site_settings.get().await?.logo_url;
     let status = comment.status.as_str().to_owned();
@@ -593,6 +653,8 @@ async fn reply_comment(
         }
     }
 
+    super::captcha::verify_captcha_if_required(&state, "comment", request.captcha_token.as_deref())
+        .await?;
     let prepared = prepare_submission(
         &state,
         &headers,

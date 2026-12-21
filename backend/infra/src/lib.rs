@@ -8,11 +8,13 @@ use sqlx::{
 };
 
 pub mod ai;
+pub mod analytics;
 pub mod auth;
 pub mod chunks;
 pub mod comments;
 pub mod content;
 pub mod email;
+pub mod feed_parser;
 pub mod galleries;
 pub mod jobs;
 pub mod journals;
@@ -23,18 +25,22 @@ pub mod logs;
 pub mod markdown;
 pub mod media;
 pub mod navigation;
+pub mod net_guard;
 pub mod pages;
 pub mod password;
+pub mod series;
 pub mod settings;
 pub mod site_settings;
 pub mod storage;
 pub mod thumbnail;
 pub mod upload;
+pub mod webhooks;
 pub mod where_clause;
 
 pub use ai::{
     AnthropicProvider, DispatchingAiProvider, OpenAiCompatibleProvider, PostgresAiRequestRepository,
 };
+pub use analytics::PostgresAnalyticsRepository;
 pub use auth::PostgresAuthRepository;
 pub use chunks::PostgresChunkRepository;
 pub use comments::PostgresCommentRepository;
@@ -51,8 +57,10 @@ pub use media::PostgresMediaRepository;
 pub use navigation::PostgresNavigationRepository;
 pub use pages::PostgresPageRepository;
 pub use password::Argon2PasswordHasher;
+pub use series::PostgresSeriesRepository;
 pub use settings::PostgresSettingRepository;
 pub use site_settings::PostgresSiteSettingsRepository;
+pub use webhooks::PostgresWebhookRepository;
 
 pub struct PostgresConfig {
     options: PgConnectOptions,

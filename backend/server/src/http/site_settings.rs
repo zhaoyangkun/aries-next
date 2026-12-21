@@ -41,6 +41,14 @@ struct SiteSettingsResponse {
     comment_policy: String,
     /// 评论每页条数（5–100）。
     comments_per_page: i32,
+    /// RSS / Atom / JSON Feed 是否输出全文（默认 false，仅输出摘要）。
+    rss_full_text: bool,
+    /// 文章距最后更新超过多少天后展示过时提示（0 表示关闭，范围 0–3650）。
+    outdated_notice_days: i32,
+    /// 文章文末版权许可文案（如 `CC BY-NC-SA 4.0`）。
+    license_text: String,
+    /// 文章文末版权许可协议链接（空或合法 http/https URL）。
+    license_url: String,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: time::OffsetDateTime,
 }
@@ -61,6 +69,10 @@ impl From<SiteSettings> for SiteSettingsResponse {
             page_size_search: settings.page_size_search,
             comment_policy: settings.comment_policy.as_str().to_owned(),
             comments_per_page: settings.comments_per_page,
+            rss_full_text: settings.rss_full_text,
+            outdated_notice_days: settings.outdated_notice_days,
+            license_text: settings.license_text,
+            license_url: settings.license_url,
             updated_at: settings.updated_at,
         }
     }
@@ -95,6 +107,18 @@ struct UpdateSiteSettingsRequest {
     /// 评论每页条数，缺省 20。
     #[serde(default = "default_comments_per_page")]
     comments_per_page: i32,
+    /// RSS / Atom / JSON Feed 是否输出全文，缺省 false。
+    #[serde(default)]
+    rss_full_text: bool,
+    /// 文章过时提示天数阈值（0 关闭，范围 0–3650），缺省 365。
+    #[serde(default = "default_outdated_notice_days")]
+    outdated_notice_days: i32,
+    /// 版权许可文案，缺省 `CC BY-NC-SA 4.0`。
+    #[serde(default = "default_license_text")]
+    license_text: String,
+    /// 版权许可协议链接，缺省 CC BY-NC-SA 4.0 官方链接。
+    #[serde(default = "default_license_url")]
+    license_url: String,
 }
 
 /// 评论策略缺省值：先审后发。
@@ -105,6 +129,21 @@ fn default_comment_policy() -> String {
 /// 评论每页条数缺省值。
 fn default_comments_per_page() -> i32 {
     20
+}
+
+/// 文章过时提示阈值缺省值（天）。
+fn default_outdated_notice_days() -> i32 {
+    365
+}
+
+/// 版权许可文案缺省值。
+fn default_license_text() -> String {
+    "CC BY-NC-SA 4.0".to_owned()
+}
+
+/// 版权许可协议链接缺省值。
+fn default_license_url() -> String {
+    "https://creativecommons.org/licenses/by-nc-sa/4.0/".to_owned()
 }
 
 /// 读取单行站点设置；仅 Owner（`settings:manage`）可访问。
@@ -182,6 +221,20 @@ async fn update_settings(
             "Comments per page must be between 5 and 100",
         ));
     }
+    if !(0..=3650).contains(&request.outdated_notice_days) {
+        return Err(ApiError::bad_request(
+            "INVALID_OUTDATED_NOTICE_DAYS",
+            "Outdated notice days must be between 0 and 3650",
+        ));
+    }
+    let license_text = request.license_text.trim().to_owned();
+    if license_text.chars().count() > 120 {
+        return Err(ApiError::bad_request(
+            "INVALID_LICENSE_TEXT",
+            "License text must be at most 120 characters",
+        ));
+    }
+    validate_optional_url("license_url", &request.license_url)?;
     let comment_policy: CommentPolicy = request
         .comment_policy
         .parse()
@@ -203,6 +256,10 @@ async fn update_settings(
             page_size_search: request.page_size_search,
             comment_policy,
             comments_per_page: request.comments_per_page,
+            rss_full_text: request.rss_full_text,
+            outdated_notice_days: request.outdated_notice_days,
+            license_text,
+            license_url: request.license_url.trim().to_owned(),
         })
         .await?;
     state

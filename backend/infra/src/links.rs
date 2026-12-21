@@ -5,7 +5,8 @@ use crate::like::like_pattern;
 use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
 use crate::where_clause::WhereBuilder;
 use aries_core::links::{
-    Link, LinkError, LinkListQuery, LinkPage, LinkRepository, LinkUpdate, NewLink,
+    Link, LinkError, LinkFeedItem, LinkListQuery, LinkPage, LinkRepository, LinkUpdate, NewLink,
+    NewLinkFeedItem,
 };
 use async_trait::async_trait;
 use sqlx::{FromRow, PgPool};
@@ -31,8 +32,13 @@ struct LinkRow {
     title: String,
     url: String,
     icon_url: Option<String>,
+    feed_url: Option<String>,
+    owner_email: Option<String>,
     description: String,
     status: String,
+    health_status: String,
+    last_http_status: Option<i32>,
+    last_checked_at: Option<OffsetDateTime>,
     sort_order: i32,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
@@ -49,8 +55,13 @@ impl TryFrom<LinkRow> for Link {
             title: row.title,
             url: row.url,
             icon_url: row.icon_url,
+            feed_url: row.feed_url,
+            owner_email: row.owner_email,
             description: row.description,
             status: row.status.parse().map_err(|_| LinkError::InvalidStatus)?,
+            health_status: row.health_status,
+            last_http_status: row.last_http_status,
+            last_checked_at: row.last_checked_at,
             sort_order: row.sort_order,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -58,7 +69,8 @@ impl TryFrom<LinkRow> for Link {
     }
 }
 
-const LINK_COLUMNS: &str = "id, category_id, title, url, icon_url, description, status, \
+const LINK_COLUMNS: &str = "id, category_id, title, url, icon_url, feed_url, owner_email, \
+    description, status, health_status, last_http_status, last_checked_at, \
     sort_order, created_at, updated_at";
 
 /// SQLx 错误到 LinkError 的映射（存储故障记日志后归为 StoreUnavailable）。
@@ -80,8 +92,8 @@ impl LinkRepository for PostgresLinkRepository {
         aries_core::links::validate_title(&link.title)?;
         aries_core::links::validate_url(&link.url)?;
         let query = format!(
-            "INSERT INTO links (category_id, title, url, icon_url, description, status, sort_order) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7) \
+            "INSERT INTO links (category_id, title, url, icon_url, feed_url, owner_email, description, status, sort_order) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
              RETURNING {LINK_COLUMNS}"
         );
         let row = logged_query_as::<LinkRow>(&query)
@@ -89,6 +101,8 @@ impl LinkRepository for PostgresLinkRepository {
             .bind(link.title.trim())
             .bind(&link.url)
             .bind(&link.icon_url)
+            .bind(&link.feed_url)
+            .bind(&link.owner_email)
             .bind(link.description.trim())
             .bind(link.status.as_str())
             .bind(link.sort_order)
@@ -191,7 +205,7 @@ impl LinkRepository for PostgresLinkRepository {
         aries_core::links::validate_url(&update.url)?;
         let query = format!(
             "UPDATE links SET category_id = $2, title = $3, url = $4, icon_url = $5, \
-             description = $6, status = $7, sort_order = $8, updated_at = now() \
+             feed_url = $6, owner_email = $7, description = $8, status = $9, sort_order = $10, updated_at = now() \
              WHERE id = $1 AND deleted_at IS NULL \
              RETURNING {LINK_COLUMNS}"
         );
@@ -201,6 +215,8 @@ impl LinkRepository for PostgresLinkRepository {
             .bind(update.title.trim())
             .bind(&update.url)
             .bind(&update.icon_url)
+            .bind(&update.feed_url)
+            .bind(&update.owner_email)
             .bind(update.description.trim())
             .bind(update.status.as_str())
             .bind(update.sort_order)
@@ -225,5 +241,127 @@ impl LinkRepository for PostgresLinkRepository {
             return Err(LinkError::NotFound);
         }
         Ok(())
+    }
+
+    async fn update_health(
+        &self,
+        link_id: i64,
+        health_status: &str,
+        http_status: Option<i32>,
+    ) -> Result<(), LinkError> {
+        logged_query(
+            "UPDATE links SET health_status = $2, last_http_status = $3, last_checked_at = now() \
+             WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(link_id)
+        .bind(health_status)
+        .bind(http_status)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    async fn upsert_feed_items(
+        &self,
+        link_id: i64,
+        items: &[NewLinkFeedItem],
+        keep_per_link: i64,
+    ) -> Result<usize, LinkError> {
+        let mut inserted = 0usize;
+        for item in items.iter().take(keep_per_link.max(1) as usize) {
+            let affected = logged_query(
+                "INSERT INTO link_feed_items (link_id, guid, title, url, summary, published_at, fetched_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, now()) \
+                 ON CONFLICT (link_id, guid) DO UPDATE SET \
+                     title = EXCLUDED.title, url = EXCLUDED.url, summary = EXCLUDED.summary, \
+                     published_at = EXCLUDED.published_at, fetched_at = now()",
+            )
+            .bind(link_id)
+            .bind(&item.guid)
+            .bind(&item.title)
+            .bind(&item.url)
+            .bind(&item.summary)
+            .bind(item.published_at)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+            .rows_affected();
+            if affected > 0 {
+                inserted += 1;
+            }
+        }
+        // 只保留每条友链最新 N 篇动态，防止表膨胀。
+        logged_query(
+            "DELETE FROM link_feed_items WHERE link_id = $1 AND id NOT IN ( \
+                 SELECT id FROM link_feed_items WHERE link_id = $1 \
+                 ORDER BY published_at DESC, id DESC LIMIT $2 \
+             )",
+        )
+        .bind(link_id)
+        .bind(keep_per_link.max(1))
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(inserted)
+    }
+
+    async fn list_feed_items(
+        &self,
+        page: u32,
+        page_size: u32,
+    ) -> Result<(Vec<LinkFeedItem>, i64), LinkError> {
+        #[derive(FromRow)]
+        struct FeedRow {
+            id: i64,
+            link_id: i64,
+            link_title: String,
+            link_url: String,
+            link_icon_url: Option<String>,
+            title: String,
+            url: String,
+            summary: String,
+            published_at: OffsetDateTime,
+        }
+        let page = page.max(1);
+        let page_size = page_size.clamp(1, 50);
+        let offset = i64::from(page - 1) * i64::from(page_size);
+        let total = logged_query_scalar::<i64>(
+            "SELECT COUNT(*) FROM link_feed_items fi \
+             JOIN links l ON l.id = fi.link_id \
+             WHERE l.status = 'active' AND l.deleted_at IS NULL",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        let rows = logged_query_as::<FeedRow>(
+            "SELECT fi.id, fi.link_id, l.title AS link_title, l.url AS link_url, \
+                 l.icon_url AS link_icon_url, fi.title, fi.url, fi.summary, fi.published_at \
+             FROM link_feed_items fi \
+             JOIN links l ON l.id = fi.link_id \
+             WHERE l.status = 'active' AND l.deleted_at IS NULL \
+             ORDER BY fi.published_at DESC, fi.id DESC \
+             LIMIT $1 OFFSET $2",
+        )
+        .bind(i64::from(page_size))
+        .bind(offset)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        let items = rows
+            .into_iter()
+            .map(|row| LinkFeedItem {
+                id: row.id,
+                link_id: row.link_id,
+                link_title: row.link_title,
+                link_url: row.link_url,
+                link_icon_url: row.link_icon_url,
+                title: row.title,
+                url: row.url,
+                summary: row.summary,
+                published_at: row.published_at,
+            })
+            .collect();
+        Ok((items, total))
     }
 }

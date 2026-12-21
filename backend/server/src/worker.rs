@@ -18,6 +18,10 @@ const POLL_INTERVAL: Duration = Duration::from_secs(5);
 const BATCH_LIMIT: i64 = 20;
 /// 过期 Session 清理周期：每天一次足够，DELETE 谓词走主键外的全表条件，不宜高频。
 const SESSION_CLEANUP_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// 友链探活周期：每天一次。
+const LINK_HEALTH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+/// 友链朋友圈 RSS 同步周期：每 2 小时一次。
+const FRIEND_FEED_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
 /// ERROR 尖峰检测周期：窗口与周期一致（最近 5 分钟的 ERROR 数）。
 const SPIKE_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
@@ -27,14 +31,38 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
         let mut ticker = tokio::time::interval(POLL_INTERVAL);
         // 启动即视为已清理，首次实际清理发生在一天后；刚跑完 Migration 的库无历史过期 Session。
         let mut last_session_cleanup = Instant::now();
+        let mut last_link_health = Instant::now();
+        let mut last_friend_feed = Instant::now();
         // 尖峰检测同样跳过启动即时点：首个 5 分钟窗口从启动后算起。
         let mut last_spike_check = Instant::now();
         loop {
             ticker.tick().await;
+            promote_scheduled_articles(&state).await;
             run_pending_jobs(&state).await;
             if last_session_cleanup.elapsed() >= SESSION_CLEANUP_INTERVAL {
                 cleanup_expired_sessions(&state).await;
+                let _ = state.analytics.purge_old_search_logs(90).await;
                 last_session_cleanup = Instant::now();
+            }
+            if last_link_health.elapsed() >= LINK_HEALTH_INTERVAL {
+                let _ = state
+                    .jobs
+                    .enqueue(aries_core::jobs::NewBackgroundJob::new(
+                        JobKind::LinkHealthCheck,
+                        serde_json::json!({}),
+                    ))
+                    .await;
+                last_link_health = Instant::now();
+            }
+            if last_friend_feed.elapsed() >= FRIEND_FEED_INTERVAL {
+                let _ = state
+                    .jobs
+                    .enqueue(aries_core::jobs::NewBackgroundJob::new(
+                        JobKind::FriendFeedSync,
+                        serde_json::json!({}),
+                    ))
+                    .await;
+                last_friend_feed = Instant::now();
             }
             if last_spike_check.elapsed() >= SPIKE_CHECK_INTERVAL {
                 check_error_spike(&state).await;
@@ -58,6 +86,17 @@ pub async fn check_error_spike(state: &AppState) {
     match count {
         Ok(count) if count >= threshold.max(1) as i64 => {
             tracing::warn!(count, threshold, "error spike detected in server logs");
+            crate::http::webhooks::enqueue_event(
+                state,
+                "system.error_spike",
+                serde_json::json!({
+                    "title": "系统 ERROR 日志尖峰告警",
+                    "summary": format!("最近 5 分钟出现 {count} 条 ERROR 日志（阈值 {threshold}）"),
+                    "count": count,
+                    "threshold": threshold,
+                }),
+            )
+            .await;
         }
         Ok(_) => {}
         Err(error) => tracing::error!(error = %error, "failed to check error spike"),
@@ -137,6 +176,64 @@ pub async fn run_pending_jobs(state: &AppState) {
     }
 }
 
+/// 定时发布扫描：原子晋升所有已到期的 `scheduled` 文章为 `published`，
+/// 写入系统审计日志并按需入队 `ArticleEmbed`。
+pub async fn promote_scheduled_articles(state: &AppState) {
+    let promoted = async {
+        state
+            .content
+            .promote_due_scheduled_articles(time::OffsetDateTime::now_utc(), BATCH_LIMIT)
+            .await
+    }
+    .instrument(tracing::info_span!(QUIET_INTERNAL_SPAN))
+    .await;
+    match promoted {
+        Ok(articles) => {
+            for article in articles {
+                tracing::info!(
+                    article_id = article.id,
+                    slug = %article.slug,
+                    "scheduled article promoted to published"
+                );
+                let _ = state
+                    .auth
+                    .write_audit(aries_core::auth::AuditEvent {
+                        actor_user_id: None,
+                        action: "article.auto_published".to_owned(),
+                        target_type: "article".to_owned(),
+                        target_id: Some(article.id.to_string()),
+                        metadata: serde_json::json!({
+                            "slug": article.slug,
+                            "version": article.version,
+                        }),
+                    })
+                    .await;
+                let _ = state
+                    .jobs
+                    .enqueue(aries_core::jobs::NewBackgroundJob::new(
+                        JobKind::ArticleEmbed,
+                        serde_json::json!({ "article_id": article.id }),
+                    ))
+                    .await;
+                crate::http::webhooks::enqueue_event(
+                    state,
+                    "article.published",
+                    serde_json::json!({
+                        "title": "定时文章已自动发布",
+                        "summary": article.title,
+                        "slug": article.slug,
+                        "article_id": article.id,
+                    }),
+                )
+                .await;
+            }
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "failed to promote due scheduled articles");
+        }
+    }
+}
+
 /// 物理删除已过期或已撤销的 Session 行；失败仅记日志，不影响任务轮询。
 pub async fn cleanup_expired_sessions(state: &AppState) {
     match state.auth.delete_expired_sessions().await {
@@ -162,6 +259,123 @@ async fn execute(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
         JobKind::CommentNotification => comment_notification(state, job).await,
         // 文章 Embedding：发布/更新/取消发布后由 HTTP 层入队，这里完成切分、向量化与入库。
         JobKind::ArticleEmbed => article_embed(state, job).await,
+        JobKind::LinkHealthCheck => link_health_check(state).await,
+        JobKind::FriendFeedSync => friend_feed_sync(state).await,
+        JobKind::WebhookDelivery => webhook_delivery(state, job).await,
+    }
+}
+
+/// 友链探活任务：遍历活跃友链，经 `net_guard` 安全探测 HTTP 状态码并回写 `health_status`。
+async fn link_health_check(state: &AppState) -> Result<(), String> {
+    let links = state.links.list_public().await.map_err(|e| e.to_string())?;
+    for link in links {
+        let (status, code) = match aries_infra::net_guard::probe_url_health(
+            &link.url,
+            Duration::from_secs(8),
+        )
+        .await
+        {
+            Ok(code) if code < 400 => ("healthy", Some(i32::from(code))),
+            Ok(code) => ("unreachable", Some(i32::from(code))),
+            Err(err) => {
+                tracing::warn!(link_id = link.id, url = %link.url, error = %err, "link health probe failed");
+                ("unreachable", None)
+            }
+        };
+        let _ = state.links.update_health(link.id, status, code).await;
+    }
+    Ok(())
+}
+
+/// 友链朋友圈 RSS 同步任务：限流体积 2MB、每源保留最新 10 条纯文本摘要。
+async fn friend_feed_sync(state: &AppState) -> Result<(), String> {
+    const MAX_FEED_BYTES: usize = 2 * 1024 * 1024;
+    const KEEP_PER_LINK: usize = 10;
+
+    let links = state.links.list_public().await.map_err(|e| e.to_string())?;
+    for link in links {
+        let Some(feed_url) = link
+            .feed_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        match aries_infra::net_guard::fetch_bytes_safe(
+            feed_url,
+            Duration::from_secs(10),
+            MAX_FEED_BYTES,
+        )
+        .await
+        {
+            Ok((status, bytes)) if (200..300).contains(&status) => {
+                let xml = String::from_utf8_lossy(&bytes);
+                let items = aries_infra::feed_parser::parse_feed(&xml, KEEP_PER_LINK);
+                if !items.is_empty()
+                    && let Err(error) = state
+                        .links
+                        .upsert_feed_items(link.id, &items, KEEP_PER_LINK as i64)
+                        .await
+                {
+                    tracing::warn!(link_id = link.id, error = %error, "failed to save friend feed items");
+                }
+            }
+            Ok((status, _)) => {
+                tracing::warn!(
+                    link_id = link.id,
+                    feed_url,
+                    status,
+                    "friend feed returned non-2xx"
+                );
+            }
+            Err(err) => {
+                tracing::warn!(link_id = link.id, feed_url, error = %err, "friend feed fetch blocked or failed");
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Webhook 异步投递任务：读取投递记录与目标配置，调用 `send_webhook` 并回写状态。
+async fn webhook_delivery(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
+    let delivery_id = job
+        .payload
+        .get("delivery_id")
+        .and_then(|v| v.as_i64())
+        .ok_or_else(|| "webhook_delivery payload missing delivery_id".to_owned())?;
+    let delivery = state
+        .webhooks
+        .find_delivery(delivery_id)
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("webhook delivery {delivery_id} not found"))?;
+    let webhook = state
+        .webhooks
+        .find(delivery.webhook_id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(webhook) = webhook else {
+        return Ok(());
+    };
+    let attempt = delivery.attempts + 1;
+    match aries_infra::webhooks::send_webhook(&webhook, &delivery.event_type, &delivery.payload)
+        .await
+    {
+        Ok(status) => {
+            let _ = state
+                .webhooks
+                .mark_delivery_result(delivery_id, "sent", Some(i32::from(status)), attempt, None)
+                .await;
+            Ok(())
+        }
+        Err(err) => {
+            let _ = state
+                .webhooks
+                .mark_delivery_result(delivery_id, "failed", None, attempt, Some(&err))
+                .await;
+            Err(err)
+        }
     }
 }
 

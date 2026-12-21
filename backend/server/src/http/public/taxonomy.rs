@@ -151,9 +151,12 @@ async fn list_category_articles(
         })
         .await?;
     reject_out_of_range_page(page.page, page.items.len())?;
+    let mut items: Vec<PublicArticleListItem> =
+        page.items.iter().map(PublicArticleListItem::from).collect();
+    super::articles::attach_cover_dimensions(&state, &mut items).await;
     Ok(json_with_cache(
         &PublicArticlePageResponse {
-            items: page.items.iter().map(PublicArticleListItem::from).collect(),
+            items,
             total: page.total,
             page: page.page,
             page_size: page.page_size,
@@ -200,9 +203,12 @@ async fn list_tag_articles(
         })
         .await?;
     reject_out_of_range_page(page.page, page.items.len())?;
+    let mut items: Vec<PublicArticleListItem> =
+        page.items.iter().map(PublicArticleListItem::from).collect();
+    super::articles::attach_cover_dimensions(&state, &mut items).await;
     Ok(json_with_cache(
         &PublicArticlePageResponse {
-            items: page.items.iter().map(PublicArticleListItem::from).collect(),
+            items,
             total: page.total,
             page: page.page,
             page_size: page.page_size,

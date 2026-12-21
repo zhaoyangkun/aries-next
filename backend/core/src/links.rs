@@ -7,20 +7,24 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
-/// 友链状态：inactive 不对外展示但保留数据。
+/// 友链状态：pending 待审、active 展示、inactive 暂停展示、rejected 已拒绝。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LinkStatus {
+    Pending,
     Active,
     Inactive,
+    Rejected,
 }
 
 impl LinkStatus {
     /// 返回状态的小写字符串标识，与数据库 `status` 列取值一致。
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::Pending => "pending",
             Self::Active => "active",
             Self::Inactive => "inactive",
+            Self::Rejected => "rejected",
         }
     }
 }
@@ -37,8 +41,10 @@ impl FromStr for LinkStatus {
     /// 解析状态字符串；未知取值返回 `LinkError::InvalidStatus`。
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         match value {
+            "pending" => Ok(Self::Pending),
             "active" => Ok(Self::Active),
             "inactive" => Ok(Self::Inactive),
+            "rejected" => Ok(Self::Rejected),
             _ => Err(LinkError::InvalidStatus),
         }
     }
@@ -52,11 +58,40 @@ pub struct Link {
     pub title: String,
     pub url: String,
     pub icon_url: Option<String>,
+    pub feed_url: Option<String>,
+    /// 申请人邮箱（仅管理端可见，严禁投影到 Public API）。
+    pub owner_email: Option<String>,
     pub description: String,
     pub status: LinkStatus,
+    pub health_status: String,
+    pub last_http_status: Option<i32>,
+    pub last_checked_at: Option<OffsetDateTime>,
     pub sort_order: i32,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+}
+
+/// 友链朋友圈 RSS 聚合条目。
+#[derive(Debug, Clone)]
+pub struct LinkFeedItem {
+    pub id: i64,
+    pub link_id: i64,
+    pub link_title: String,
+    pub link_url: String,
+    pub link_icon_url: Option<String>,
+    pub title: String,
+    pub url: String,
+    pub summary: String,
+    pub published_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewLinkFeedItem {
+    pub guid: String,
+    pub title: String,
+    pub url: String,
+    pub summary: String,
+    pub published_at: OffsetDateTime,
 }
 
 /// 新建友链入参。
@@ -66,6 +101,8 @@ pub struct NewLink {
     pub title: String,
     pub url: String,
     pub icon_url: Option<String>,
+    pub feed_url: Option<String>,
+    pub owner_email: Option<String>,
     pub description: String,
     pub status: LinkStatus,
     pub sort_order: i32,
@@ -78,6 +115,8 @@ pub struct LinkUpdate {
     pub title: String,
     pub url: String,
     pub icon_url: Option<String>,
+    pub feed_url: Option<String>,
+    pub owner_email: Option<String>,
     pub description: String,
     pub status: LinkStatus,
     pub sort_order: i32,
@@ -161,6 +200,35 @@ pub trait LinkRepository: Send + Sync {
 
     /// 软删除友链。
     async fn delete(&self, link_id: i64) -> Result<(), LinkError>;
+
+    /// 更新友链探活结果。
+    async fn update_health(
+        &self,
+        _link_id: i64,
+        _health_status: &str,
+        _http_status: Option<i32>,
+    ) -> Result<(), LinkError> {
+        Ok(())
+    }
+
+    /// 批量写入某友链的 RSS 聚合条目并裁剪保留最新 `keep_per_link` 条。
+    async fn upsert_feed_items(
+        &self,
+        _link_id: i64,
+        _items: &[NewLinkFeedItem],
+        _keep_per_link: i64,
+    ) -> Result<usize, LinkError> {
+        Ok(0)
+    }
+
+    /// 分页查询朋友圈 RSS 聚合动态（仅 `active` 友链）。
+    async fn list_feed_items(
+        &self,
+        _page: u32,
+        _page_size: u32,
+    ) -> Result<(Vec<LinkFeedItem>, i64), LinkError> {
+        Ok((Vec::new(), 0))
+    }
 }
 
 #[cfg(test)]

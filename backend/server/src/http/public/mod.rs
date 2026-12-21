@@ -2,8 +2,10 @@
 //! 不挂 `enforce_origin`，不要求 Session；缓存策略见各处理器上的 Cache-Control 约定。
 
 pub mod articles;
+pub mod captcha;
 pub mod comments;
 pub mod extended;
+pub mod series;
 pub mod site;
 pub mod taxonomy;
 
@@ -44,6 +46,8 @@ pub fn router() -> Router<AppState> {
         .merge(taxonomy::router())
         .merge(extended::router())
         .merge(comments::router())
+        .merge(series::router())
+        .merge(captcha::router())
 }
 
 /// 带 Cache-Control 的 JSON 响应；公开端点必须显式声明缓存策略。

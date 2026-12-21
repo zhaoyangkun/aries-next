@@ -41,8 +41,18 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/articles", get(list_public_articles))
         .route("/articles/{slug}", get(get_public_article))
+        .route(
+            "/articles/{slug}/markdown",
+            get(get_public_article_markdown),
+        )
+        .route("/preview/{token}", get(get_preview_article))
         .route("/articles/{slug}/access", post(unlock_article))
         .route("/articles/{slug}/views", post(record_article_view))
+        .route(
+            "/articles/{slug}/reactions",
+            get(get_article_reactions).post(toggle_article_reaction),
+        )
+        .route("/feed/articles", get(list_public_feed_articles))
         .route("/search", get(search_public_articles))
         .route("/search/suggest", get(search_suggest))
         .route("/search/ask", post(search_ask))
@@ -72,6 +82,12 @@ pub struct PublicArticleListItem {
     title: String,
     summary: String,
     cover_url: Option<String>,
+    /// 封面图原始宽度（px；无法获取时为 null）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_width: Option<i32>,
+    /// 封面图原始高度（px；无法获取时为 null）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_height: Option<i32>,
     category_id: Option<i64>,
     tag_ids: Vec<i64>,
     is_pinned: bool,
@@ -96,6 +112,8 @@ impl From<&Article> for PublicArticleListItem {
             title: article.title.clone(),
             summary: article.summary.clone(),
             cover_url: article.cover_url.clone(),
+            cover_width: None,
+            cover_height: None,
             category_id: article.category_id,
             tag_ids: article.tag_ids.clone(),
             is_pinned: article.is_pinned,
@@ -129,6 +147,61 @@ struct NeighborRef {
     title: String,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArticleSeriesEntryRef {
+    slug: String,
+    title: String,
+    position: i32,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArticleSeriesContextRef {
+    slug: String,
+    title: String,
+    total: i64,
+    current_index: i64,
+    articles: Vec<ArticleSeriesEntryRef>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArticleReactionsResponse {
+    counts: std::collections::BTreeMap<String, i64>,
+    selected: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct ToggleReactionRequest {
+    reaction: String,
+}
+
+/// 公开作者投影：仅含展示名与头像，供文章详情页 JSON-LD `Person` 与版权卡使用。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PublicAuthorRef {
+    display_name: String,
+    avatar_url: Option<String>,
+}
+
+/// 订阅源文章条目：供 RSS / Atom / JSON Feed 使用。
+/// `rendered_html` 仅当站点开启 `rss_full_text` 且文章未设访问密码时填充。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PublicFeedArticle {
+    slug: String,
+    title: String,
+    summary: String,
+    cover_url: Option<String>,
+    category_name: Option<String>,
+    category_slug: Option<String>,
+    tags: Vec<String>,
+    author_name: Option<String>,
+    password_protected: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rendered_html: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    published_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    updated_at: time::OffsetDateTime,
+}
+
 /// 公开详情：受密码保护且未解锁时 `rendered_html` 为 `null`；
 /// `markdown_source` 绝不出现在公开响应中。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -142,6 +215,15 @@ pub struct PublicArticleDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     ai_brief: Option<String>,
     cover_url: Option<String>,
+    /// 封面图原始宽度（px；无法获取时为 null）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_width: Option<i32>,
+    /// 封面图原始高度（px；无法获取时为 null）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cover_height: Option<i32>,
+    /// 公开作者信息（仅展示名与头像，绝不含邮箱/用户名）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<PublicAuthorRef>,
     category: Option<TaxonomyRef>,
     tags: Vec<TaxonomyRef>,
     is_pinned: bool,
@@ -153,6 +235,8 @@ pub struct PublicArticleDetail {
     comment_count: i64,
     previous: Option<NeighborRef>,
     next: Option<NeighborRef>,
+    /// 所属专栏上下文列表（无专栏时为空数组）。
+    series: Vec<ArticleSeriesContextRef>,
     #[serde(with = "time::serde::rfc3339::option")]
     published_at: Option<time::OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
@@ -284,9 +368,11 @@ async fn list_public_articles(
         })
         .await?;
     reject_out_of_range_page(page.page, page.items.len())?;
+    let mut items: Vec<PublicArticleListItem> = page.items.iter().map(Into::into).collect();
+    attach_cover_dimensions(&state, &mut items).await;
     Ok(json_with_cache(
         &PublicArticlePageResponse {
-            items: page.items.iter().map(Into::into).collect(),
+            items,
             total: page.total,
             page: page.page,
             page_size: page.page_size,
@@ -344,6 +430,49 @@ async fn get_public_article(
     };
     let tags = state.content.list_tags_of_article(article.id).await?;
     let neighbors = state.content.public_article_neighbors(article.id).await?;
+    let series = state
+        .series
+        .contexts_for_article(article.id)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|ctx| ArticleSeriesContextRef {
+            slug: ctx.slug,
+            title: ctx.title,
+            total: ctx.total,
+            current_index: ctx.current_index,
+            articles: ctx
+                .articles
+                .into_iter()
+                .map(|a| ArticleSeriesEntryRef {
+                    slug: a.slug,
+                    title: a.title,
+                    position: a.position,
+                })
+                .collect(),
+        })
+        .collect();
+    let author = match state.content.find_public_author(article.author_id).await {
+        Ok(author) => author.map(|author| PublicAuthorRef {
+            display_name: author.display_name,
+            avatar_url: author.avatar_url,
+        }),
+        Err(error) => {
+            tracing::warn!(error = %error, article_id = article.id, "failed to load article author");
+            None
+        }
+    };
+    let (cover_width, cover_height) = match article.cover_url.as_deref() {
+        Some(url) if !url.trim().is_empty() => state
+            .content
+            .find_article_cover_dimensions(&[(article.id, url.to_owned())])
+            .await
+            .ok()
+            .and_then(|dims| dims.get(&article.id).copied())
+            .map(|(w, h)| (Some(w), Some(h)))
+            .unwrap_or((None, None)),
+        _ => (None, None),
+    };
 
     // 密码文章响应可能因 Cookie 不同而不同，必须禁止缓存。
     let cache = if article.password_protected {
@@ -353,6 +482,9 @@ async fn get_public_article(
     };
     let detail = PublicArticleDetail {
         rendered_html: unlocked.then(|| article.rendered_html.clone()),
+        cover_width,
+        cover_height,
+        author,
         category: category.map(|category| TaxonomyRef {
             id: category.id,
             name: category.name,
@@ -368,6 +500,7 @@ async fn get_public_article(
             .collect(),
         previous: neighbor_ref(&neighbors, true),
         next: neighbor_ref(&neighbors, false),
+        series,
         id: article.id,
         slug: article.slug,
         title: article.title,
@@ -385,6 +518,433 @@ async fn get_public_article(
         updated_at: article.updated_at,
     };
     Ok(json_with_cache(&detail, cache))
+}
+
+/// 为公开列表项批量补齐封面图宽高元数据（失败时静默降级为 null，不阻塞列表响应）。
+pub(super) async fn attach_cover_dimensions(state: &AppState, items: &mut [PublicArticleListItem]) {
+    let candidates: Vec<(i64, String)> = items
+        .iter()
+        .filter_map(|item| {
+            item.cover_url
+                .as_deref()
+                .filter(|url| !url.trim().is_empty())
+                .map(|url| (item.id, url.to_owned()))
+        })
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    match state
+        .content
+        .find_article_cover_dimensions(&candidates)
+        .await
+    {
+        Ok(dims) => {
+            for item in items {
+                if let Some(&(width, height)) = dims.get(&item.id) {
+                    item.cover_width = Some(width);
+                    item.cover_height = Some(height);
+                }
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "failed to load article cover dimensions");
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+struct FeedQueryParams {
+    /// 可选分类 Slug 过滤。
+    category: Option<String>,
+    /// 可选标签 Slug 过滤。
+    tag: Option<String>,
+    /// 返回条数（1–50，默认 30）。
+    limit: Option<u32>,
+}
+
+/// 订阅源文章列表：供 RSS / Atom / JSON Feed 与 `llms.txt` 生成使用。
+/// 受密码保护的文章绝不输出正文 HTML；`rss_full_text` 关闭时所有条目均不输出 `rendered_html`。
+#[utoipa::path(
+    get,
+    path = "/api/public/feed/articles",
+    tag = "Public Articles",
+    operation_id = "listPublicFeedArticles",
+    summary = "订阅源文章列表",
+    description = "返回最新已发布文章（默认 30 篇，上限 50 篇），含分类、标签、作者展示名、封面 URL 及按站点开关决定的正文 HTML。密码保护文章绝不输出正文。",
+    params(FeedQueryParams),
+    responses(
+        (status = 200, description = "订阅源文章列表", body = [PublicFeedArticle]),
+    )
+)]
+async fn list_public_feed_articles(
+    State(state): State<AppState>,
+    Query(params): Query<FeedQueryParams>,
+) -> Result<Response, ApiError> {
+    let settings = state.site_settings.get().await?;
+    let limit = params.limit.unwrap_or(30).clamp(1, 50);
+    let page = state
+        .content
+        .list_public_articles(PublicArticleQuery {
+            page: 1,
+            page_size: limit,
+            keyword: None,
+            category_id: None,
+            tag_id: None,
+            category_slug: params.category,
+            tag_slug: params.tag,
+        })
+        .await?;
+    let categories = state
+        .content
+        .list_public_categories()
+        .await
+        .unwrap_or_default();
+    let tags = state.content.list_public_tags().await.unwrap_or_default();
+    let category_map: std::collections::HashMap<i64, (String, String)> = categories
+        .into_iter()
+        .map(|cat| (cat.id, (cat.name, cat.slug)))
+        .collect();
+    let tag_map: std::collections::HashMap<i64, String> =
+        tags.into_iter().map(|tag| (tag.id, tag.name)).collect();
+    let mut author_cache: std::collections::HashMap<i64, Option<String>> =
+        std::collections::HashMap::new();
+
+    let mut feed_items = Vec::with_capacity(page.items.len());
+    for article in page.items {
+        let author_name = match author_cache.get(&article.author_id) {
+            Some(cached) => cached.clone(),
+            None => {
+                let name = state
+                    .content
+                    .find_public_author(article.author_id)
+                    .await
+                    .ok()
+                    .flatten()
+                    .map(|author| author.display_name);
+                author_cache.insert(article.author_id, name.clone());
+                name
+            }
+        };
+        let (category_name, category_slug) = article
+            .category_id
+            .and_then(|id| category_map.get(&id).cloned())
+            .map(|(name, slug)| (Some(name), Some(slug)))
+            .unwrap_or((None, None));
+        let tag_names: Vec<String> = article
+            .tag_ids
+            .iter()
+            .filter_map(|id| tag_map.get(id).cloned())
+            .collect();
+        let rendered_html = if settings.rss_full_text && !article.password_protected {
+            Some(article.rendered_html)
+        } else {
+            None
+        };
+        feed_items.push(PublicFeedArticle {
+            slug: article.slug,
+            title: article.title,
+            summary: article.summary,
+            cover_url: article.cover_url,
+            category_name,
+            category_slug,
+            tags: tag_names,
+            author_name,
+            password_protected: article.password_protected,
+            rendered_html,
+            published_at: article.published_at,
+            updated_at: article.updated_at,
+        });
+    }
+    Ok(json_with_cache(&feed_items, CACHE_AGGREGATE))
+}
+
+/// 公开文章原始 Markdown（带 YAML Frontmatter）：供 AI 阅读器与 `/articles/{slug}.md` 使用。
+/// 密码保护文章拒绝导出（403 `ARTICLE_LOCKED`），草稿与不存在文章返回 404。
+#[utoipa::path(
+    get,
+    path = "/api/public/articles/{slug}/markdown",
+    tag = "Public Articles",
+    operation_id = "getPublicArticleMarkdown",
+    summary = "获取公开文章 Markdown 原文",
+    description = "返回已发布且非密码保护文章的 YAML Frontmatter + Markdown 原文（`text/markdown; charset=utf-8`）。密码保护文章返回 403 `ARTICLE_LOCKED`，未发布或不存在返回 404。",
+    params(
+        ("slug" = String, Path, description = "文章 Slug（不区分大小写）"),
+    ),
+    responses(
+        (status = 200, description = "Markdown 原文", content_type = "text/markdown; charset=utf-8", body = String),
+        (status = 403, description = "密码保护文章拒绝公开导出（ARTICLE_LOCKED）", body = crate::openapi::ErrorResponse),
+        (status = 404, description = "文章不存在或未发布（ARTICLE_NOT_FOUND）", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn get_public_article_markdown(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let article = state
+        .content
+        .find_published_article_by_slug(&slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
+    if article.password_protected {
+        return Err(ApiError::forbidden(
+            "ARTICLE_LOCKED",
+            "Password-protected articles cannot be exported as Markdown",
+        ));
+    }
+    let category = match article.category_id {
+        Some(category_id) => state.content.find_category(category_id).await?,
+        None => None,
+    };
+    let tags = state.content.list_tags_of_article(article.id).await?;
+    let published = article
+        .published_at
+        .and_then(|dt| {
+            dt.format(&time::format_description::well_known::Rfc3339)
+                .ok()
+        })
+        .unwrap_or_default();
+    let updated = article
+        .updated_at
+        .format(&time::format_description::well_known::Rfc3339)
+        .unwrap_or_default();
+    let mut frontmatter = String::from("---\n");
+    frontmatter.push_str(&format!("title: {}\n", yaml_escape(&article.title)));
+    frontmatter.push_str(&format!("slug: {}\n", yaml_escape(&article.slug)));
+    if !article.summary.trim().is_empty() {
+        frontmatter.push_str(&format!("summary: {}\n", yaml_escape(&article.summary)));
+    }
+    if let Some(category) = category {
+        frontmatter.push_str(&format!("category: {}\n", yaml_escape(&category.name)));
+    }
+    if !tags.is_empty() {
+        let formatted_tags: Vec<String> = tags.iter().map(|tag| yaml_escape(&tag.name)).collect();
+        frontmatter.push_str(&format!("tags: [{}]\n", formatted_tags.join(", ")));
+    }
+    if !published.is_empty() {
+        frontmatter.push_str(&format!("published_at: {published}\n"));
+    }
+    if !updated.is_empty() {
+        frontmatter.push_str(&format!("updated_at: {updated}\n"));
+    }
+    frontmatter.push_str("---\n\n");
+    let body = format!("{frontmatter}{}\n", article.markdown_source.trim_end());
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
+            (header::CACHE_CONTROL, CACHE_ARTICLE),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+/// 轻量 YAML 双引号转义（保证 Frontmatter 标题/摘要含冒号或引号时仍可合法解析）。
+fn yaml_escape(value: &str) -> String {
+    let escaped = value
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', " ")
+        .replace('\r', "");
+    format!("\"{escaped}\"")
+}
+
+/// 草稿临时预览响应（不含 `markdown_source`、`author_id`、访问密码哈希）。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PublicPreviewArticleResponse {
+    title: String,
+    slug: String,
+    status: String,
+    summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai_brief: Option<String>,
+    cover_url: Option<String>,
+    category: Option<TaxonomyRef>,
+    tags: Vec<TaxonomyRef>,
+    rendered_html: String,
+    #[serde(with = "time::serde::rfc3339::option")]
+    scheduled_at: Option<time::OffsetDateTime>,
+    #[serde(with = "time::serde::rfc3339")]
+    updated_at: time::OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    expires_at: time::OffsetDateTime,
+}
+
+/// 预览链接访问限流：同一客户端每分钟 30 次。
+const PREVIEW_RATE_LIMIT: usize = 30;
+const PREVIEW_RATE_WINDOW: Duration = Duration::from_secs(60);
+
+/// 匿名通过临时分享 Token 只读预览草稿/定时文章（`no-store` + 限流）。
+#[utoipa::path(
+    get,
+    path = "/api/public/preview/{token}",
+    tag = "Public Articles",
+    operation_id = "getPublicPreviewArticle",
+    summary = "凭临时分享 Token 预览草稿",
+    description = "校验 Token 的 SHA-256 哈希，未撤销、未过期且文章未软删除才返回只读预览 DTO；响应始终携带 `Cache-Control: private, no-store`。",
+    params(("token" = String, Path, description = "临时预览 Token")),
+    responses(
+        (status = 200, description = "只读草稿预览内容", body = PublicPreviewArticleResponse),
+        (status = 404, description = "链接无效、已过期或已撤销", body = crate::openapi::ErrorResponse),
+        (status = 429, description = "请求过于频繁", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn get_preview_article(
+    State(state): State<AppState>,
+    Path(token): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    use sha2::{Digest, Sha256};
+
+    let fingerprint = format!("preview|{}", client_fingerprint(&headers));
+    let decision = state
+        .rate_limiter
+        .check(&fingerprint, PREVIEW_RATE_LIMIT, PREVIEW_RATE_WINDOW);
+    if !decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    }
+    let token = token.trim();
+    if token.len() < 16 || token.len() > 256 {
+        return Err(ApiError::not_found(
+            "PREVIEW_LINK_NOT_FOUND",
+            "Preview link is invalid or expired",
+        ));
+    }
+    let token_hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let Some((article, link)) = state
+        .content
+        .consume_preview_link(&token_hash, time::OffsetDateTime::now_utc())
+        .await?
+    else {
+        return Err(ApiError::not_found(
+            "PREVIEW_LINK_NOT_FOUND",
+            "Preview link is invalid or expired",
+        ));
+    };
+    let category = match article.category_id {
+        Some(category_id) => state.content.find_category(category_id).await?,
+        None => None,
+    };
+    let tags = state.content.list_tags_of_article(article.id).await?;
+    Ok(json_with_cache(
+        &PublicPreviewArticleResponse {
+            title: article.title,
+            slug: article.slug,
+            status: article.status.as_str().to_owned(),
+            summary: article.summary,
+            ai_brief: article.ai_brief,
+            cover_url: article.cover_url,
+            category: category.map(|cat| TaxonomyRef {
+                id: cat.id,
+                name: cat.name,
+                slug: cat.slug,
+            }),
+            tags: tags
+                .into_iter()
+                .map(|tag| TaxonomyRef {
+                    id: tag.id,
+                    name: tag.name,
+                    slug: tag.slug,
+                })
+                .collect(),
+            rendered_html: article.rendered_html,
+            scheduled_at: article.scheduled_at,
+            updated_at: article.updated_at,
+            expires_at: link.expires_at,
+        },
+        CACHE_NO_STORE_PRIVATE,
+    ))
+}
+
+/// 查询文章 Reactions 计数与当前访客已激活项。
+#[utoipa::path(
+    get,
+    path = "/api/public/articles/{slug}/reactions",
+    tag = "Public Articles",
+    operation_id = "getPublicArticleReactions",
+    summary = "获取文章表情回应计数",
+    params(("slug" = String, Path, description = "文章 Slug")),
+    responses((status = 200, description = "回应计数", body = ArticleReactionsResponse))
+)]
+async fn get_article_reactions(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    use sha2::{Digest, Sha256};
+
+    let article = state
+        .content
+        .find_published_article_by_slug(&slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
+    let fp = format!(
+        "{:x}",
+        Sha256::digest(client_fingerprint(&headers).as_bytes())
+    );
+    let snapshot = state.content.get_article_reactions(article.id, &fp).await?;
+    Ok(json_with_cache(
+        &ArticleReactionsResponse {
+            counts: snapshot.counts,
+            selected: snapshot.selected,
+        },
+        CACHE_NO_STORE,
+    ))
+}
+
+/// 切换文章 Reaction 状态（指纹去重 + 限流 30/min）。
+#[utoipa::path(
+    post,
+    path = "/api/public/articles/{slug}/reactions",
+    tag = "Public Articles",
+    operation_id = "togglePublicArticleReaction",
+    summary = "切换文章表情回应",
+    params(("slug" = String, Path, description = "文章 Slug")),
+    request_body(content = ToggleReactionRequest, content_type = "application/json"),
+    responses((status = 200, description = "更新后的回应计数", body = ArticleReactionsResponse))
+)]
+async fn toggle_article_reaction(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<ToggleReactionRequest>,
+) -> Result<Response, ApiError> {
+    use sha2::{Digest, Sha256};
+
+    let rate_key = format!("reaction|{}", client_fingerprint(&headers));
+    let decision = state
+        .rate_limiter
+        .check(&rate_key, 30, Duration::from_secs(60));
+    if !decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    }
+    let reaction = request.reaction.trim();
+    if !aries_core::content::ALLOWED_ARTICLE_REACTIONS.contains(&reaction) {
+        return Err(ApiError::bad_request(
+            "INVALID_REACTION",
+            "Unsupported reaction key",
+        ));
+    }
+    let article = state
+        .content
+        .find_published_article_by_slug(&slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
+    let fp = format!(
+        "{:x}",
+        Sha256::digest(client_fingerprint(&headers).as_bytes())
+    );
+    let snapshot = state
+        .content
+        .toggle_article_reaction(article.id, reaction, &fp)
+        .await?;
+    Ok(json_with_cache(
+        &ArticleReactionsResponse {
+            counts: snapshot.counts,
+            selected: snapshot.selected,
+        },
+        CACHE_NO_STORE,
+    ))
 }
 
 /// 密码文章详情专用缓存策略：private, no-store。
@@ -935,7 +1495,29 @@ async fn record_article_view(
         .check(&dedup_key, 1, VIEW_DEDUP_WINDOW)
         .allowed()
     {
-        state.content.increment_visit_count(article.id).await?
+        let next_count = state.content.increment_visit_count(article.id).await?;
+        // 记录按日聚合与外站来源域名（剥离路径与 query，不存原始 IP）。
+        let self_host = state
+            .site_settings
+            .get()
+            .await
+            .ok()
+            .and_then(|s| reqwest::Url::parse(&s.site_url).ok())
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase));
+        let referer_host = headers
+            .get(header::REFERER)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|raw| reqwest::Url::parse(raw).ok())
+            .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+            .filter(|host| self_host.as_deref() != Some(host.as_str()));
+        if let Err(error) = state
+            .analytics
+            .record_article_view(article.id, referer_host.as_deref())
+            .await
+        {
+            tracing::warn!(error = %error, article_id = article.id, "failed to record daily view");
+        }
+        next_count
     } else {
         article.visit_count
     };
@@ -978,17 +1560,29 @@ async fn search_public_articles(
         .search_public_articles(&keyword, params.page, page_size)
         .await?;
     reject_out_of_range_page(page.page, page.items.len())?;
+    if page.page == 1 {
+        let total_i32 = i32::try_from(page.total.max(0)).unwrap_or(i32::MAX);
+        if let Err(error) = state
+            .analytics
+            .record_search_query(&keyword, total_i32)
+            .await
+        {
+            tracing::warn!(error = %error, "failed to record search query analytics");
+        }
+    }
+    let mut items: Vec<PublicArticleListItem> = page
+        .items
+        .iter()
+        .map(|hit| {
+            let mut item = PublicArticleListItem::from(&hit.article);
+            item.matched_excerpt = hit.snippet.clone();
+            item
+        })
+        .collect();
+    attach_cover_dimensions(&state, &mut items).await;
     Ok(json_with_cache(
         &PublicArticlePageResponse {
-            items: page
-                .items
-                .iter()
-                .map(|hit| {
-                    let mut item = PublicArticleListItem::from(&hit.article);
-                    item.matched_excerpt = hit.snippet.clone();
-                    item
-                })
-                .collect(),
+            items,
             total: page.total,
             page: page.page,
             page_size: page.page_size,

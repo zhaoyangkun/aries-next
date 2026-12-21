@@ -4,10 +4,11 @@ use std::str::FromStr;
 use crate::like::{like_pattern, prefix_pattern};
 use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
 use aries_core::content::{
-    ArchiveArticle, ArchiveMonth, ArchivePage, Article, ArticleListQuery, ArticleNeighbor,
-    ArticleNeighbors, ArticlePage, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate,
-    Category, CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError,
-    ContentRepository, MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery,
+    ALLOWED_ARTICLE_REACTIONS, ArchiveArticle, ArchiveMonth, ArchivePage, Article,
+    ArticleListQuery, ArticleNeighbor, ArticleNeighbors, ArticlePage, ArticlePreviewLink,
+    ArticleReactionsSnapshot, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate, Category,
+    CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError, ContentRepository,
+    MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery, PublicAuthor,
     RevisionMetadata, RevisionRestore, SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag,
     TagPage, TagSummary, TagUpdate, TaxonomyListQuery, normalize_slug, validate_draft,
     validate_publish, validate_taxonomy_name,
@@ -64,6 +65,35 @@ impl PostgresContentRepository {
 }
 
 #[derive(Debug, FromRow)]
+struct PreviewLinkRow {
+    id: i64,
+    article_id: i64,
+    label: String,
+    created_by: Option<i64>,
+    expires_at: OffsetDateTime,
+    revoked_at: Option<OffsetDateTime>,
+    access_count: i64,
+    last_accessed_at: Option<OffsetDateTime>,
+    created_at: OffsetDateTime,
+}
+
+impl From<PreviewLinkRow> for ArticlePreviewLink {
+    fn from(row: PreviewLinkRow) -> Self {
+        Self {
+            id: row.id,
+            article_id: row.article_id,
+            label: row.label,
+            created_by: row.created_by,
+            expires_at: row.expires_at,
+            revoked_at: row.revoked_at,
+            access_count: row.access_count,
+            last_accessed_at: row.last_accessed_at,
+            created_at: row.created_at,
+        }
+    }
+}
+
+#[derive(Debug, FromRow)]
 struct ArticleRow {
     id: i64,
     author_id: i64,
@@ -85,6 +115,7 @@ struct ArticleRow {
     version: i64,
     visit_count: i64,
     comment_count: i64,
+    scheduled_at: Option<OffsetDateTime>,
     published_at: Option<OffsetDateTime>,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
@@ -116,6 +147,7 @@ impl TryFrom<ArticleRow> for Article {
             version: row.version,
             visit_count: row.visit_count,
             comment_count: row.comment_count,
+            scheduled_at: row.scheduled_at,
             published_at: row.published_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
@@ -129,7 +161,7 @@ const ARTICLE_COLUMNS: &str = "id, author_id, category_id, status, slug::text AS
         WHERE article_id = articles.id), ARRAY[]::bigint[]) AS tag_ids, \
     access_password_hash IS NOT NULL AS password_protected, allow_comments, is_pinned, sort_order, \
     version, \
-    visit_count, comment_count, published_at, created_at, updated_at";
+    visit_count, comment_count, scheduled_at, published_at, created_at, updated_at";
 
 #[derive(Debug, FromRow)]
 struct CategoryRow {
@@ -581,6 +613,81 @@ impl ContentRepository for PostgresContentRepository {
         Ok(count)
     }
 
+    /// 查询公开文章 Reactions 计数与当前访客指纹已选中的 key。
+    async fn get_article_reactions(
+        &self,
+        article_id: i64,
+        fingerprint_hash: &str,
+    ) -> Result<ArticleReactionsSnapshot, ContentError> {
+        #[derive(FromRow)]
+        struct ReactionCountRow {
+            reaction: String,
+            cnt: i64,
+        }
+        let mut counts = std::collections::BTreeMap::new();
+        for key in ALLOWED_ARTICLE_REACTIONS {
+            counts.insert(key.to_owned(), 0);
+        }
+        let rows = logged_query_as::<ReactionCountRow>(
+            "SELECT reaction, COUNT(*)::bigint AS cnt FROM article_reactions \
+             WHERE article_id = $1 GROUP BY reaction",
+        )
+        .bind(article_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        for row in rows {
+            counts.insert(row.reaction, row.cnt);
+        }
+        let selected: Vec<String> = logged_query_scalar::<String>(
+            "SELECT reaction FROM article_reactions \
+             WHERE article_id = $1 AND fingerprint_hash = $2 ORDER BY reaction ASC",
+        )
+        .bind(article_id)
+        .bind(fingerprint_hash)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(ArticleReactionsSnapshot { counts, selected })
+    }
+
+    /// 切换公开文章 Reaction 状态（指纹去重）并返回最新聚合快照。
+    async fn toggle_article_reaction(
+        &self,
+        article_id: i64,
+        reaction: &str,
+        fingerprint_hash: &str,
+    ) -> Result<ArticleReactionsSnapshot, ContentError> {
+        if !ALLOWED_ARTICLE_REACTIONS.contains(&reaction) {
+            return Err(ContentError::InvalidStatus);
+        }
+        let removed = logged_query(
+            "DELETE FROM article_reactions \
+             WHERE article_id = $1 AND reaction = $2 AND fingerprint_hash = $3",
+        )
+        .bind(article_id)
+        .bind(reaction)
+        .bind(fingerprint_hash)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?
+        .rows_affected();
+        if removed == 0 {
+            logged_query(
+                "INSERT INTO article_reactions (article_id, reaction, fingerprint_hash) \
+                 VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+            )
+            .bind(article_id)
+            .bind(reaction)
+            .bind(fingerprint_hash)
+            .execute(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        }
+        self.get_article_reactions(article_id, fingerprint_hash)
+            .await
+    }
+
     /// 分类摘要：文章数实时 count（不维护冗余计数字段）。
     async fn list_public_categories(&self) -> Result<Vec<CategorySummary>, ContentError> {
         #[derive(FromRow)]
@@ -612,6 +719,103 @@ impl ContentRepository for PostgresContentRepository {
                 article_count: row.article_count,
             })
             .collect())
+    }
+
+    /// 公开作者信息：仅查询展示名与头像，排除已删除用户，绝不返回邮箱/密码哈希。
+    async fn find_public_author(
+        &self,
+        author_id: i64,
+    ) -> Result<Option<PublicAuthor>, ContentError> {
+        #[derive(FromRow)]
+        struct AuthorRow {
+            display_name: String,
+            avatar_url: Option<String>,
+        }
+        let row = logged_query_as::<AuthorRow>(
+            "SELECT display_name, avatar_url FROM users WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(author_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(row.map(|row| PublicAuthor {
+            display_name: row.display_name,
+            avatar_url: row.avatar_url.filter(|url| !url.trim().is_empty()),
+        }))
+    }
+
+    /// 批量解析文章封面宽高：优先查 `media_usages` 的 `article_cover` 关联，
+    /// 缺失时再按 `cover_url` 精确匹配活跃 `media_assets`（兼容旧站迁入未建引用的文章）。
+    async fn find_article_cover_dimensions(
+        &self,
+        articles: &[(i64, String)],
+    ) -> Result<std::collections::HashMap<i64, (i32, i32)>, ContentError> {
+        use std::collections::HashMap;
+        if articles.is_empty() {
+            return Ok(HashMap::new());
+        }
+        #[derive(FromRow)]
+        struct UsageDimRow {
+            target_id: i64,
+            width: i32,
+            height: i32,
+        }
+        let article_ids: Vec<i64> = articles.iter().map(|(id, _)| *id).collect();
+        let usage_rows = logged_query_as::<UsageDimRow>(
+            "SELECT mu.target_id, ma.width, ma.height \
+             FROM media_usages mu \
+             JOIN media_assets ma ON ma.id = mu.asset_id \
+             WHERE mu.target_type = 'article_cover' \
+               AND mu.target_id = ANY($1) \
+               AND ma.status = 'active' AND ma.deleted_at IS NULL \
+               AND ma.width IS NOT NULL AND ma.height IS NOT NULL",
+        )
+        .bind(&article_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+
+        let mut map: HashMap<i64, (i32, i32)> = usage_rows
+            .into_iter()
+            .map(|row| (row.target_id, (row.width, row.height)))
+            .collect();
+
+        // 对尚未命中的文章按 cover_url 兜底查询，避免逐篇 N+1。
+        let fallback_urls: Vec<String> = articles
+            .iter()
+            .filter(|(id, url)| !map.contains_key(id) && !url.trim().is_empty())
+            .map(|(_, url)| url.clone())
+            .collect();
+        if !fallback_urls.is_empty() {
+            #[derive(FromRow)]
+            struct UrlDimRow {
+                url: String,
+                width: i32,
+                height: i32,
+            }
+            let url_rows = logged_query_as::<UrlDimRow>(
+                "SELECT url, width, height FROM media_assets \
+                 WHERE url = ANY($1) \
+                   AND status = 'active' AND deleted_at IS NULL \
+                   AND width IS NOT NULL AND height IS NOT NULL",
+            )
+            .bind(&fallback_urls)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+            let url_dims: HashMap<String, (i32, i32)> = url_rows
+                .into_iter()
+                .map(|row| (row.url, (row.width, row.height)))
+                .collect();
+            for (id, url) in articles {
+                if !map.contains_key(id)
+                    && let Some(&dims) = url_dims.get(url)
+                {
+                    map.insert(*id, dims);
+                }
+            }
+        }
+        Ok(map)
     }
 
     /// 标签摘要：文章数实时 count。
@@ -863,9 +1067,10 @@ impl ContentRepository for PostgresContentRepository {
         }
         record_revision(&mut transaction, article_id, operator_id).await?;
 
-        // published_at 随状态联动：首次发布补当前时间，转草稿清空，其余状态保留。
+        // published_at / scheduled_at 随状态联动：首次发布补当前时间，转草稿清空，离开发定时状态清空 scheduled_at。
         let query = format!(
             "UPDATE articles SET status = $2, \
+             scheduled_at = CASE WHEN $2 = 'scheduled' THEN scheduled_at ELSE NULL END, \
              published_at = CASE WHEN $2 = 'published' THEN COALESCE(published_at, now()) \
                  WHEN $2 = 'draft' THEN NULL ELSE published_at END, \
              version = version + 1, updated_at = now() \
@@ -903,6 +1108,214 @@ impl ContentRepository for PostgresContentRepository {
                 .map_err(map_sqlx)?;
         }
         transaction.commit().await.map_err(map_sqlx)
+    }
+
+    /// 设定/修改定时发布时间：允许 `draft` 或 `scheduled` 状态下设置，要求正文完整。
+    async fn schedule_article(
+        &self,
+        article_id: i64,
+        expected_version: i64,
+        scheduled_at: OffsetDateTime,
+        operator_id: i64,
+    ) -> Result<Article, ContentError> {
+        let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
+        let current = lock_article(&mut transaction, article_id).await?;
+        if current.version != expected_version {
+            return Err(ContentError::Conflict);
+        }
+        if !matches!(
+            current.status,
+            ArticleStatus::Draft | ArticleStatus::Scheduled
+        ) {
+            return Err(ContentError::InvalidTransition);
+        }
+        validate_publish(&current)?;
+        record_revision(&mut transaction, article_id, operator_id).await?;
+        let query = format!(
+            "UPDATE articles SET status = 'scheduled', scheduled_at = $2, \
+             version = version + 1, updated_at = now() \
+             WHERE id = $1 RETURNING {ARTICLE_COLUMNS}"
+        );
+        let row = logged_query_as::<ArticleRow>(&query)
+            .bind(article_id)
+            .bind(scheduled_at)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+        transaction.commit().await.map_err(map_sqlx)?;
+        row.try_into()
+    }
+
+    /// 取消定时发布：`scheduled` 退回 `draft` 并清空 `scheduled_at`。
+    async fn unschedule_article(
+        &self,
+        article_id: i64,
+        expected_version: i64,
+        operator_id: i64,
+    ) -> Result<Article, ContentError> {
+        let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
+        let current = lock_article(&mut transaction, article_id).await?;
+        if current.version != expected_version {
+            return Err(ContentError::Conflict);
+        }
+        if current.status != ArticleStatus::Scheduled {
+            return Err(ContentError::InvalidTransition);
+        }
+        record_revision(&mut transaction, article_id, operator_id).await?;
+        let query = format!(
+            "UPDATE articles SET status = 'draft', scheduled_at = NULL, \
+             version = version + 1, updated_at = now() \
+             WHERE id = $1 RETURNING {ARTICLE_COLUMNS}"
+        );
+        let row = logged_query_as::<ArticleRow>(&query)
+            .bind(article_id)
+            .fetch_one(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+        transaction.commit().await.map_err(map_sqlx)?;
+        row.try_into()
+    }
+
+    /// 后台 Worker 调用：使用 `FOR UPDATE SKIP LOCKED` 原子晋升所有已到点的定时文章。
+    async fn promote_due_scheduled_articles(
+        &self,
+        now: OffsetDateTime,
+        limit: i64,
+    ) -> Result<Vec<Article>, ContentError> {
+        let limit = limit.clamp(1, 50);
+        let query = format!(
+            "UPDATE articles SET status = 'published', \
+             published_at = COALESCE(published_at, scheduled_at, $1), \
+             scheduled_at = NULL, version = version + 1, updated_at = now() \
+             WHERE id IN ( \
+                 SELECT id FROM articles \
+                 WHERE status = 'scheduled' AND scheduled_at <= $1 AND deleted_at IS NULL \
+                 ORDER BY scheduled_at ASC, id ASC \
+                 LIMIT $2 \
+                 FOR UPDATE SKIP LOCKED \
+             ) RETURNING {ARTICLE_COLUMNS}"
+        );
+        let rows = logged_query_as::<ArticleRow>(&query)
+            .bind(now)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        rows.into_iter().map(TryInto::try_into).collect()
+    }
+
+    /// 创建草稿预览链接（仅保存 `token_hash`）。
+    async fn create_preview_link(
+        &self,
+        article_id: i64,
+        token_hash: &str,
+        label: &str,
+        created_by: i64,
+        expires_at: OffsetDateTime,
+    ) -> Result<ArticlePreviewLink, ContentError> {
+        let exists = logged_query_scalar::<bool>(
+            "SELECT EXISTS(SELECT 1 FROM articles WHERE id = $1 AND deleted_at IS NULL)",
+        )
+        .bind(article_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        if !exists {
+            return Err(ContentError::NotFound);
+        }
+        let row = logged_query_as::<PreviewLinkRow>(
+            "INSERT INTO article_preview_links \
+             (article_id, token_hash, label, created_by, expires_at) \
+             VALUES ($1, $2, $3, $4, $5) \
+             RETURNING id, article_id, label, created_by, expires_at, revoked_at, \
+             access_count, last_accessed_at, created_at",
+        )
+        .bind(article_id)
+        .bind(token_hash)
+        .bind(label)
+        .bind(created_by)
+        .bind(expires_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(row.into())
+    }
+
+    /// 列出指定文章的预览链接（不含 `token_hash`）。
+    async fn list_preview_links(
+        &self,
+        article_id: i64,
+    ) -> Result<Vec<ArticlePreviewLink>, ContentError> {
+        let rows = logged_query_as::<PreviewLinkRow>(
+            "SELECT id, article_id, label, created_by, expires_at, revoked_at, \
+             access_count, last_accessed_at, created_at \
+             FROM article_preview_links \
+             WHERE article_id = $1 \
+             ORDER BY created_at DESC, id DESC",
+        )
+        .bind(article_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(rows.into_iter().map(Into::into).collect())
+    }
+
+    /// 撤销预览链接。
+    async fn revoke_preview_link(
+        &self,
+        article_id: i64,
+        link_id: i64,
+    ) -> Result<bool, ContentError> {
+        let affected = logged_query(
+            "UPDATE article_preview_links SET revoked_at = COALESCE(revoked_at, now()) \
+             WHERE id = $1 AND article_id = $2",
+        )
+        .bind(link_id)
+        .bind(article_id)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?
+        .rows_affected();
+        Ok(affected > 0)
+    }
+
+    /// 校验并消费预览链接：未撤销、未过期、文章未软删除时原子递增访问计数。
+    async fn consume_preview_link(
+        &self,
+        token_hash: &str,
+        now: OffsetDateTime,
+    ) -> Result<Option<(Article, ArticlePreviewLink)>, ContentError> {
+        let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
+        let link = logged_query_as::<PreviewLinkRow>(
+            "UPDATE article_preview_links \
+             SET access_count = access_count + 1, last_accessed_at = $2 \
+             WHERE token_hash = $1 \
+               AND revoked_at IS NULL \
+               AND expires_at > $2 \
+               AND EXISTS(SELECT 1 FROM articles WHERE id = article_preview_links.article_id AND deleted_at IS NULL) \
+             RETURNING id, article_id, label, created_by, expires_at, revoked_at, \
+             access_count, last_accessed_at, created_at",
+        )
+        .bind(token_hash)
+        .bind(now)
+        .fetch_optional(&mut *transaction)
+        .await
+        .map_err(map_sqlx)?;
+        let Some(link) = link else {
+            return Ok(None);
+        };
+        let article_query =
+            format!("SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = $1 AND deleted_at IS NULL");
+        let article = logged_query_as::<ArticleRow>(&article_query)
+            .bind(link.article_id)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+        let Some(article) = article else {
+            return Ok(None);
+        };
+        transaction.commit().await.map_err(map_sqlx)?;
+        Ok(Some((article.try_into()?, link.into())))
     }
 
     /// 下锚重排：这批文章整体落到原 sort_order 槽位区间正前方的连续新区块

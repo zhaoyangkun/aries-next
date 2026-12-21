@@ -11,26 +11,35 @@ use aries_core::{
 use axum::{
     Router,
     extract::{Path, Query, State},
+    http::HeaderMap,
     response::Response,
-    routing::get,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::http::error::ApiError;
+use crate::http::extract::ApiJson;
 use crate::state::AppState;
 
-use super::{CACHE_AGGREGATE, CACHE_ARTICLE, json_with_cache, reject_out_of_range_page};
+use super::{
+    CACHE_AGGREGATE, CACHE_ARTICLE, CACHE_NO_STORE, client_fingerprint, json_with_cache,
+    reject_out_of_range_page,
+};
 
 /// 注册扩展内容公开路由：Page / Journal / Gallery / Photos / Link / Navigation（挂载在 `/api/public` 下）。
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/pages/{slug}", get(get_page))
         .route("/journals", get(list_journals))
+        .route("/journals/{id}/like", post(toggle_journal_like))
         .route("/galleries", get(list_galleries))
         .route("/galleries/{slug}", get(get_gallery))
         .route("/photos", get(list_photos))
         .route("/links", get(list_links))
+        .route("/links/apply", post(apply_link))
+        .route("/links/feed", get(list_link_feed))
         .route("/navigation", get(list_navigation))
 }
 
@@ -102,16 +111,26 @@ struct PublicJournalParams {
     page_size: u32,
 }
 
-/// 公开日志条目：只含渲染后的 HTML。
+/// 公开日志条目：含渲染后的 HTML 及点赞/评论计数。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 struct PublicJournalResponse {
     /// 日志 ID。
     id: i64,
     /// 服务端渲染并 Sanitize 后的日志 HTML。
     content_html: String,
+    /// 点赞数。
+    like_count: i64,
+    /// 已通过审核的评论数。
+    comment_count: i64,
     /// 创建时间（RFC 3339）。
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct JournalLikeResponse {
+    liked: bool,
+    like_count: i64,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -158,6 +177,8 @@ async fn list_journals(
                 .map(|journal| PublicJournalResponse {
                     id: journal.id,
                     content_html: journal.content_html,
+                    like_count: journal.like_count,
+                    comment_count: journal.comment_count,
                     created_at: journal.created_at,
                 })
                 .collect(),
@@ -166,6 +187,42 @@ async fn list_journals(
             page_size: result.page_size,
         },
         CACHE_AGGREGATE,
+    ))
+}
+
+/// 切换公开日志点赞状态（指纹去重 + 限流 30/min）。
+#[utoipa::path(
+    post,
+    path = "/api/public/journals/{id}/like",
+    tag = "Public Journals",
+    operation_id = "togglePublicJournalLike",
+    summary = "点赞或取消点赞公开日志",
+    params(("id" = i64, Path, description = "日志 ID")),
+    responses(
+        (status = 200, description = "点赞结果", body = JournalLikeResponse),
+        (status = 404, description = "日志不存在或为私密", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn toggle_journal_like(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let key = format!("journal-like|{}", client_fingerprint(&headers));
+    let decision = state
+        .rate_limiter
+        .check(&key, 30, std::time::Duration::from_secs(60));
+    if !decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    }
+    let fp = format!(
+        "{:x}",
+        Sha256::digest(client_fingerprint(&headers).as_bytes())
+    );
+    let (liked, like_count) = state.journals.toggle_like(id, &fp).await?;
+    Ok(json_with_cache(
+        &JournalLikeResponse { liked, like_count },
+        CACHE_NO_STORE,
     ))
 }
 
@@ -416,6 +473,51 @@ struct PublicLinkResponse {
     category_id: Option<i64>,
     /// 所属分类名（供前端分组展示）；无分类或解析失败为 null。
     category_name: Option<String>,
+    /// 友链 RSS 订阅地址（公开展示用，可选）。
+    feed_url: Option<String>,
+    /// 探活健康状态：`unknown` / `healthy` / `unreachable`。
+    health_status: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct ApplyLinkRequest {
+    title: String,
+    url: String,
+    icon_url: Option<String>,
+    feed_url: Option<String>,
+    /// 仅入库供站长审核联系，永不出任何 Public API。
+    owner_email: Option<String>,
+    #[serde(default)]
+    description: String,
+    /// 可选人机验证 token（启用 Captcha 时必填）。
+    captcha_token: Option<String>,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ApplyLinkResponse {
+    id: i64,
+    status: String,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PublicLinkFeedItemResponse {
+    id: i64,
+    link_title: String,
+    link_url: String,
+    link_icon_url: Option<String>,
+    title: String,
+    url: String,
+    summary: String,
+    #[serde(with = "time::serde::rfc3339")]
+    published_at: OffsetDateTime,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PublicLinkFeedPageResponse {
+    items: Vec<PublicLinkFeedItemResponse>,
+    total: i64,
+    page: u32,
+    page_size: u32,
 }
 
 /// 公开友情链接列表。
@@ -453,9 +555,144 @@ async fn list_links(State(state): State<AppState>) -> Result<Response, ApiError>
             description: link.description,
             category_id: link.category_id,
             category_name,
+            feed_url: link.feed_url,
+            health_status: link.health_status,
         });
     }
     Ok(json_with_cache(&body, CACHE_AGGREGATE))
+}
+
+/// 匿名提交友链申请：强制进入 `pending` 状态等待站长审核，含限流与可选 Captcha。
+#[utoipa::path(
+    post,
+    path = "/api/public/links/apply",
+    tag = "Public Links",
+    operation_id = "applyPublicLink",
+    summary = "自助申请友情链接",
+    request_body(content = ApplyLinkRequest, content_type = "application/json"),
+    responses(
+        (status = 200, description = "申请已提交待审核", body = ApplyLinkResponse),
+        (status = 400, description = "参数非法或人机验证未通过", body = crate::openapi::ErrorResponse),
+        (status = 429, description = "提交过于频繁", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn apply_link(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    ApiJson(request): ApiJson<ApplyLinkRequest>,
+) -> Result<Response, ApiError> {
+    let rate_key = format!("link-apply|{}", client_fingerprint(&headers));
+    let decision = state
+        .rate_limiter
+        .check(&rate_key, 3, std::time::Duration::from_secs(300));
+    if !decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    }
+    super::captcha::verify_captcha_if_required(
+        &state,
+        "link_apply",
+        request.captcha_token.as_deref(),
+    )
+    .await?;
+
+    if let Some(ref feed_url) = request.feed_url
+        && !feed_url.trim().is_empty()
+    {
+        aries_core::links::validate_url(feed_url.trim())?;
+    }
+    if let Some(ref icon_url) = request.icon_url
+        && !icon_url.trim().is_empty()
+    {
+        aries_core::links::validate_url(icon_url.trim())?;
+    }
+    let owner_email = request
+        .owner_email
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if let Some(ref email) = owner_email
+        && (email.len() > 254 || !email.contains('@'))
+    {
+        return Err(ApiError::bad_request("INVALID_EMAIL", "Email is invalid"));
+    }
+
+    let created = state
+        .links
+        .create(aries_core::links::NewLink {
+            category_id: None,
+            title: request.title.trim().to_owned(),
+            url: request.url.trim().to_owned(),
+            icon_url: request
+                .icon_url
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+            feed_url: request
+                .feed_url
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+            owner_email,
+            description: request.description.trim().chars().take(300).collect(),
+            status: aries_core::links::LinkStatus::Pending,
+            sort_order: 0,
+        })
+        .await?;
+    crate::http::webhooks::enqueue_event(
+        &state,
+        "link.applied",
+        serde_json::json!({
+            "title": "收到新的友链申请",
+            "summary": format!("{} ({})", created.title, created.url),
+            "link_id": created.id,
+        }),
+    )
+    .await;
+    Ok(json_with_cache(
+        &ApplyLinkResponse {
+            id: created.id,
+            status: created.status.as_str().to_owned(),
+        },
+        CACHE_NO_STORE,
+    ))
+}
+
+/// 友链朋友圈 RSS 聚合动态分页列表。
+#[utoipa::path(
+    get,
+    path = "/api/public/links/feed",
+    tag = "Public Links",
+    operation_id = "listPublicLinkFeed",
+    summary = "获取友链朋友圈动态分页",
+    params(PublicJournalParams),
+    responses((status = 200, description = "朋友圈聚合列表", body = PublicLinkFeedPageResponse))
+)]
+async fn list_link_feed(
+    State(state): State<AppState>,
+    Query(params): Query<PublicJournalParams>,
+) -> Result<Response, ApiError> {
+    let page = params.page.max(1);
+    let page_size = params.page_size.clamp(1, 50);
+    let (items, total) = state.links.list_feed_items(page, page_size).await?;
+    reject_out_of_range_page(page, items.len())?;
+    Ok(json_with_cache(
+        &PublicLinkFeedPageResponse {
+            items: items
+                .into_iter()
+                .map(|item| PublicLinkFeedItemResponse {
+                    id: item.id,
+                    link_title: item.link_title,
+                    link_url: item.link_url,
+                    link_icon_url: item.link_icon_url,
+                    title: item.title,
+                    url: item.url,
+                    summary: item.summary,
+                    published_at: item.published_at,
+                })
+                .collect(),
+            total,
+            page,
+            page_size,
+        },
+        CACHE_AGGREGATE,
+    ))
 }
 
 // ============================================================

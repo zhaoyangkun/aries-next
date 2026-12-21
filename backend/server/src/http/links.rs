@@ -31,6 +31,14 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/links", get(list_links).post(create_link))
         .route(
+            "/links/health-check",
+            axum::routing::post(trigger_link_health_check),
+        )
+        .route(
+            "/links/sync-feeds",
+            axum::routing::post(trigger_link_feed_sync),
+        )
+        .route(
             "/links/categories",
             get(list_link_categories).post(create_link_category),
         )
@@ -71,9 +79,13 @@ pub(crate) struct LinkPayload {
     url: String,
     /// 图标地址，可空。
     icon_url: Option<String>,
+    /// RSS / Atom 订阅地址，可空（朋友圈聚合用）。
+    feed_url: Option<String>,
+    /// 申请人邮箱，可空（仅管理端可见）。
+    owner_email: Option<String>,
     #[serde(default)]
     description: String,
-    /// `active` / `inactive`，缺省 `active`。
+    /// `pending` / `active` / `inactive` / `rejected`，缺省 `active`。
     #[serde(default)]
     status: Option<String>,
     #[serde(default)]
@@ -91,9 +103,15 @@ pub(crate) struct LinkResponse {
     url: String,
     /// 图标地址，可空。
     icon_url: Option<String>,
+    feed_url: Option<String>,
+    owner_email: Option<String>,
     description: String,
-    /// `active` / `inactive`。
+    /// `pending` / `active` / `inactive` / `rejected`。
     status: String,
+    health_status: String,
+    last_http_status: Option<i32>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    last_checked_at: Option<OffsetDateTime>,
     sort_order: i32,
     #[serde(with = "time::serde::rfc3339")]
     created_at: OffsetDateTime,
@@ -110,8 +128,13 @@ impl From<Link> for LinkResponse {
             title: link.title,
             url: link.url,
             icon_url: link.icon_url,
+            feed_url: link.feed_url,
+            owner_email: link.owner_email,
             description: link.description,
             status: link.status.as_str().to_owned(),
+            health_status: link.health_status,
+            last_http_status: link.last_http_status,
+            last_checked_at: link.last_checked_at,
             sort_order: link.sort_order,
             created_at: link.created_at,
             updated_at: link.updated_at,
@@ -217,6 +240,14 @@ pub(crate) async fn create_link(
             title: request.title,
             url: request.url,
             icon_url: request.icon_url,
+            feed_url: request
+                .feed_url
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+            owner_email: request
+                .owner_email
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
             description: request.description,
             status,
             sort_order: request.sort_order,
@@ -297,6 +328,14 @@ pub(crate) async fn update_link(
                 title: request.title,
                 url: request.url,
                 icon_url: request.icon_url,
+                feed_url: request
+                    .feed_url
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty()),
+                owner_email: request
+                    .owner_email
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.is_empty()),
                 description: request.description,
                 status,
                 sort_order: request.sort_order,
@@ -332,6 +371,56 @@ pub(crate) async fn delete_link(
     state.links.delete(link_id).await?;
     write_link_audit(&state, &current, "link.deleted", link_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// 入队友链探活后台任务。
+#[utoipa::path(
+    post,
+    path = "/api/admin/links/health-check",
+    tag = "Admin Links",
+    operation_id = "triggerLinkHealthCheck",
+    summary = "手动触发全部活跃友链探活",
+    security(("cookieAuth" = [])),
+    responses((status = 202, description = "任务已入队"))
+)]
+pub(crate) async fn trigger_link_health_check(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<StatusCode, ApiError> {
+    current.require(Permission::ManageContent)?;
+    state
+        .jobs
+        .enqueue(aries_core::jobs::NewBackgroundJob::new(
+            aries_core::jobs::JobKind::LinkHealthCheck,
+            serde_json::json!({}),
+        ))
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// 入队友链朋友圈 RSS 同步后台任务。
+#[utoipa::path(
+    post,
+    path = "/api/admin/links/sync-feeds",
+    tag = "Admin Links",
+    operation_id = "triggerLinkFeedSync",
+    summary = "手动触发友链朋友圈 RSS 同步",
+    security(("cookieAuth" = [])),
+    responses((status = 202, description = "任务已入队"))
+)]
+pub(crate) async fn trigger_link_feed_sync(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<StatusCode, ApiError> {
+    current.require(Permission::ManageContent)?;
+    state
+        .jobs
+        .enqueue(aries_core::jobs::NewBackgroundJob::new(
+            aries_core::jobs::JobKind::FriendFeedSync,
+            serde_json::json!({}),
+        ))
+        .await?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 // ============================================================

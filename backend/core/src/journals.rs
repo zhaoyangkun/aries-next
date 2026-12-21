@@ -53,6 +53,8 @@ pub struct Journal {
     pub content_html: String,
     pub visibility: JournalVisibility,
     pub created_by: Option<i64>,
+    pub like_count: i64,
+    pub comment_count: i64,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -136,6 +138,15 @@ pub trait JournalRepository: Send + Sync {
 
     /// 软删除日志。
     async fn delete(&self, journal_id: i64) -> Result<(), JournalError>;
+
+    /// 切换公开日志点赞状态（指纹去重）；仅公开且未删除日志有效，返回 `(liked, like_count)`。
+    async fn toggle_like(
+        &self,
+        _journal_id: i64,
+        _fingerprint_hash: &str,
+    ) -> Result<(bool, i64), JournalError> {
+        Err(JournalError::StoreUnavailable)
+    }
 }
 
 #[cfg(test)]

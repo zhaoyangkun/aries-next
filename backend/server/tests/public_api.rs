@@ -101,15 +101,25 @@ async fn site_scenario(app: &TestApp) -> anyhow::Result<()> {
     keys.sort_unstable();
     ensure!(
         keys == [
+            "analytics",
+            "captcha",
+            "color_scheme",
             "comment_policy",
             "created_at",
             "default_cover_url",
+            "favicon_url",
             "icp_text",
+            "license_text",
+            "license_url",
+            "list_density",
             "logo_url",
+            "outdated_notice_days",
             "police_text",
+            "rss_full_text",
             "site_description",
             "site_name",
             "site_url",
+            "site_verification_token",
             "social_links"
         ],
         "unexpected public site fields: {keys:?}"

@@ -22,22 +22,32 @@ impl MarkdownRenderer for ComrakMarkdownRenderer {
         // 由前端 KaTeX 按 data-math-style / language-math 线索做最终渲染。
         options.extension.math_dollars = true;
         options.extension.math_code = true;
+        // GitHub Alerts / Callout：> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION]
+        options.extension.alerts = true;
+        // 标题自动锚点 id（无前缀），支持小节直链与目录跳转。
+        options.extension.header_ids = Some(String::new());
+        // 代码围栏保留 info string 的元数据（如 ```ts title="foo.ts"），供前端窗口标题栏展示。
+        options.render.full_info_string = true;
 
         let display_normalized = normalize_legacy_display_math(source);
         let normalized = normalize_legacy_inline_math(display_normalized.as_ref());
         let rendered = markdown_to_html(normalized.as_ref(), &options);
         // Markdown 中可能包含 Raw HTML，统一使用 Allowlist 清理后才能进入公开页面。
         // 放行 class 属性：代码块的 language-* class 是前端语法高亮的唯一语言线索，
-        // class 本身不具备执行能力，安全风险可忽略。
-        // 放行 id 属性：脚注的跳转锚点（fn / fnref 互指）依赖 id，id 本身不具备执行能力。
+        // Alert 卡片也依赖 markdown-alert-* class；class 本身不具备执行能力，安全风险可忽略。
+        // 放行 id 属性：脚注跳转锚点与标题锚点依赖 id，id 本身不具备执行能力。
         // 放行相对/片段 URL：脚注回链（#fnref-n）与站内相对链接需要 href 片段，
         // 协议相对外链（//host）虽可通过，但与已放行的绝对 http(s) 外链能力等价，无新增风险面。
         // 放行 span 的 data-math-style 属性：comrak 数学扩展的渲染产物，
         // 前端 KaTeX 依此识别行内/展示公式。
+        // 放行 code 的 data-meta 属性：comrak full_info_string 产物，前端解析代码围栏 title。
+        // 统一为外链注入 rel="noopener noreferrer"，防止 reverse tabnabbing。
         Ok(ammonia::Builder::default()
             .add_generic_attributes(["class", "id"])
             .url_relative(ammonia::UrlRelative::PassThrough)
+            .link_rel(Some("noopener noreferrer"))
             .add_tag_attributes("span", ["data-math-style"])
+            .add_tag_attributes("code", ["data-meta"])
             .clean(&rendered)
             .to_string())
     }
@@ -300,7 +310,10 @@ mod tests {
             .render("# Title\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))")
             .expect("markdown should render");
 
-        assert!(html.contains("<h1>Title</h1>"));
+        // header_ids 会把锚点 <a> 放在标题内部，因此断言标题文本与锚点 id 共存。
+        assert!(html.contains("<h1>"), "unexpected html: {html}");
+        assert!(html.contains("Title</h1>"), "unexpected html: {html}");
+        assert!(html.contains("id=\"title\""), "unexpected html: {html}");
         assert!(!html.contains("<script"));
         assert!(!html.contains("javascript:"));
     }
@@ -496,5 +509,26 @@ mod tests {
             normalize_legacy_display_math(source),
             Cow::Borrowed(_)
         ));
+    }
+
+    #[test]
+    fn alerts_heading_ids_and_code_meta_survive_sanitize() {
+        let source = "## 安装步骤\n\n> [!NOTE]\n> 提示内容\n\n```ts title=\"app.ts\"\nconst x = 1\n```\n\n[文档](https://example.com)";
+        let html = ComrakMarkdownRenderer
+            .render(source)
+            .expect("markdown should render");
+        assert!(
+            html.contains("markdown-alert-note"),
+            "unexpected html: {html}"
+        );
+        assert!(html.contains("id="), "missing heading id: {html}");
+        assert!(
+            html.contains("data-meta=\"title=&quot;app.ts&quot;\""),
+            "missing code meta: {html}"
+        );
+        assert!(
+            html.contains("rel=\"noopener noreferrer\""),
+            "missing safe rel: {html}"
+        );
     }
 }

@@ -31,6 +31,10 @@ struct SiteSettingsRow {
     page_size_search: i32,
     comment_policy: String,
     comments_per_page: i32,
+    rss_full_text: bool,
+    outdated_notice_days: i32,
+    license_text: String,
+    license_url: String,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -56,6 +60,10 @@ impl TryFrom<SiteSettingsRow> for SiteSettings {
                 .parse()
                 .map_err(|_| MediaError::InvalidCommentPolicy)?,
             comments_per_page: row.comments_per_page,
+            rss_full_text: row.rss_full_text,
+            outdated_notice_days: row.outdated_notice_days,
+            license_text: row.license_text,
+            license_url: row.license_url,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
@@ -64,7 +72,8 @@ impl TryFrom<SiteSettingsRow> for SiteSettings {
 
 const SETTINGS_COLUMNS: &str = "site_name, site_description, site_url, logo_url, icp_text, \
     police_text, default_cover_url, page_size_index, page_size_archive, page_size_search, \
-    comment_policy, comments_per_page, created_at, updated_at";
+    comment_policy, comments_per_page, rss_full_text, outdated_notice_days, \
+    license_text, license_url, created_at, updated_at";
 
 #[async_trait]
 impl SiteSettingsRepository for PostgresSiteSettingsRepository {
@@ -87,7 +96,8 @@ impl SiteSettingsRepository for PostgresSiteSettingsRepository {
              logo_url = $4, icp_text = $5, police_text = $6, default_cover_url = $7, \
              page_size_index = $8, \
              page_size_archive = $9, page_size_search = $10, comment_policy = $11, \
-             comments_per_page = $12, updated_at = now() \
+             comments_per_page = $12, rss_full_text = $13, outdated_notice_days = $14, \
+             license_text = $15, license_url = $16, updated_at = now() \
              WHERE id = 1 RETURNING {SETTINGS_COLUMNS}"
         );
         let row = logged_query_as::<SiteSettingsRow>(&query)
@@ -103,6 +113,10 @@ impl SiteSettingsRepository for PostgresSiteSettingsRepository {
             .bind(update.page_size_search)
             .bind(update.comment_policy.as_str())
             .bind(update.comments_per_page)
+            .bind(update.rss_full_text)
+            .bind(update.outdated_notice_days)
+            .bind(update.license_text)
+            .bind(update.license_url)
             .fetch_one(&self.pool)
             .await
             .map_err(map_sqlx)?;

@@ -30,6 +30,8 @@ struct JournalRow {
     content_html: String,
     visibility: String,
     created_by: Option<i64>,
+    like_count: i64,
+    comment_count: i64,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -48,14 +50,16 @@ impl TryFrom<JournalRow> for Journal {
                 .parse()
                 .map_err(|_| JournalError::InvalidVisibility)?,
             created_by: row.created_by,
+            like_count: row.like_count,
+            comment_count: row.comment_count,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
     }
 }
 
-const JOURNAL_COLUMNS: &str =
-    "id, content_markdown, content_html, visibility, created_by, created_at, updated_at";
+const JOURNAL_COLUMNS: &str = "id, content_markdown, content_html, visibility, created_by, \
+    like_count, comment_count, created_at, updated_at";
 
 /// SQLx 错误到 JournalError 的映射（存储故障记日志后归为 StoreUnavailable）。
 fn map_sqlx(error: sqlx::Error) -> JournalError {
@@ -194,5 +198,57 @@ impl JournalRepository for PostgresJournalRepository {
             return Err(JournalError::NotFound);
         }
         Ok(())
+    }
+
+    /// 切换公开日志点赞状态（指纹去重）；私密或不存在日志返回 `NotFound`。
+    async fn toggle_like(
+        &self,
+        journal_id: i64,
+        fingerprint_hash: &str,
+    ) -> Result<(bool, i64), JournalError> {
+        let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
+        let visible = logged_query_scalar::<bool>(
+            "SELECT EXISTS(SELECT 1 FROM journals WHERE id = $1 AND visibility = 'public' AND deleted_at IS NULL)",
+        )
+        .bind(journal_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        if !visible {
+            return Err(JournalError::NotFound);
+        }
+        let removed = logged_query(
+            "DELETE FROM journal_likes WHERE journal_id = $1 AND fingerprint_hash = $2",
+        )
+        .bind(journal_id)
+        .bind(fingerprint_hash)
+        .execute(&mut *tx)
+        .await
+        .map_err(map_sqlx)?
+        .rows_affected();
+        let liked = if removed > 0 {
+            false
+        } else {
+            logged_query(
+                "INSERT INTO journal_likes (journal_id, fingerprint_hash) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            )
+            .bind(journal_id)
+            .bind(fingerprint_hash)
+            .execute(&mut *tx)
+            .await
+            .map_err(map_sqlx)?;
+            true
+        };
+        let count = logged_query_scalar::<i64>(
+            "UPDATE journals SET like_count = ( \
+                 SELECT COUNT(*) FROM journal_likes WHERE journal_id = $1 \
+             ) WHERE id = $1 RETURNING like_count",
+        )
+        .bind(journal_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(map_sqlx)?;
+        tx.commit().await.map_err(map_sqlx)?;
+        Ok((liked, count))
     }
 }

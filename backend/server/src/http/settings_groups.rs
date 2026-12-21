@@ -50,6 +50,53 @@ struct SettingGroupResponse {
     settings: serde_json::Value,
 }
 
+/// 第三方集成读取视图：`turnstile_secret_key` 永不回传明文，只回 `turnstile_secret_key_set`。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct IntegrationSettingsView {
+    #[schema(value_type = Option<String>)]
+    analytics_provider: Option<aries_core::settings::AnalyticsProvider>,
+    analytics_id: Option<String>,
+    analytics_script_url: Option<String>,
+    site_verification_token: Option<String>,
+    #[schema(value_type = Option<String>)]
+    captcha_provider: Option<aries_core::settings::CaptchaProvider>,
+    turnstile_site_key: Option<String>,
+    turnstile_secret_key_set: bool,
+    captcha_scopes: Vec<String>,
+}
+
+impl From<IntegrationSettings> for IntegrationSettingsView {
+    fn from(s: IntegrationSettings) -> Self {
+        Self {
+            analytics_provider: s.analytics_provider,
+            analytics_id: s.analytics_id,
+            analytics_script_url: s.analytics_script_url,
+            site_verification_token: s.site_verification_token,
+            captcha_provider: s.captcha_provider,
+            turnstile_site_key: s.turnstile_site_key,
+            turnstile_secret_key_set: s
+                .turnstile_secret_key
+                .as_deref()
+                .is_some_and(|v| !v.is_empty()),
+            captcha_scopes: s.captcha_scopes,
+        }
+    }
+}
+
+/// 第三方集成更新体：`turnstile_secret_key` 采用三态语义（缺省/null 保持，空串清除，非空更新）。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct IntegrationSettingsPatch {
+    analytics_provider: Option<aries_core::settings::AnalyticsProvider>,
+    analytics_id: Option<String>,
+    analytics_script_url: Option<String>,
+    site_verification_token: Option<String>,
+    captcha_provider: Option<aries_core::settings::CaptchaProvider>,
+    turnstile_site_key: Option<String>,
+    turnstile_secret_key: Option<Option<String>>,
+    captcha_scopes: Option<Vec<String>>,
+}
+
 /// 邮件设置的公开视图：secret 不返回值，只回是否已设置。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(
@@ -234,7 +281,8 @@ fn settings_view(record: &SettingGroupRecord) -> Result<serde_json::Value, ApiEr
         }
         SettingGroup::Integrations => {
             let parsed: IntegrationSettings = parse_payload(record.payload.clone())?;
-            serde_json::to_value(parsed).map_err(|_| SettingError::Validation.into())
+            serde_json::to_value(IntegrationSettingsView::from(parsed))
+                .map_err(|_| SettingError::Validation.into())
         }
         SettingGroup::Ai => {
             let parsed: AiSettings = parse_payload(record.payload.clone())?;
@@ -351,8 +399,23 @@ async fn update_setting_group(
             serde_json::to_value(merged).map_err(|_| ApiError::internal())?
         }
         SettingGroup::Integrations => {
-            let parsed: IntegrationSettings = parse_payload(request.settings)?;
-            serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
+            let patch: IntegrationSettingsPatch = parse_payload(request.settings)?;
+            let current_record = state.settings.get_group(group).await?;
+            let mut merged: IntegrationSettings = parse_payload(current_record.payload)?;
+            merged.analytics_provider = patch.analytics_provider;
+            merged.analytics_id = patch.analytics_id;
+            merged.analytics_script_url = patch.analytics_script_url;
+            merged.site_verification_token = patch.site_verification_token;
+            merged.captcha_provider = patch.captcha_provider;
+            merged.turnstile_site_key = patch.turnstile_site_key;
+            if let Some(secret) = patch.turnstile_secret_key {
+                merged.turnstile_secret_key = secret.filter(|v| !v.is_empty());
+            }
+            if let Some(scopes) = patch.captcha_scopes {
+                merged.captcha_scopes = scopes;
+            }
+            merged.validate()?;
+            serde_json::to_value(merged).map_err(|_| ApiError::internal())?
         }
         SettingGroup::Ai => {
             let patch: AiSettingsPatch = parse_payload(request.settings)?;

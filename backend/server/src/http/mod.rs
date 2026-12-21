@@ -5,6 +5,7 @@
 
 pub mod admin_spa;
 pub mod ai;
+pub mod analytics;
 pub mod articles;
 pub mod audit;
 pub mod auth;
@@ -22,10 +23,12 @@ pub mod navigation;
 pub mod pages;
 pub mod profile;
 pub mod public;
+pub mod series;
 pub mod settings_groups;
 pub mod site_settings;
 pub mod system;
 pub mod taxonomy;
+pub mod webhooks;
 
 use axum::{
     Router,
@@ -74,6 +77,9 @@ pub fn admin_router(state: AppState) -> Router<AppState> {
         .merge(email::router())
         .merge(logs::router())
         .merge(system::router())
+        .merge(series::router())
+        .merge(analytics::router())
+        .merge(webhooks::router())
         .route_layer(middleware::from_fn_with_state(state, enforce_origin))
 }
 

@@ -19,6 +19,7 @@ pub enum CommentTargetType {
     Article,
     Page,
     Link,
+    Journal,
 }
 
 impl CommentTargetType {
@@ -28,6 +29,7 @@ impl CommentTargetType {
             Self::Article => "article",
             Self::Page => "page",
             Self::Link => "link",
+            Self::Journal => "journal",
         }
     }
 }
@@ -47,6 +49,7 @@ impl FromStr for CommentTargetType {
             "article" => Ok(Self::Article),
             "page" => Ok(Self::Page),
             "link" => Ok(Self::Link),
+            "journal" => Ok(Self::Journal),
             _ => Err(CommentError::InvalidTargetType),
         }
     }
@@ -513,13 +516,14 @@ mod tests {
             CommentTargetType::Article,
             CommentTargetType::Page,
             CommentTargetType::Link,
+            CommentTargetType::Journal,
         ] {
             assert_eq!(target.as_str().parse::<CommentTargetType>(), Ok(target));
             assert_eq!(target.to_string(), target.as_str());
         }
         // 未知目标类型拒绝，与数据库 CHECK 一一对应。
         assert_eq!(
-            "journal".parse::<CommentTargetType>(),
+            "unknown".parse::<CommentTargetType>(),
             Err(CommentError::InvalidTargetType)
         );
     }

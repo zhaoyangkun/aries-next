@@ -828,6 +828,13 @@ fn test_app_with_hasher(
         email_deliveries: Arc::new(aries_infra::PostgresEmailDeliveryRepository::new(
             database.clone(),
         )),
+        series: Arc::new(aries_infra::PostgresSeriesRepository::new(database.clone())),
+        analytics: Arc::new(aries_infra::PostgresAnalyticsRepository::new(
+            database.clone(),
+        )),
+        webhooks: Arc::new(aries_infra::PostgresWebhookRepository::new(
+            database.clone(),
+        )),
         config: Arc::new(ServerConfig {
             address: "127.0.0.1:0".parse().unwrap(),
             admin_origins: vec![ORIGIN.to_owned(), "http://localhost:5173".to_owned()],

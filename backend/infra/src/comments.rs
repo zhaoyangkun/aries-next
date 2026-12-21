@@ -175,20 +175,31 @@ async fn sync_article_comment_count(
     target_type: &str,
     target_id: i64,
 ) -> Result<(), CommentError> {
-    if target_type != CommentTargetType::Article.as_str() {
-        return Ok(());
+    if target_type == CommentTargetType::Article.as_str() {
+        logged_query(
+            "UPDATE articles SET comment_count = ( \
+                SELECT COUNT(*) FROM comments \
+                WHERE target_type = 'article' AND target_id = $1 \
+                  AND status = 'approved' AND deleted_at IS NULL) \
+             WHERE id = $1",
+        )
+        .bind(target_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
+    } else if target_type == CommentTargetType::Journal.as_str() {
+        logged_query(
+            "UPDATE journals SET comment_count = ( \
+                SELECT COUNT(*) FROM comments \
+                WHERE target_type = 'journal' AND target_id = $1 \
+                  AND status = 'approved' AND deleted_at IS NULL) \
+             WHERE id = $1",
+        )
+        .bind(target_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(map_sqlx)?;
     }
-    logged_query(
-        "UPDATE articles SET comment_count = ( \
-            SELECT COUNT(*) FROM comments \
-            WHERE target_type = 'article' AND target_id = $1 \
-              AND status = 'approved' AND deleted_at IS NULL) \
-         WHERE id = $1",
-    )
-    .bind(target_id)
-    .execute(&mut **tx)
-    .await
-    .map_err(map_sqlx)?;
     Ok(())
 }
 
@@ -598,15 +609,17 @@ impl CommentRepository for PostgresCommentRepository {
         .map_err(map_sqlx)?;
 
         let mut eligible_ids = Vec::with_capacity(rows.len());
-        let mut affected_articles = HashSet::new();
+        let mut affected_targets: HashSet<(String, i64)> = HashSet::new();
         for (id, status_str, target_type, target_id) in rows {
             let current: CommentStatus = status_str
                 .parse()
                 .map_err(|_| CommentError::InvalidStatus)?;
             if current.can_transition_to(new_status) {
                 eligible_ids.push(id);
-                if target_type == CommentTargetType::Article.as_str() {
-                    affected_articles.insert(target_id);
+                if target_type == CommentTargetType::Article.as_str()
+                    || target_type == CommentTargetType::Journal.as_str()
+                {
+                    affected_targets.insert((target_type, target_id));
                 }
             }
         }
@@ -626,13 +639,8 @@ impl CommentRepository for PostgresCommentRepository {
             .execute(&mut *tx)
             .await
             .map_err(map_sqlx)?;
-            for article_id in affected_articles {
-                sync_article_comment_count(
-                    &mut tx,
-                    CommentTargetType::Article.as_str(),
-                    article_id,
-                )
-                .await?;
+            for (target_type, target_id) in affected_targets {
+                sync_article_comment_count(&mut tx, &target_type, target_id).await?;
             }
             updated.rows_affected() as i64
         };

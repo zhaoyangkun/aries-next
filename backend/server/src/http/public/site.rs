@@ -3,7 +3,10 @@
 use axum::{Router, extract::State, response::Response, routing::get};
 use serde::Serialize;
 
-use aries_core::settings::{SettingGroup, SocialSettings};
+use aries_core::settings::{
+    AnalyticsProvider, AppearanceSettings, ColorSchemePreference, IntegrationSettings, ListDensity,
+    SettingGroup, SocialSettings,
+};
 
 use crate::state::AppState;
 
@@ -27,24 +30,71 @@ struct PublicSocialLink {
     icon: Option<String>,
 }
 
+/// 公开人机验证配置投影（严禁暴露 `turnstile_secret_key`）。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(title = "PublicCaptchaConfig", description = "公开人机验证配置。")]
+struct PublicCaptchaConfig {
+    /// `none` / `turnstile` / `altcha`。
+    provider: String,
+    /// Turnstile Site Key（仅 provider = turnstile 时有值）。
+    site_key: Option<String>,
+    /// 启用作用域（如 `["comment", "link_apply"]`）。
+    scopes: Vec<String>,
+}
+
+/// 公开统计配置投影：仅暴露结构化服务商、衡量 ID 与可选脚本 URL。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(
+    title = "PublicAnalyticsConfig",
+    description = "公开端受控统计配置；不含任何任意 HTML/JS 片段。"
+)]
+struct PublicAnalyticsConfig {
+    /// 服务商：`ga4` / `umami` / `plausible`。
+    provider: String,
+    /// 衡量 ID / Website ID / Domain。
+    id: String,
+    /// 自建实例脚本绝对 URL（可选）。
+    script_url: Option<String>,
+}
+
 /// 只投影公开安全的字段；`site_settings` 表未来新增的内部配置默认不出现在这里。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(
     title = "PublicSiteResponse",
-    description = "站点公开信息；只含站点名称、描述、URL、Logo、ICP 备案号、公安备案号、社交链接与默认封面，绝不返回任何内部配置。"
+    description = "站点公开信息；只含公开安全的站点配置、外观偏好、受控统计配置与社交链接，绝不返回任何内部配置或 Secret。"
 )]
 struct PublicSiteResponse {
     site_name: String,
     site_description: String,
     site_url: String,
     logo_url: String,
+    /// 独立 Favicon URL（来自 `appearance` 设置组，未配置时回退 `logo_url`）。
+    favicon_url: Option<String>,
+    /// 默认颜色模式偏好：`system` / `light` / `dark`。
+    color_scheme: Option<String>,
+    /// 默认列表密度：`comfortable` / `compact`。
+    list_density: Option<String>,
     icp_text: String,
     police_text: String,
     default_cover_url: String,
     /// 社交链接（footer 展示）；未配置或读取失败时为空数组，不影响站点信息可用性。
     social_links: Vec<PublicSocialLink>,
+    /// 受控统计配置（未配置时为 null）。
+    analytics: Option<PublicAnalyticsConfig>,
+    /// 搜索引擎站点验证 Token（未配置时为 null）。
+    site_verification_token: Option<String>,
+    /// 人机验证公开配置（未启用时为 null，不含任何 Secret）。
+    captcha: Option<PublicCaptchaConfig>,
     /// 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。
     comment_policy: String,
+    /// RSS / Atom / JSON Feed 是否输出全文。
+    rss_full_text: bool,
+    /// 文章过时提示天数阈值（0 表示关闭）。
+    outdated_notice_days: i32,
+    /// 文章文末版权许可文案。
+    license_text: String,
+    /// 文章文末版权许可协议链接。
+    license_url: String,
     /// 建站时间（展示端 footer「本站已运行 X 天」）。
     #[serde(with = "time::serde::rfc3339")]
     created_at: time::OffsetDateTime,
@@ -86,17 +136,100 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             Vec::new()
         }
     };
+    let appearance = match state.settings.get_group(SettingGroup::Appearance).await {
+        Ok(record) => serde_json::from_value::<AppearanceSettings>(record.payload)
+            .inspect_err(|error| {
+                tracing::warn!(error = %error, "appearance settings payload invalid; using defaults");
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(error = %error, "appearance settings unavailable; using defaults");
+            AppearanceSettings::default()
+        }
+    };
+    let integrations = match state.settings.get_group(SettingGroup::Integrations).await {
+        Ok(record) => serde_json::from_value::<IntegrationSettings>(record.payload)
+            .inspect_err(|error| {
+                tracing::warn!(error = %error, "integrations settings payload invalid; using defaults");
+            })
+            .unwrap_or_default(),
+        Err(error) => {
+            tracing::warn!(error = %error, "integrations settings unavailable; using defaults");
+            IntegrationSettings::default()
+        }
+    };
+    let favicon_url = appearance
+        .favicon_url
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let color_scheme = appearance.color_scheme.map(|pref| match pref {
+        ColorSchemePreference::System => "system".to_owned(),
+        ColorSchemePreference::Light => "light".to_owned(),
+        ColorSchemePreference::Dark => "dark".to_owned(),
+    });
+    let list_density = appearance.list_density.map(|density| match density {
+        ListDensity::Comfortable => "comfortable".to_owned(),
+        ListDensity::Compact => "compact".to_owned(),
+    });
+    let analytics = integrations
+        .analytics_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|id| PublicAnalyticsConfig {
+            provider: integrations
+                .analytics_provider
+                .unwrap_or(AnalyticsProvider::Ga4)
+                .as_str()
+                .to_owned(),
+            id: id.to_owned(),
+            script_url: integrations
+                .analytics_script_url
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned),
+        });
+    let site_verification_token = integrations
+        .site_verification_token
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    let captcha = integrations
+        .captcha_provider
+        .filter(|p| !matches!(p, aries_core::settings::CaptchaProvider::None))
+        .map(|provider| PublicCaptchaConfig {
+            provider: provider.as_str().to_owned(),
+            site_key: integrations
+                .turnstile_site_key
+                .map(|s| s.trim().to_owned())
+                .filter(|s| !s.is_empty()),
+            scopes: if integrations.captcha_scopes.is_empty() {
+                vec!["comment".to_owned(), "link_apply".to_owned()]
+            } else {
+                integrations.captcha_scopes
+            },
+        });
     Ok(json_with_cache(
         &PublicSiteResponse {
             site_name: settings.site_name,
             site_description: settings.site_description,
             site_url: settings.site_url,
             logo_url: settings.logo_url,
+            favicon_url,
+            color_scheme,
+            list_density,
             icp_text: settings.icp_text,
             police_text: settings.police_text,
             default_cover_url: settings.default_cover_url,
             social_links,
+            analytics,
+            site_verification_token,
+            captcha,
             comment_policy: settings.comment_policy.as_str().to_owned(),
+            rss_full_text: settings.rss_full_text,
+            outdated_notice_days: settings.outdated_notice_days,
+            license_text: settings.license_text,
+            license_url: settings.license_url,
             created_at: settings.created_at,
         },
         CACHE_AGGREGATE,

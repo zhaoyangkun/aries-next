@@ -195,7 +195,16 @@ async fn journal_scenario(app: &TestApp) -> anyhow::Result<()> {
     ensure!(ids == [third, second, first], "unexpected order: {ids:?}");
     for item in body["items"].as_array().context("items")? {
         // 公开条目不回 visibility 等管理字段。
-        ensure_exact_keys(item, &["id", "content_html", "created_at"])?;
+        ensure_exact_keys(
+            item,
+            &[
+                "id",
+                "content_html",
+                "like_count",
+                "comment_count",
+                "created_at",
+            ],
+        )?;
     }
 
     // 分页边界：page_size=1 时逐页取，total 恒为 3。
@@ -525,7 +534,7 @@ async fn link_scenario(app: &TestApp) -> anyhow::Result<()> {
         .context("missing Solo")?;
     ensure!(solo["category_id"].is_null() && solo["category_name"].is_null());
 
-    // 公开 DTO 不回 status/sort_order 等管理字段。
+    // 公开 DTO 不回 status/sort_order/owner_email 等管理字段。
     for link in links {
         ensure_exact_keys(
             link,
@@ -536,6 +545,8 @@ async fn link_scenario(app: &TestApp) -> anyhow::Result<()> {
                 "description",
                 "category_id",
                 "category_name",
+                "feed_url",
+                "health_status",
             ],
         )?;
     }
