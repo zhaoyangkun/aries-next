@@ -73,6 +73,7 @@ import ArticleAiAssistDialog, {
   type AiAssistApplyPayload,
   type AiAssistFeature,
 } from './ArticleAiAssistDialog.vue'
+import ArticleSchedulePreviewDialog from './ArticleSchedulePreviewDialog.vue'
 
 const props = defineProps<{
   /** null 表示新建文章（/articles/new）；数字表示编辑既有文章（/articles/:id）。 */
@@ -150,9 +151,11 @@ const currentStatus = computed(() => loadedArticle.value?.status ?? 'draft')
 const canSave = computed(() => !loadingArticle.value && (props.articleId === null || loadedArticle.value !== null))
 const currentStatusText = computed(() => {
   if (currentStatus.value === 'published') return '已发布'
+  if (currentStatus.value === 'scheduled') return '定时发布'
   if (currentStatus.value === 'recycled') return '回收站'
   return '草稿'
 })
+const schedulePreviewOpen = ref(false)
 const currentStatusVariant = computed<'success' | 'secondary' | 'outline'>(() => {
   if (currentStatus.value === 'published') return 'success'
   if (currentStatus.value === 'recycled') return 'outline'
@@ -907,6 +910,17 @@ function formatRevisionTime(value: string) {
         </DropdownMenu>
 
         <Button
+          v-if="loadedArticle"
+          variant="outline"
+          size="sm"
+          class="h-8 gap-1"
+          :disabled="loadingArticle || saving"
+          @click="schedulePreviewOpen = true"
+        >
+          定时 / 预览
+        </Button>
+
+        <Button
           v-if="currentStatus === 'draft'"
           variant="outline"
           size="sm"
@@ -919,6 +933,7 @@ function formatRevisionTime(value: string) {
           {{ saveIntent === 'draft' ? '正在保存' : '保存草稿' }}
           <Kbd class="ml-1 hidden text-[10px] sm:inline-flex">{{ saveShortcutHint }}</Kbd>
         </Button>
+
         <Button
           v-if="currentStatus === 'draft'"
           size="sm"
@@ -1369,6 +1384,12 @@ function formatRevisionTime(value: string) {
       :feature="aiFeature"
       :request="aiRequest"
       @apply="handleAiApply"
+    />
+    <ArticleSchedulePreviewDialog
+      v-if="loadedArticle"
+      v-model:open="schedulePreviewOpen"
+      :article="loadedArticle"
+      @updated="(updated) => { loadedArticle = updated }"
     />
   </div>
 </template>

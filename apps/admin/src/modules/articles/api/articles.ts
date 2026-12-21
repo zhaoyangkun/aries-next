@@ -3,7 +3,6 @@ import type {
   ArticlePageResponse,
   ArticleResponse,
   ArticleRevisionResponse,
-  ArticleStatus,
   ArticleStatusCommand,
   ArticleTagResponse,
 } from '@aries/api-client'
@@ -11,12 +10,33 @@ import { api } from '@/shared/api/client'
 
 // Response DTO 直接派生自 @aries/api-client（由 docs/openapi.yaml 生成），避免与 Backend 漂移。
 // ai_brief 为 Backend 新增字段，api-client 尚未重新生成，先以交叉类型局部扩展，待重新生成后移除。
-export type { ArticleStatus, ArticleStatusCommand }
+export type { ArticleStatusCommand }
+export type ArticleStatus = 'draft' | 'scheduled' | 'published' | 'recycled'
 export type ArticleCategory = ArticleCategoryResponse
 export type ArticleTag = ArticleTagResponse
-export type AdminArticle = ArticleResponse & { ai_brief?: string | null }
-export type ArticlePage = ArticlePageResponse
+export type AdminArticle = Omit<ArticleResponse, 'status'> & {
+  status: ArticleStatus
+  ai_brief?: string | null
+  scheduled_at?: string | null
+}
+export type ArticlePage = Omit<ArticlePageResponse, 'items'> & { items: AdminArticle[] }
 export type ArticleRevision = ArticleRevisionResponse
+
+export interface ArticlePreviewLink {
+  id: number
+  article_id: number
+  label: string
+  expires_at: string
+  revoked_at: string | null
+  access_count: number
+  last_accessed_at: string | null
+  created_at: string
+}
+
+export interface CreatedArticlePreviewLink extends ArticlePreviewLink {
+  token: string
+  preview_path: string
+}
 
 // Query 参数与请求 Payload 暂无对应命名 Schema（sort/order 为内联枚举），保持手写。
 export type ArticleSort = 'updated_at' | 'created_at' | 'published_at' | 'title' | 'sort_order'
@@ -126,6 +146,43 @@ export const articlesApi = {
       expected_version,
     })
     return data
+  },
+
+  /** 定时发布（draft / scheduled → scheduled）。 */
+  async schedule(articleId: number, scheduledAt: string, expectedVersion: number) {
+    const { data } = await api.post<AdminArticle>(`/api/admin/articles/${articleId}/schedule`, {
+      scheduled_at: scheduledAt,
+      expected_version: expectedVersion,
+    })
+    return data
+  },
+
+  /** 取消定时发布（scheduled → draft）。 */
+  async unschedule(articleId: number, expectedVersion: number) {
+    const { data } = await api.post<AdminArticle>(`/api/admin/articles/${articleId}/unschedule`, {
+      expected_version: expectedVersion,
+    })
+    return data
+  },
+
+  /** 列出文章临时预览分享链接。 */
+  async listPreviewLinks(articleId: number) {
+    const { data } = await api.get<ArticlePreviewLink[]>(`/api/admin/articles/${articleId}/preview-links`)
+    return data
+  },
+
+  /** 创建草稿临时预览链接（明文 token 仅返回一次）。 */
+  async createPreviewLink(articleId: number, payload: { label?: string; expires_in_hours?: number }) {
+    const { data } = await api.post<CreatedArticlePreviewLink>(
+      `/api/admin/articles/${articleId}/preview-links`,
+      payload,
+    )
+    return data
+  },
+
+  /** 撤销草稿临时预览链接。 */
+  async revokePreviewLink(articleId: number, linkId: number) {
+    await api.delete(`/api/admin/articles/${articleId}/preview-links/${linkId}`)
   },
 
   /** Markdown 实时预览：返回 Backend 渲染并 Sanitize 后的 HTML。 */

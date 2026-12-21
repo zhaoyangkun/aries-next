@@ -63,6 +63,8 @@ const form = reactive({
   title: '',
   url: '',
   icon_url: '',
+  feed_url: '',
+  owner_email: '',
   description: '',
   status: 'active' as LinkStatus,
   sort_order: 0,
@@ -77,9 +79,31 @@ const deleteConfirmOpen = ref(false)
 const pendingDelete = ref<Link | null>(null)
 const deleting = ref(false)
 
-const statusMeta: Record<LinkStatus, { label: string, variant: 'success' | 'secondary' }> = {
+const statusMeta: Record<LinkStatus, { label: string, variant: 'success' | 'secondary' | 'outline' }> = {
+  pending: { label: '待审核', variant: 'outline' },
   active: { label: '启用', variant: 'success' },
   inactive: { label: '停用', variant: 'secondary' },
+  rejected: { label: '已拒绝', variant: 'outline' },
+}
+
+async function runHealthCheck() {
+  try {
+    await linksApi.triggerHealthCheck()
+    toast.success('已入队友链探活任务，稍后刷新查看结果')
+  }
+  catch (e) {
+    toast.error(getApiError(e, '触发探活失败'))
+  }
+}
+
+async function runFeedSync() {
+  try {
+    await linksApi.triggerFeedSync()
+    toast.success('已入队友链朋友圈 RSS 同步任务')
+  }
+  catch (e) {
+    toast.error(getApiError(e, '触发同步失败'))
+  }
 }
 
 async function loadCategories() {
@@ -162,6 +186,8 @@ function openCreate() {
   form.title = ''
   form.url = ''
   form.icon_url = ''
+  form.feed_url = ''
+  form.owner_email = ''
   form.description = ''
   form.status = 'active'
   form.sort_order = 0
@@ -175,6 +201,8 @@ function openEdit(link: Link) {
   form.title = link.title
   form.url = link.url
   form.icon_url = link.icon_url ?? ''
+  form.feed_url = link.feed_url ?? ''
+  form.owner_email = link.owner_email ?? ''
   form.description = link.description
   form.status = link.status
   form.sort_order = link.sort_order
@@ -198,6 +226,8 @@ async function handleSave() {
       title: form.title.trim(),
       url: form.url.trim(),
       icon_url: form.icon_url.trim() || null,
+      feed_url: form.feed_url.trim() || null,
+      owner_email: form.owner_email.trim() || null,
       description: form.description.trim(),
       status: form.status,
       sort_order: form.sort_order,
@@ -269,6 +299,8 @@ const hasFilter = computed(
 <template>
   <BasicPage title="友情链接" description="管理公开站展示的友情链接，按分类分组。" sticky>
     <template #actions>
+      <Button size="sm" variant="outline" @click="runHealthCheck">立即探活</Button>
+      <Button size="sm" variant="outline" @click="runFeedSync">同步朋友圈</Button>
       <Button size="sm" @click="openCreate">
         <PlusIcon class="size-4" />
         新增友链
@@ -303,8 +335,10 @@ const hasFilter = computed(
         <Tabs :model-value="status" class="lg:ml-auto" @update:model-value="handleFilterChange">
           <TabsList class="w-full lg:w-auto">
             <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
+            <TabsTrigger class="flex-1 lg:flex-none" value="pending">待审核</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="active">启用</TabsTrigger>
             <TabsTrigger class="flex-1 lg:flex-none" value="inactive">停用</TabsTrigger>
+            <TabsTrigger class="flex-1 lg:flex-none" value="rejected">已拒绝</TabsTrigger>
           </TabsList>
         </Tabs>
       </CardHeader>
@@ -344,6 +378,13 @@ const hasFilter = computed(
                 <Badge :variant="statusMeta[link.status].variant">
                   <span v-if="link.status === 'active'" class="mr-1 size-1.5 rounded-full bg-current" />
                   {{ statusMeta[link.status].label }}
+                </Badge>
+                <Badge
+                  v-if="link.health_status && link.health_status !== 'unknown'"
+                  :variant="link.health_status === 'healthy' ? 'success' : 'outline'"
+                >
+                  {{ link.health_status === 'healthy' ? '可达' : '异常' }}
+                  <template v-if="link.last_http_status"> · {{ link.last_http_status }}</template>
                 </Badge>
                 <Badge variant="outline">
                   <FolderIcon class="mr-1 size-3" />
@@ -434,6 +475,16 @@ const hasFilter = computed(
             </Label>
             <Input id="link-icon" v-model="form.icon_url" type="url" placeholder="https://example.com/icon.png" :disabled="saving" />
           </div>
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="grid gap-2">
+              <Label for="link-feed">RSS 地址（可选）</Label>
+              <Input id="link-feed" v-model="form.feed_url" type="url" placeholder="https://example.com/rss.xml" :disabled="saving" />
+            </div>
+            <div class="grid gap-2">
+              <Label for="link-email">联系邮箱（仅后台可见）</Label>
+              <Input id="link-email" v-model="form.owner_email" type="email" placeholder="owner@example.com" :disabled="saving" />
+            </div>
+          </div>
           <div class="grid gap-2">
             <Label for="link-description">
               描述
@@ -449,8 +500,10 @@ const hasFilter = computed(
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="pending">待审核</SelectItem>
                   <SelectItem value="active">启用</SelectItem>
                   <SelectItem value="inactive">停用</SelectItem>
+                  <SelectItem value="rejected">已拒绝</SelectItem>
                 </SelectContent>
               </Select>
             </div>

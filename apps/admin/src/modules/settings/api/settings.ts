@@ -15,6 +15,10 @@ export interface SiteSettings {
   page_size_search: number
   comment_policy: CommentPolicySetting
   comments_per_page: number
+  rss_full_text: boolean
+  outdated_notice_days: number
+  license_text: string
+  license_url: string
   updated_at: string
 }
 
@@ -70,9 +74,19 @@ export interface EmailSettingsUpdate {
   from_name: string | null
 }
 
+export type AnalyticsProvider = 'ga4' | 'umami' | 'plausible'
+export type CaptchaProvider = 'none' | 'turnstile' | 'altcha'
+
 export interface IntegrationSettings {
+  analytics_provider?: AnalyticsProvider | null
   analytics_id: string | null
+  analytics_script_url?: string | null
   site_verification_token: string | null
+  captcha_provider?: CaptchaProvider | null
+  turnstile_site_key?: string | null
+  turnstile_secret_key?: string | null
+  turnstile_secret_key_set?: boolean
+  captcha_scopes?: string[]
 }
 
 // 社交链接：公开端 footer 展示的外部站点链接；全量覆盖更新，展示顺序即数组顺序。

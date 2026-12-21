@@ -218,6 +218,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/series/': RouteRecordInfo<
+      '/series/',
+      '/series',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/settings/': RouteRecordInfo<
       '/settings/',
       '/settings',
@@ -270,6 +277,13 @@ declare module 'vue-router/auto-routes' {
     '/settings/social': RouteRecordInfo<
       '/settings/social',
       '/settings/social',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/settings/webhooks': RouteRecordInfo<
+      '/settings/webhooks',
+      '/settings/webhooks',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -516,6 +530,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/pages/series/index.vue': {
+      routes:
+        | '/series/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/settings/index.vue': {
       routes:
         | '/settings/'
@@ -575,6 +597,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/settings/social.vue': {
       routes:
         | '/settings/social'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/settings/webhooks.vue': {
+      routes:
+        | '/settings/webhooks'
       views:
         | never
       pathParamNames:

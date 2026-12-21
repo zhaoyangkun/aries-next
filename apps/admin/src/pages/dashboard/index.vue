@@ -34,6 +34,7 @@ import {
 import { getApiError } from '@/shared/api/client'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
+import AnalyticsOverviewCard from '@/components/AnalyticsOverviewCard.vue'
 
 type ServiceStatus = 'checking' | 'online' | 'offline'
 
@@ -516,6 +517,8 @@ onMounted(async () => {
         </ul>
       </CardContent>
     </Card>
+
+    <AnalyticsOverviewCard />
 
     <AppConfirmDialog
       :open="pendingDismissJob !== null"

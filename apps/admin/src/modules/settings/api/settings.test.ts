@@ -23,6 +23,10 @@ const siteSettings = {
   page_size_search: 20,
   comment_policy: 'moderated' as const,
   comments_per_page: 20,
+  rss_full_text: false,
+  outdated_notice_days: 365,
+  license_text: 'CC BY-NC-SA 4.0',
+  license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
   updated_at: '2026-08-05T12:00:00Z',
 }
 

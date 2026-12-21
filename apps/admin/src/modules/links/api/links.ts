@@ -1,6 +1,7 @@
 import { api } from '@/shared/api/client'
 
-export type LinkStatus = 'active' | 'inactive'
+export type LinkStatus = 'pending' | 'active' | 'inactive' | 'rejected'
+export type LinkHealthStatus = 'unknown' | 'healthy' | 'unreachable'
 
 export interface Link {
   id: number
@@ -8,8 +9,13 @@ export interface Link {
   title: string
   url: string
   icon_url: string | null
+  feed_url?: string | null
+  owner_email?: string | null
   description: string
   status: LinkStatus
+  health_status?: LinkHealthStatus
+  last_http_status?: number | null
+  last_checked_at?: string | null
   sort_order: number
   created_at: string
   updated_at: string
@@ -27,6 +33,8 @@ export interface UpsertLinkPayload {
   title: string
   url: string
   icon_url?: string | null
+  feed_url?: string | null
+  owner_email?: string | null
   description?: string
   status?: LinkStatus
   sort_order?: number
@@ -76,6 +84,16 @@ export const linksApi = {
   /** 删除友链。 */
   async remove(linkId: number) {
     await api.delete(`/api/admin/links/${linkId}`)
+  },
+
+  /** 手动入队活跃友链探活任务。 */
+  async triggerHealthCheck() {
+    await api.post('/api/admin/links/health-check')
+  },
+
+  /** 手动入队友链朋友圈 RSS 同步任务。 */
+  async triggerFeedSync() {
+    await api.post('/api/admin/links/sync-feeds')
   },
 
   /** 分页查询友链分类列表（复用 categories 表 kind=link）。 */

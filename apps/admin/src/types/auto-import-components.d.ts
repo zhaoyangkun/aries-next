@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    AnalyticsOverviewCard: typeof import('./../components/AnalyticsOverviewCard.vue')['default']
     AppSidebar: typeof import('./../components/app-sidebar/index.vue')['default']
     AppSidebarMenuButton: typeof import('./../components/app-sidebar/menu-button.vue')['default']
     AppSidebarNavFooter: typeof import('./../components/app-sidebar/nav-footer.vue')['default']

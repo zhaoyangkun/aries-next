@@ -43,7 +43,7 @@ describe('command-pages', () => {
     expect(comments?.tone).toBe('emerald')
 
     const settingsGroup = groups.find(group => group.title === '设置')!
-    expect(settingsGroup.items.length).toBe(8)
+    expect(settingsGroup.items.length).toBe(9)
     expect(settingsGroup.items.every(item => item.parentTitle === undefined)).toBe(true)
   })
 

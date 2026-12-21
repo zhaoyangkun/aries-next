@@ -11,6 +11,7 @@ import {
   LayersIcon,
   LayoutDashboardIcon,
   LayoutPanelTopIcon,
+  LibraryIcon,
   MailIcon,
   MessageSquareTextIcon,
   MessagesSquareIcon,
@@ -25,6 +26,7 @@ import {
   SquareTerminalIcon,
   TagIcon,
   UserRoundIcon,
+  WebhookIcon,
 } from '@lucide/vue'
 
 import type { NavGroup, NavItem } from '@/components/app-sidebar/types'
@@ -39,6 +41,7 @@ export const settingsNavItems: SidebarLink[] = [
   { title: '邮件设置', url: '/settings/email', icon: MailIcon, permission: 'settings:manage' },
   { title: '邮件投递', url: '/settings/deliveries', icon: SendIcon, permission: 'settings:manage' },
   { title: '第三方集成', url: '/settings/integrations', icon: BlocksIcon, permission: 'settings:manage' },
+  { title: 'Webhooks', url: '/settings/webhooks', icon: WebhookIcon, permission: 'settings:manage' },
   { title: '社交链接', url: '/settings/social', icon: Share2Icon, permission: 'settings:manage' },
   { title: 'AI 设置', url: '/settings/ai', icon: SparklesIcon, permission: 'settings:manage' },
 ]
@@ -61,6 +64,7 @@ export const navData: NavGroup[] = [
         permission: 'content:manage',
         items: [
           { title: '全部文章', url: '/articles', icon: FileTextIcon, permission: 'content:manage' },
+          { title: '专栏系列', url: '/series', icon: LibraryIcon, permission: 'content:manage' },
           { title: '文章分类', url: '/categories', icon: FolderTreeIcon, permission: 'content:manage' },
           { title: '标签', url: '/tags', icon: TagIcon, permission: 'content:manage' },
         ],

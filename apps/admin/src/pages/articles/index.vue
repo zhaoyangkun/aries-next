@@ -497,6 +497,7 @@ function formatUpdatedAt(value: string) {
 
 function statusText(value: ArticleStatus) {
   if (value === 'published') return '已发布'
+  if (value === 'scheduled') return '定时发布'
   if (value === 'recycled') return '回收站'
   return '草稿'
 }
@@ -538,6 +539,7 @@ function authorText(article: AdminArticle) {
               <TabsList class="w-full lg:w-auto">
                 <TabsTrigger class="flex-1 lg:flex-none" value="all">全部</TabsTrigger>
                 <TabsTrigger class="flex-1 lg:flex-none" value="published">已发布</TabsTrigger>
+                <TabsTrigger class="flex-1 lg:flex-none" value="scheduled">定时</TabsTrigger>
                 <TabsTrigger class="flex-1 lg:flex-none" value="draft">草稿</TabsTrigger>
                 <TabsTrigger class="flex-1 lg:flex-none" value="recycled">回收站</TabsTrigger>
               </TabsList>
@@ -678,6 +680,9 @@ function authorText(article: AdminArticle) {
               <Badge :variant="row.status === 'published' ? 'success' : row.status === 'recycled' ? 'outline' : 'secondary'">
                 {{ statusText(row.status as ArticleStatus) }}
               </Badge>
+              <p v-if="row.status === 'scheduled' && row.scheduled_at" class="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                {{ formatUpdatedAt(row.scheduled_at) }}
+              </p>
             </template>
             <template #cell-author="{ row }">{{ authorText(row) }}</template>
             <template #cell-updated_at="{ row }">
@@ -697,9 +702,9 @@ function authorText(article: AdminArticle) {
                       编辑
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem v-if="row.status === 'draft'" @click="requestStatusChange(row, 'publish')">
+                    <DropdownMenuItem v-if="row.status === 'draft' || row.status === 'scheduled'" @click="requestStatusChange(row, 'publish')">
                       <SendIcon />
-                      发布
+                      立即发布
                     </DropdownMenuItem>
                     <template v-if="row.status !== 'recycled'">
                       <DropdownMenuItem class="text-destructive focus:text-destructive"

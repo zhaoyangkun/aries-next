@@ -25,6 +25,10 @@ const form = reactive<UpdateSiteSettingsPayload>({
   page_size_search: 20,
   comment_policy: 'moderated',
   comments_per_page: 20,
+  rss_full_text: false,
+  outdated_notice_days: 365,
+  license_text: 'CC BY-NC-SA 4.0',
+  license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
 })
 const loading = ref(true)
 const saving = ref(false)
@@ -136,6 +140,43 @@ async function save() {
             <div class="grid gap-2">
               <label for="page-size-search" class="text-xs text-muted-foreground">搜索页</label>
               <Input id="page-size-search" v-model.number="form.page_size_search" type="number" min="1" max="100" :disabled="loading || saving" />
+            </div>
+          </fieldset>
+
+          <fieldset class="grid gap-4 border-t pt-5">
+            <legend class="text-sm font-medium">阅读与订阅</legend>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="grid gap-2">
+                <label for="outdated-notice-days" class="text-xs text-muted-foreground">文章过时提示阈值（天，0 关闭）</label>
+                <Input
+                  id="outdated-notice-days"
+                  v-model.number="form.outdated_notice_days"
+                  type="number"
+                  min="0"
+                  max="3650"
+                  :disabled="loading || saving"
+                />
+              </div>
+              <div class="flex items-center gap-2.5 self-end pb-2">
+                <input
+                  id="rss-full-text"
+                  v-model="form.rss_full_text"
+                  type="checkbox"
+                  class="size-4 accent-primary"
+                  :disabled="loading || saving"
+                />
+                <label for="rss-full-text" class="text-sm">RSS / Atom / JSON Feed 输出全文</label>
+              </div>
+            </div>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="grid gap-2">
+                <label for="license-text" class="text-xs text-muted-foreground">文章版权许可文案</label>
+                <Input id="license-text" v-model="form.license_text" placeholder="CC BY-NC-SA 4.0" :disabled="loading || saving" />
+              </div>
+              <div class="grid gap-2">
+                <label for="license-url" class="text-xs text-muted-foreground">版权许可协议链接</label>
+                <Input id="license-url" v-model="form.license_url" type="url" placeholder="https://creativecommons.org/licenses/by-nc-sa/4.0/" :disabled="loading || saving" />
+              </div>
             </div>
           </fieldset>
 
