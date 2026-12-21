@@ -1,10 +1,22 @@
-// /articles/{slug}.md：代理公开非加密文章的 YAML Frontmatter + Markdown 原文
+// Serves raw YAML Frontmatter + Markdown for `/articles/{slug}.md` via middleware instead of
+// `server/routes/articles/[slug].md.ts`, because Nitro/radix3 matches `:slug.md` against all
+// `/articles/*` paths and would hijack normal article SSR requests with 404.
 export default defineEventHandler(async (event) => {
-  const rawSlug = String(getRouterParam(event, 'slug') ?? '').trim()
-  const slug = rawSlug.endsWith('.md') ? rawSlug.slice(0, -3) : rawSlug
-  if (!slug) {
+  const pathname = getRequestURL(event).pathname
+  if (!pathname.startsWith('/articles/') || !pathname.toLowerCase().endsWith('.md')) return
+
+  const rawSegment = pathname.slice('/articles/'.length, -3)
+  let slug = ''
+  try {
+    slug = decodeURIComponent(rawSegment).trim()
+  }
+  catch {
     throw createError({ statusCode: 404, statusMessage: 'Article not found' })
   }
+  if (!slug || slug.includes('/') || slug.length > 200) {
+    throw createError({ statusCode: 404, statusMessage: 'Article not found' })
+  }
+
   try {
     const md = await $fetch<string>(`/articles/${encodeURIComponent(slug)}/markdown`, {
       baseURL: publicApiBase(),

@@ -271,7 +271,7 @@ useHead(
             已稳定运行 {{ runDays }} 天
           </p>
           <!-- 社交链接（后台「设置 → 社交链接」配置，顺序即展示顺序）；空数组不渲染 -->
-          <div v-if="site.social_links.length > 0" class="site-footer-social">
+          <div v-if="(site.social_links?.length ?? 0) > 0" class="site-footer-social">
             <a
               v-for="(link, index) in site.social_links"
               :key="index"

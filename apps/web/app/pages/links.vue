@@ -33,6 +33,18 @@ function onIconError(url: string) {
   failedIcons.value = new Set([...failedIcons.value, url])
 }
 
+// SSR 渲染的图标可能在 Vue 挂载 @error 监听前就已加载失败，挂载后兜底检测一次
+function sweepBrokenIcons() {
+  const broken = new Set(failedIcons.value)
+  document.querySelectorAll<HTMLImageElement>('img[data-link-icon]').forEach((img) => {
+    const src = img.dataset.linkIcon
+    if (src && img.complete && img.naturalWidth === 0) broken.add(src)
+  })
+  if (broken.size !== failedIcons.value.size) failedIcons.value = broken
+}
+
+onMounted(sweepBrokenIcons)
+
 // 按分类分组展示：保持接口返回顺序（sort_order 已排好），未分类固定排最后
 const groups = computed(() => {
   const UNCATEGORIZED = '未分类'
@@ -153,6 +165,7 @@ useCanonical('/links')
             <img
               v-if="link.icon_url && !failedIcons.has(link.icon_url)"
               :src="link.icon_url"
+              :data-link-icon="link.icon_url"
               :alt="`${link.title} 图标`"
               width="48"
               height="48"
