@@ -1115,6 +1115,89 @@ impl aries_core::comments::CommentRepository for StubCommentRepository {
     }
 }
 
+/// 最小化 Webhook Stub：发布文章时会调用 `list_enabled_for_event` 触发通知入队，
+/// 若沿用指向 `127.0.0.1:1` 的 lazy `PgPool` 会在连接池等待上超时返回 408。
+struct StubWebhookRepository;
+
+#[async_trait]
+impl aries_core::webhooks::WebhookRepository for StubWebhookRepository {
+    async fn list(
+        &self,
+    ) -> Result<Vec<aries_core::webhooks::Webhook>, aries_core::webhooks::WebhookError> {
+        Ok(Vec::new())
+    }
+
+    async fn list_enabled_for_event(
+        &self,
+        _event_type: &str,
+    ) -> Result<Vec<aries_core::webhooks::Webhook>, aries_core::webhooks::WebhookError> {
+        Ok(Vec::new())
+    }
+
+    async fn find(
+        &self,
+        _id: i64,
+    ) -> Result<Option<aries_core::webhooks::Webhook>, aries_core::webhooks::WebhookError> {
+        Ok(None)
+    }
+
+    async fn create(
+        &self,
+        _input: aries_core::webhooks::NewWebhook,
+    ) -> Result<aries_core::webhooks::Webhook, aries_core::webhooks::WebhookError> {
+        Err(aries_core::webhooks::WebhookError::StoreUnavailable)
+    }
+
+    async fn update(
+        &self,
+        _id: i64,
+        _input: aries_core::webhooks::WebhookUpdate,
+    ) -> Result<aries_core::webhooks::Webhook, aries_core::webhooks::WebhookError> {
+        Err(aries_core::webhooks::WebhookError::StoreUnavailable)
+    }
+
+    async fn delete(&self, _id: i64) -> Result<(), aries_core::webhooks::WebhookError> {
+        Err(aries_core::webhooks::WebhookError::StoreUnavailable)
+    }
+
+    async fn create_delivery(
+        &self,
+        _webhook_id: i64,
+        _event_type: &str,
+        _payload: serde_json::Value,
+    ) -> Result<aries_core::webhooks::WebhookDelivery, aries_core::webhooks::WebhookError> {
+        Err(aries_core::webhooks::WebhookError::StoreUnavailable)
+    }
+
+    async fn find_delivery(
+        &self,
+        _id: i64,
+    ) -> Result<Option<aries_core::webhooks::WebhookDelivery>, aries_core::webhooks::WebhookError>
+    {
+        Ok(None)
+    }
+
+    async fn mark_delivery_result(
+        &self,
+        _id: i64,
+        _status: &str,
+        _http_status: Option<i32>,
+        _attempts: i32,
+        _last_error: Option<&str>,
+    ) -> Result<(), aries_core::webhooks::WebhookError> {
+        Err(aries_core::webhooks::WebhookError::StoreUnavailable)
+    }
+
+    async fn list_deliveries(
+        &self,
+        _webhook_id: i64,
+        _limit: i64,
+    ) -> Result<Vec<aries_core::webhooks::WebhookDelivery>, aries_core::webhooks::WebhookError>
+    {
+        Ok(Vec::new())
+    }
+}
+
 fn test_app(role: Role) -> Router {
     let database = PgPoolOptions::new()
         .connect_lazy("postgres://test:test@127.0.0.1:1/test")
@@ -1130,6 +1213,7 @@ fn test_app(role: Role) -> Router {
         jobs: Arc::new(StubJobRepository),
         site_settings: Arc::new(StubSiteSettingsRepository),
         comments: Arc::new(StubCommentRepository),
+        webhooks: Arc::new(StubWebhookRepository),
         // 以下端点不在本测试覆盖范围内，复用真实 Repository（连接为 lazy，不会实际查询）。
         pages: Arc::new(aries_infra::PostgresPageRepository::new(database.clone())),
         journals: Arc::new(aries_infra::PostgresJournalRepository::new(
@@ -1158,9 +1242,6 @@ fn test_app(role: Role) -> Router {
         )),
         series: Arc::new(aries_infra::PostgresSeriesRepository::new(database.clone())),
         analytics: Arc::new(aries_infra::PostgresAnalyticsRepository::new(
-            database.clone(),
-        )),
-        webhooks: Arc::new(aries_infra::PostgresWebhookRepository::new(
             database.clone(),
         )),
         config: Arc::new(ServerConfig {
