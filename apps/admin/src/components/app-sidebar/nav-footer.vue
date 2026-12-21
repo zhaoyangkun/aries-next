@@ -13,6 +13,7 @@ const { user } = defineProps<
   { user: User }
 >()
 
+const router = useRouter()
 const session = useSessionStore()
 const { isMobile } = useSidebar()
 
@@ -20,8 +21,9 @@ const initials = computed(() => (user.name || 'AD').slice(0, 2).toUpperCase())
 
 async function logout() {
   await session.logout()
-  // 整页跳转清掉所有内存态，回到登录页。
-  window.location.assign('/auth/sign-in')
+  // 使用 router.resolve 拼接构建 base（dev 为 /auth/sign-in，生产嵌入式构建为 /admin/auth/sign-in），
+  // 再整页跳转以清掉所有内存态。
+  window.location.assign(router.resolve(LOGIN_PATH).href)
 }
 </script>
 
