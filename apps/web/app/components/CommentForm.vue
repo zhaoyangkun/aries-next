@@ -37,7 +37,41 @@ const previewSource = ref('')
 const previewLoading = ref(false)
 const previewError = ref('')
 const emojiOpen = ref(false)
+const emojiContainerRef = ref<HTMLElement | null>(null)
 const textareaRef = ref<HTMLTextAreaElement | null>(null)
+
+function onEmojiOutsidePointerDown(event: PointerEvent) {
+  const container = emojiContainerRef.value
+  if (container && event.target instanceof Node && !container.contains(event.target)) {
+    emojiOpen.value = false
+  }
+}
+
+function onEmojiKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    emojiOpen.value = false
+  }
+}
+
+// 仅在表情面板展开时挂载全局监听，避免常驻事件开销
+watch(emojiOpen, (open) => {
+  if (!import.meta.client) return
+  if (open) {
+    document.addEventListener('pointerdown', onEmojiOutsidePointerDown)
+    window.addEventListener('keydown', onEmojiKeydown)
+  }
+  else {
+    document.removeEventListener('pointerdown', onEmojiOutsidePointerDown)
+    window.removeEventListener('keydown', onEmojiKeydown)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  document.removeEventListener('pointerdown', onEmojiOutsidePointerDown)
+  window.removeEventListener('keydown', onEmojiKeydown)
+})
 
 // localStorage 仅客户端可用，onMounted 里读取避免 SSR 报错
 onMounted(() => {
@@ -202,7 +236,7 @@ function onContentKeydown(event: KeyboardEvent) {
 }
 
 const inputClass =
-  'w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition-all placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-primary/15'
+  'w-full rounded-lg border bg-background px-3 py-2 text-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground/70 focus:border-primary focus:ring-3 focus:ring-primary/15'
 const labelClass = 'mb-1.5 block text-xs font-medium text-muted-foreground'
 const toolBtnClass =
   'inline-flex h-7 w-7 items-center justify-center rounded-md text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
@@ -252,7 +286,7 @@ const toolBtnClass =
         </div>
 
         <!-- Markdown 快捷工具栏 + 轻量 Emoji 面板 -->
-        <div v-if="mode === 'write'" class="relative flex items-center gap-0.5">
+        <div v-if="mode === 'write'" ref="emojiContainerRef" class="relative flex items-center gap-0.5">
           <button type="button" :class="toolBtnClass" title="加粗" aria-label="加粗" @click="applyMarkdown('bold')">
             <span class="font-bold">B</span>
           </button>
@@ -341,7 +375,7 @@ const toolBtnClass =
       </div>
       <button
         type="submit"
-        class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
         :disabled="submitting"
       >{{ submitting ? '提交中…' : '提交评论' }}</button>
     </div>

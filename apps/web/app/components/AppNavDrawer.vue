@@ -4,6 +4,7 @@
 // 关闭后还给汉堡按钮。搜索项复用全局 SearchPalette：打开弹层时把滚动锁交接给它，
 // 避免抽屉关闭的恢复 overflow 把搜索弹层的锁定清掉（两个 watch 的执行顺序不可依赖）。
 import type { PublicNavigationNode } from '~/composables/usePublicApi'
+import { trapTabFocus } from '~/utils/focusTrap'
 
 const props = defineProps<{
   open: boolean
@@ -64,19 +65,7 @@ function onKeydown(event: KeyboardEvent) {
     close()
     return
   }
-  if (event.key !== 'Tab') return
-  const panel = event.currentTarget as HTMLElement
-  const focusables = panel.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
-  if (focusables.length === 0) return
-  const first = focusables[0]
-  const last = focusables[focusables.length - 1]
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last?.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first?.focus()
-  }
+  trapTabFocus(event, event.currentTarget instanceof HTMLElement ? event.currentTarget : null)
 }
 </script>
 

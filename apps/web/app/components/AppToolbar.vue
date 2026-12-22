@@ -11,7 +11,9 @@ const scrolled = ref(false)
 const progress = ref(0)
 const canScrollDown = ref(false)
 const isNarrow = ref(false)
+const isCoarse = ref(false)
 const expanded = ref(false)
+const toolbarRef = ref<HTMLElement | null>(null)
 
 // 进度环：r=20 的圆周，stroke-dashoffset 按滚动比例推进
 const RADIUS = 20
@@ -26,11 +28,22 @@ const hasSubItems = computed(() => canScrollDown.value || showTocButton.value)
 
 onMounted(() => {
   const narrowMedia = window.matchMedia('(max-width: 1279.98px)')
+  const coarseMedia = window.matchMedia('(hover: none), (pointer: coarse)')
   const onMediaChange = () => {
     isNarrow.value = narrowMedia.matches
+    isCoarse.value = coarseMedia.matches
   }
   onMediaChange()
   narrowMedia.addEventListener('change', onMediaChange)
+  coarseMedia.addEventListener('change', onMediaChange)
+
+  const onOutsidePointerDown = (event: PointerEvent) => {
+    if (!expanded.value || !toolbarRef.value) return
+    if (event.target instanceof Node && !toolbarRef.value.contains(event.target)) {
+      expanded.value = false
+    }
+  }
+  document.addEventListener('pointerdown', onOutsidePointerDown)
 
   const onScroll = () => {
     scrolled.value = window.scrollY > 300
@@ -44,6 +57,8 @@ onMounted(() => {
   onBeforeUnmount(() => {
     window.removeEventListener('scroll', onScroll)
     narrowMedia.removeEventListener('change', onMediaChange)
+    coarseMedia.removeEventListener('change', onMediaChange)
+    document.removeEventListener('pointerdown', onOutsidePointerDown)
   })
 })
 
@@ -57,8 +72,7 @@ function scrollToBottom() {
 
 // 桌面主按钮点击即回顶；触屏设备首次点击展开子项，再次点击回顶
 function onMainClick() {
-  const coarse = window.matchMedia('(hover: none), (pointer: coarse)').matches
-  if (coarse && !expanded.value && hasSubItems.value) {
+  if (isCoarse.value && !expanded.value && hasSubItems.value) {
     expanded.value = true
     return
   }
@@ -78,7 +92,7 @@ watch(tocOpen, (open) => {
 
 <template>
   <Transition name="toolbar">
-    <div v-if="scrolled" class="app-toolbar" :class="{ 'is-expanded': expanded }">
+    <div v-if="scrolled" ref="toolbarRef" class="app-toolbar" :class="{ 'is-expanded': expanded }">
       <!-- 竖排子项：桌面悬停（CSS）或移动端点击展开 -->
       <div class="toolbar-subs">
         <button
@@ -125,7 +139,8 @@ watch(tocOpen, (open) => {
       <button
         type="button"
         class="toolbar-main"
-        aria-label="回到顶部"
+        :aria-label="isCoarse && !expanded && hasSubItems ? '展开快捷操作' : '回到顶部'"
+        :aria-expanded="isCoarse && hasSubItems ? expanded : undefined"
         @click="onMainClick"
       >
         <svg class="toolbar-ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">

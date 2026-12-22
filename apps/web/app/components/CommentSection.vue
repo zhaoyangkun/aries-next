@@ -181,12 +181,14 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
           type="button"
           class="rounded-md px-2.5 py-1 font-medium transition-colors"
           :class="sortOrder === 'newest' ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+          :aria-pressed="sortOrder === 'newest'"
           @click="setSort('newest')"
         >最新</button>
         <button
           type="button"
           class="rounded-md px-2.5 py-1 font-medium transition-colors"
           :class="sortOrder === 'oldest' ? 'bg-background text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'"
+          :aria-pressed="sortOrder === 'oldest'"
           @click="setSort('oldest')"
         >最早</button>
       </div>

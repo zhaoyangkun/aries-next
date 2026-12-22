@@ -11,6 +11,7 @@
 // - 双击/双指点按：1x ↔ 2.5x，以点击点为缩放中心（灯箱本来就没有单击空白关闭，不冲突）
 // 手势数学在 utils/lightboxGestures.ts（纯函数，有单测）。
 import type { PublicGalleryItem } from '~/composables/usePublicApi'
+import { trapTabFocus } from '~/utils/focusTrap'
 
 /** 通用图片模式入参（文章正文图片放大等场景） */
 export interface LightboxImage {
@@ -52,6 +53,9 @@ const isDragging = ref(false)
 // 松手回弹/切换/双击缩放期间为 true，给 img 加 transform 过渡；跟手阶段必须为 false
 const settling = ref(false)
 const containerRef = ref<HTMLDivElement | null>(null)
+const dialogRef = ref<HTMLDivElement | null>(null)
+const closeBtnRef = ref<HTMLButtonElement | null>(null)
+let lastActiveElement: HTMLElement | null = null
 
 // 手势状态机：idle →（单指）undecided → swipe / close-swipe / pan / locked
 //                     →（双指）pinch →（剩单指）重新锚定回 pan / undecided
@@ -365,6 +369,10 @@ function handleTap(event: PointerEvent) {
 
 function handleKeyDown(event: KeyboardEvent) {
   if (!props.open) return
+  if (event.key === 'Tab') {
+    trapTabFocus(event, dialogRef.value)
+    return
+  }
   switch (event.key) {
     case 'Escape':
       close()
@@ -391,10 +399,20 @@ function handleKeyDown(event: KeyboardEvent) {
 // 切换图片时恢复默认视图，避免上一张的缩放/位移带到下一张
 watch(() => props.index, resetView)
 
-// 灯箱打开时锁定页面滚动
-watch(() => props.open, (open) => {
+// 灯箱打开时锁定页面滚动、移入焦点并在关闭后归还焦点
+watch(() => props.open, async (open) => {
+  if (!import.meta.client) return
   document.body.style.overflow = open ? 'hidden' : ''
-  if (!open) resetGesture()
+  if (open) {
+    lastActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    await nextTick()
+    closeBtnRef.value?.focus()
+  }
+  else {
+    resetGesture()
+    lastActiveElement?.focus()
+    lastActiveElement = null
+  }
 })
 
 onMounted(() => {
@@ -412,6 +430,7 @@ onBeforeUnmount(() => {
     <Transition name="lightbox">
       <div
         v-if="open && current"
+        ref="dialogRef"
         role="dialog"
         aria-modal="true"
         aria-label="图片预览"
@@ -421,6 +440,7 @@ onBeforeUnmount(() => {
         <div class="absolute left-0 right-0 top-0 z-10 flex items-center justify-between px-4 py-3">
           <span class="text-sm text-white/70">{{ index + 1 }} / {{ slides.length }}</span>
           <button
+            ref="closeBtnRef"
             type="button"
             class="rounded-md p-2 text-white transition-colors hover:bg-white/10"
             aria-label="关闭预览"

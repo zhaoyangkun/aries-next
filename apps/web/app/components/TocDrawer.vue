@@ -1,19 +1,39 @@
 <script setup lang="ts">
 // 移动端（< xl）目录 bottom-sheet：圆角上滑抽屉，章节点击平滑跳转后自动关闭。
 // 目录数据与桌面侧栏 ArticleToc 共用 useArticleToc；正文标题锚点已被任一实例补齐。
+import { trapTabFocus } from '~/utils/focusTrap'
+
 const { open, hide } = useTocDrawer()
 const { items, activeId } = useArticleToc()
 
+const panelRef = ref<HTMLElement | null>(null)
+const closeButtonRef = ref<HTMLButtonElement | null>(null)
+let lastActiveElement: HTMLElement | null = null
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape') hide()
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    hide()
+    return
+  }
+  trapTabFocus(event, panelRef.value)
 }
 
-// 抽屉打开期间锁定页面滚动并监听 Escape 关闭
-watch(open, (value) => {
+// 抽屉打开期间锁定页面滚动、将焦点移入并圈定在内部，关闭后还原触发焦点
+watch(open, async (value) => {
   if (!import.meta.client) return
   document.body.style.overflow = value ? 'hidden' : ''
-  if (value) window.addEventListener('keydown', onKeydown)
-  else window.removeEventListener('keydown', onKeydown)
+  if (value) {
+    lastActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    window.addEventListener('keydown', onKeydown)
+    await nextTick()
+    closeButtonRef.value?.focus()
+  }
+  else {
+    window.removeEventListener('keydown', onKeydown)
+    lastActiveElement?.focus()
+    lastActiveElement = null
+  }
 })
 
 onBeforeUnmount(() => {
@@ -33,6 +53,7 @@ function jump(id: string) {
     <Transition name="toc-sheet">
       <div v-if="open" class="toc-sheet-backdrop" @click="hide">
         <div
+          ref="panelRef"
           class="toc-sheet-panel"
           role="dialog"
           aria-modal="true"
@@ -40,7 +61,21 @@ function jump(id: string) {
           @click.stop
         >
           <div class="toc-sheet-handle" aria-hidden="true" />
-          <p class="toc-sheet-title">目录</p>
+          <div class="toc-sheet-header">
+            <p class="toc-sheet-title">目录</p>
+            <button
+              ref="closeButtonRef"
+              type="button"
+              class="toc-sheet-close"
+              aria-label="关闭目录"
+              @click="hide"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
+              </svg>
+            </button>
+          </div>
           <ul v-if="items.length > 0" class="toc-sheet-list">
             <li v-for="item in items" :key="item.id">
               <a
@@ -90,14 +125,39 @@ function jump(id: string) {
   border-radius: 9999px;
 }
 
+.toc-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0.75rem 0 1rem;
+}
+
 .toc-sheet-title {
   margin: 0;
-  padding: 0 1rem;
   font-size: 0.75rem;
   font-weight: 500;
   letter-spacing: 0.1em;
   color: var(--primary);
   text-transform: uppercase;
+}
+
+.toc-sheet-close {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: 0;
+  border-radius: 0.5rem;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.toc-sheet-close:hover {
+  color: var(--foreground);
+  background: var(--muted);
 }
 
 .toc-sheet-list {
