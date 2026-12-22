@@ -176,13 +176,15 @@ useCanonical(computed(() => (page.value > 1 ? `/journals?page=${page.value}` : '
                 {{ likeError.message }}
               </span>
             </div>
-            <div v-if="openComments.has(journal.id)" class="mt-4 border-t border-border/60 pt-4">
-              <CommentSection
-                target-type="journal"
-                :target-slug="String(journal.id)"
-                :list-path="`/journals/${journal.id}/comments`"
-              />
-            </div>
+            <Transition name="journal-comments">
+              <div v-if="openComments.has(journal.id)" class="mt-4 border-t border-border/60 pt-4">
+                <CommentSection
+                  target-type="journal"
+                  :target-slug="String(journal.id)"
+                  :list-path="`/journals/${journal.id}/comments`"
+                />
+              </div>
+            </Transition>
           </article>
         </li>
       </ol>

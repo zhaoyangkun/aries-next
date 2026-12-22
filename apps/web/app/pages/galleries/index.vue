@@ -55,7 +55,7 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
         v-for="gallery in data.items"
         :key="gallery.slug"
         :to="`/galleries/${gallery.slug}`"
-        class="group overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
+        class="group overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
       >
         <div class="overflow-hidden">
           <img

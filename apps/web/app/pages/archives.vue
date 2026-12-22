@@ -73,7 +73,7 @@ useCanonical(computed(() => page.value > 1 ? `/archives?page=${page.value}` : '/
         <ul class="mt-3 space-y-1 border-l border-border pl-4">
           <li v-for="item in month.articles" :key="item.slug" class="group relative list-none">
             <span
-              class="absolute -left-[21px] top-3 size-2 rounded-full border-2 border-background bg-muted-foreground/50 transition-all duration-200 group-hover:scale-125 group-hover:bg-primary"
+              class="absolute -left-[21px] top-3 size-2 rounded-full border-2 border-background bg-muted-foreground/50 transition-[background-color,transform] duration-200 group-hover:scale-125 group-hover:bg-primary"
               aria-hidden="true"
             />
             <NuxtLink

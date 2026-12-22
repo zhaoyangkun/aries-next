@@ -41,13 +41,13 @@ async function submit() {
         autocomplete="off"
         placeholder="访问密码"
         aria-label="访问密码"
-        class="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
+        class="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <p v-if="errorMessage" class="m-0 text-sm text-destructive" role="alert">{{ errorMessage }}</p>
       <button
         type="submit"
         :disabled="pending || !password"
-        class="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        class="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {{ pending ? '验证中…' : '解锁阅读' }}
       </button>

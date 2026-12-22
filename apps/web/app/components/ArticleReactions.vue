@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
         v-for="item in PRESETS"
         :key="item.key"
         type="button"
-        class="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-all duration-150 hover:-translate-y-0.5 active:scale-95 motion-reduce:transform-none"
+        class="inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm transition-[border-color,background-color,color,transform] duration-150 hover:-translate-y-0.5 active:scale-95 motion-reduce:transform-none"
         :class="
           selected.includes(item.key)
             ? 'border-primary/60 bg-primary/10 font-medium text-primary'

@@ -51,21 +51,25 @@ useCanonical('/series')
       v-for="item in list"
       :key="item.slug"
       :to="`/series/${item.slug}`"
-      class="group flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md motion-reduce:transform-none"
+      class="group flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
     >
-      <img
-        v-if="item.cover_url && !failedCovers.has(item.cover_url)"
-        :src="thumbUrl(item.cover_url, 640)"
-        :alt="item.title"
-        loading="lazy"
-        class="aspect-[16/7] w-full object-cover"
-        @error="onCoverError(item.cover_url!)"
-      >
-      <div
-        v-else
-        class="grid aspect-[16/7] w-full place-items-center bg-gradient-to-br from-neutral-700 via-neutral-800 to-neutral-900 text-2xl font-semibold text-white/75"
-        aria-hidden="true"
-      >{{ item.title.charAt(0) }}</div>
+      <div class="overflow-hidden">
+        <img
+          v-if="item.cover_url && !failedCovers.has(item.cover_url)"
+          :src="thumbUrl(item.cover_url, 640)"
+          :srcset="thumbSrcset(item.cover_url, [480, 768, 1200])"
+          sizes="(max-width: 639px) 100vw, 50vw"
+          :alt="item.title"
+          loading="lazy"
+          class="aspect-[16/7] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
+          @error="onCoverError(item.cover_url!)"
+        >
+        <div
+          v-else
+          class="grid aspect-[16/7] w-full place-items-center bg-gradient-to-br from-neutral-700 via-neutral-800 to-neutral-900 text-2xl font-semibold text-white/75"
+          aria-hidden="true"
+        >{{ item.title.charAt(0) }}</div>
+      </div>
       <div class="flex flex-1 flex-col p-5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="m-0 text-lg font-semibold text-title transition-colors group-hover:text-primary">{{ item.title }}</h2>

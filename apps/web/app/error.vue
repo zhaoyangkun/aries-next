@@ -57,7 +57,7 @@ function goBack() {
         >返回上一页</button>
         <button
           type="button"
-          class="cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98]"
+          class="cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98]"
           @click="goHome"
         >返回首页</button>
       </div>

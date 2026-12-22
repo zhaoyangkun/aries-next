@@ -230,7 +230,7 @@
 
 /* header 常驻通透，滚动后切为高饱和毛玻璃与细微投影 */
 .site-header {
-  @apply sticky top-0 z-20 w-full border-b border-transparent transition-all duration-300;
+  @apply sticky top-0 z-20 w-full border-b border-transparent transition-[background-color,border-color,box-shadow] duration-300;
 }
 
 .site-header.is-scrolled {
@@ -736,7 +736,7 @@
 
 /* 顶栏搜索触发按钮（Raycast / Vercel 风格固定宽度胶囊，点击唤起 SearchPalette） */
 .search-trigger {
-  @apply hidden h-8.5 w-36 shrink-0 items-center gap-2 rounded-full border border-border/80 bg-muted/50 px-3 text-xs text-muted-foreground transition-all hover:border-border hover:bg-muted hover:text-foreground md:inline-flex lg:w-44;
+  @apply hidden h-8.5 w-36 shrink-0 items-center gap-2 rounded-full border border-border/80 bg-muted/50 px-3 text-xs text-muted-foreground transition-[background-color,border-color,color] hover:border-border hover:bg-muted hover:text-foreground md:inline-flex lg:w-44;
 }
 
 .search-trigger-icon {
@@ -941,7 +941,7 @@
 }
 
 .nav-dropdown {
-  @apply pointer-events-none invisible absolute left-0 top-full z-30 mt-1.5 flex min-w-44 origin-top-left translate-y-1.5 scale-[0.98] flex-col gap-0.5 rounded-xl border border-border/80 bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-all duration-150;
+  @apply pointer-events-none invisible absolute left-0 top-full z-30 mt-1.5 flex min-w-44 origin-top-left translate-y-1.5 scale-[0.98] flex-col gap-0.5 rounded-xl border border-border/80 bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-[opacity,transform,visibility] duration-150;
 }
 
 .dark .nav-dropdown {
@@ -1013,9 +1013,10 @@
 }
 
 /* 移动端全屏导航抽屉：z-50 压过 sticky header(20) 与浮动工具栏(40)，
-   低于搜索弹层(60) 与灯箱(60)，Teleport 到 body 末尾，同级的阅读进度条(50) 自然被覆盖 */
+   低于搜索弹层(60) 与灯箱(60)，Teleport 到 body 末尾，同级的阅读进度条(50) 自然被覆盖；
+   移除全屏 backdrop-blur-lg 避免移动端合成层重绘掉帧 */
 .nav-drawer {
-  @apply fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-lg;
+  @apply fixed inset-0 z-50 flex flex-col bg-background/[0.98];
 }
 
 /* 头部对齐 site-header-inner 的宽度与高度，关闭按钮与汉堡位置一致 */
@@ -1199,15 +1200,38 @@
   @apply rounded border border-border/70 bg-muted px-1.5 py-0.5 font-mono text-[0.875em];
 }
 
+/* 代码块双主题变量：亮色清爽纸面、暗色深邃炭黑，集中管理避免色值散落 */
+.article-content {
+  --code-bg: #f8fafc;
+  --code-header-bg: #f1f5f9;
+  --code-border: color-mix(in oklab, var(--border) 85%, transparent);
+  --code-divider: color-mix(in oklab, var(--border) 75%, transparent);
+  --code-fg: #24292e;
+  --code-muted: color-mix(in oklab, var(--muted-foreground) 72%, transparent);
+  --code-lang-bg: rgb(0 0 0 / 0.05);
+}
+
+.dark .article-content {
+  --code-bg: #16181d;
+  --code-header-bg: #1e2128;
+  --code-border: rgb(255 255 255 / 0.1);
+  --code-divider: rgb(255 255 255 / 0.08);
+  --code-fg: #f5f5f5;
+  --code-muted: #737373;
+  --code-lang-bg: rgb(255 255 255 / 0.06);
+}
+
 /* 代码块在亮/暗两套主题下自适应 Shiki 双主题变量（github-light / github-dark） */
 .article-content pre {
-  @apply my-6 overflow-x-auto rounded-xl border border-border/80 bg-[#f8fafc] p-4 text-sm leading-relaxed text-[#24292e];
+  @apply my-6 overflow-x-auto rounded-xl p-4 text-sm leading-relaxed;
+  border: 1px solid var(--code-border);
+  background: var(--code-bg);
+  color: var(--code-fg);
   scrollbar-width: thin;
   scrollbar-color: color-mix(in oklab, var(--muted-foreground) 32%, transparent) transparent;
 }
 
 .dark .article-content pre {
-  @apply border-white/10 bg-[#16181d] text-neutral-100;
   scrollbar-color: rgb(255 255 255 / 0.18) transparent;
 }
 
@@ -1249,24 +1273,23 @@
   @apply h-auto max-w-full;
 }
 
-/* 现代双主题代码窗口：亮色清爽纸面、暗色深邃炭黑 */
+/* 现代双主题代码窗口：色值统一消费上方 --code-* 变量 */
 .article-content .code-window {
-  @apply my-6 overflow-hidden rounded-xl border border-border/85 bg-[#f8fafc] text-sm shadow-xs;
+  @apply my-6 overflow-hidden rounded-xl text-sm shadow-xs;
+  border: 1px solid var(--code-border);
+  background: var(--code-bg);
 }
 
 .dark .article-content .code-window {
-  @apply border-white/10 bg-[#16181d];
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.06),
     0 10px 28px rgb(0 0 0 / 0.36);
 }
 
 .article-content .code-window-header {
-  @apply flex items-center gap-2.5 border-b border-border/75 bg-[#f1f5f9] px-4 py-2.5;
-}
-
-.dark .article-content .code-window-header {
-  @apply border-white/[0.08] bg-[#1e2128];
+  @apply flex items-center gap-2.5 px-4 py-2.5;
+  border-bottom: 1px solid var(--code-divider);
+  background: var(--code-header-bg);
 }
 
 .article-content .code-window-dots {
@@ -1278,11 +1301,12 @@
 }
 
 .article-content .code-window-lang {
-  @apply ml-1 rounded bg-black/[0.05] px-1.5 py-0.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase;
+  @apply ml-1 rounded px-1.5 py-0.5 font-mono text-[11px] tracking-wider text-muted-foreground uppercase;
+  background: var(--code-lang-bg);
 }
 
 .dark .article-content .code-window-lang {
-  @apply bg-white/[0.06] text-neutral-400;
+  @apply text-neutral-400;
 }
 
 .article-content .code-copy {
@@ -1317,11 +1341,9 @@
 .article-content .code-window pre.shiki .line::before {
   counter-increment: shiki-line;
   content: counter(shiki-line);
-  @apply absolute top-0 left-0 w-10 border-r border-border/70 pr-2.5 text-right font-mono text-xs leading-[1.95em] text-muted-foreground/65 select-none;
-}
-
-.dark .article-content .code-window pre.shiki .line::before {
-  @apply border-white/[0.08] text-neutral-500;
+  @apply absolute top-0 left-0 w-10 pr-2.5 text-right font-mono text-xs leading-[1.95em] select-none;
+  border-right: 1px solid var(--code-divider);
+  color: var(--code-muted);
 }
 
 /* 行高亮与 diff 增删行 */
@@ -1381,7 +1403,7 @@
 
 /* 标签 chips：边框 + hover 浮动，参考 xue 的 post-tag 但更简洁（无边框底色，hover 变主题红并上浮） */
 .tag-chip {
-  @apply inline-flex items-baseline gap-1.5 rounded-full border px-3.5 py-1.5 text-sm no-underline transition-all duration-200 hover:-translate-y-0.5 hover:border-primary hover:text-primary hover:shadow-sm motion-reduce:transition-none motion-reduce:transform-none;
+  @apply inline-flex items-baseline gap-1.5 rounded-full border px-3.5 py-1.5 text-sm no-underline transition-[border-color,color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary hover:text-primary hover:shadow-sm motion-reduce:transition-none motion-reduce:transform-none;
 }
 
 .tag-chip-count {
@@ -1395,6 +1417,27 @@
 /* 日志正文：复用文章排版，但时间线卡片内收紧与头部的间距 */
 .journal-content {
   @apply mt-3;
+}
+
+/* 日志评论区展开/收起轻量过渡 */
+.journal-comments-enter-active,
+.journal-comments-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+.journal-comments-enter-from,
+.journal-comments-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journal-comments-enter-active,
+  .journal-comments-leave-active {
+    transition: none;
+  }
 }
 
 /* 评论正文：复用文章排版但全面收紧——评论是短内容，沿用文章的段落/图片间距会显得松散。

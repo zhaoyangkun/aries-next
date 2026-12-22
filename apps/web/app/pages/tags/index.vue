@@ -132,12 +132,12 @@ useCanonical('/tags')
   color: var(--tag-c-dark);
 }
 
-/* 入场交错：transition-delay 按 --i 递增，出现时从下方淡入上浮（客户端路由切换时生效） */
+/* 入场交错：transition-delay 按 --i 递增并封顶，避免标签过多时尾部入场拖延数秒 */
 .tag-cloud-enter-active {
   transition:
-    opacity 0.4s ease,
-    transform 0.4s ease;
-  transition-delay: calc(var(--i) * 30ms);
+    opacity 0.35s ease,
+    transform 0.35s ease;
+  transition-delay: calc(min(var(--i), 15) * 28ms);
 }
 
 .tag-cloud-enter-from {

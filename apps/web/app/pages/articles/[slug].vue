@@ -95,13 +95,16 @@ const showUpdatedAt = computed(() => {
   return new Date(a.updated_at).getTime() - new Date(a.published_at).getTime() > 24 * 60 * 60 * 1000
 })
 
+// 冻结 SSR 与首帧 Hydration 的参考日，避免跨午夜渲染时触发 Hydration 文本差异
+const hydratedDay = useState<number>('article-current-day', () => Math.floor(Date.now() / (24 * 60 * 60 * 1000)))
+
 const outdatedDays = computed(() => {
   const a = article.value
   const threshold = site.value.outdated_notice_days ?? 0
   if (!a || threshold <= 0) return 0
   const baseTime = new Date(a.updated_at || a.published_at || '').getTime()
   if (!Number.isFinite(baseTime)) return 0
-  const days = Math.floor((Date.now() - baseTime) / (24 * 60 * 60 * 1000))
+  const days = hydratedDay.value - Math.floor(baseTime / (24 * 60 * 60 * 1000))
   return days >= threshold ? days : 0
 })
 
@@ -424,7 +427,7 @@ useHead(
               v-for="item in relatedArticles"
               :key="item.slug"
               :to="`/articles/${item.slug}`"
-              class="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border/80 bg-card/60 p-3 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
+              class="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border/80 bg-card/60 p-3 no-underline transition-[border-color,background-color,box-shadow] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
             >
               <div
                 v-if="item.cover_url && !failedRelatedCovers.has(item.cover_url)"
@@ -458,7 +461,7 @@ useHead(
           <NuxtLink
             v-if="article.previous"
             :to="`/articles/${article.previous.slug}`"
-            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
+            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-[border-color,background-color,box-shadow] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
             rel="prev"
           >
             <span class="inline-flex items-center gap-1.5 text-xs tracking-wide text-muted-foreground">
@@ -472,7 +475,7 @@ useHead(
           <NuxtLink
             v-if="article.next"
             :to="`/articles/${article.next.slug}`"
-            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-all duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs sm:col-start-2 sm:items-end sm:text-right"
+            class="group flex min-w-0 flex-col justify-between rounded-xl border border-border/80 bg-card/60 p-5 no-underline transition-[border-color,background-color,box-shadow] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs sm:col-start-2 sm:items-end sm:text-right"
             rel="next"
           >
             <span class="inline-flex items-center gap-1.5 text-xs tracking-wide text-muted-foreground">

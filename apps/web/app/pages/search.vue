@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import type { PublicArticlePage } from '~/composables/usePublicApi'
+import type {
+  PublicArticlePage,
+  PublicCategory,
+  PublicTaxonomyRef,
+} from '~/composables/usePublicApi'
 import { parseKeywords } from '~/utils/highlight'
 
 // 问 AI（SSE）：局部类型，待 @aries/api-client 统一生成后迁移
@@ -29,8 +33,14 @@ const { data, status } = await usePublicApi<PublicArticlePage>(
   '/search',
   { query: { q, page }, watch: [q, page], enabled: hasKeyword },
 )
-// 标签表供结果卡片的标签 chips 查名
+// 分类与标签表供结果卡片查名，保持与首页卡片视觉一致
+const { data: categories } = await usePublicApi<PublicCategory[]>('category-list', '/categories')
 const { resolveTags } = await useTags()
+const categoryMap = computed(() => {
+  const map = new Map<number, PublicTaxonomyRef>()
+  for (const c of categories.value ?? []) map.set(c.id, c)
+  return map
+})
 
 function submit() {
   const value = keyword.value.trim()
@@ -39,14 +49,25 @@ function submit() {
 
 // —— 问 AI：纯客户端交互（点击触发 POST + SSE），不做 SSR 预取 ——
 const mode = ref<SearchMode>(route.query.tab === 'ai' ? 'ask' : 'articles')
-// 支持 /search?q=xxx&tab=ai 直达问 AI（全局搜索弹层 ⌘/Ctrl+Enter 跳转到此）
+const question = ref(route.query.tab === 'ai' ? q.value : '')
+// 支持 /search?q=xxx&tab=ai 直达问 AI，以及切 Tab 时把已有搜索词带入提问框
 watch(
   () => route.query.tab,
   (tab) => {
     mode.value = tab === 'ai' ? 'ask' : 'articles'
   },
 )
-const question = ref('')
+watch(q, (value) => {
+  if (mode.value === 'ask' && value && !question.value.trim()) {
+    question.value = value
+  }
+})
+watch(mode, (next) => {
+  if (next === 'ask' && !question.value.trim()) {
+    const seed = keyword.value.trim() || q.value
+    if (seed) question.value = seed
+  }
+})
 const answer = ref('')
 const sources = ref<AskSource[]>([])
 const asking = ref(false)
@@ -138,10 +159,12 @@ useCanonical('/search')
       aria-label="搜索方式"
     >
       <button
+        id="search-tab-articles"
         type="button"
         role="tab"
+        aria-controls="search-panel-articles"
         :aria-selected="mode === 'articles'"
-        class="cursor-pointer rounded-lg px-3.5 py-1.5 text-sm transition-all"
+        class="cursor-pointer rounded-lg px-3.5 py-1.5 text-sm transition-colors"
         :class="
           mode === 'articles'
             ? 'bg-card font-medium text-title shadow-2xs'
@@ -150,10 +173,12 @@ useCanonical('/search')
         @click="mode = 'articles'"
       >文章</button>
       <button
+        id="search-tab-ask"
         type="button"
         role="tab"
+        aria-controls="search-panel-ask"
         :aria-selected="mode === 'ask'"
-        class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm transition-all"
+        class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-sm transition-colors"
         :class="
           mode === 'ask'
             ? 'bg-card font-medium text-primary shadow-2xs'
@@ -170,7 +195,13 @@ useCanonical('/search')
   </div>
 
   <!-- 问 AI：纯客户端 SSE 交互 -->
-  <section v-if="mode === 'ask'" class="prose-page mt-4" aria-label="问 AI">
+  <section
+    v-if="mode === 'ask'"
+    id="search-panel-ask"
+    role="tabpanel"
+    aria-labelledby="search-tab-ask"
+    class="prose-page mt-4"
+  >
     <form class="flex gap-2" @submit.prevent="submitAsk">
       <input
         v-model="question"
@@ -178,13 +209,13 @@ useCanonical('/search')
         maxlength="200"
         placeholder="用一句话描述你想了解的问题…"
         aria-label="向 AI 提问"
-        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
+        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <button
         v-if="!asking"
         type="submit"
         :disabled="!question.trim()"
-        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
       >提问</button>
       <button
         v-else
@@ -202,7 +233,7 @@ useCanonical('/search')
       <span>正在结合站内文章思考…</span>
     </div>
 
-    <div v-if="answer" class="ai-brief-card mt-6">
+    <div v-if="answer" class="article-callout article-callout--ai mt-6">
       <p class="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-primary">
         <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
@@ -234,7 +265,7 @@ useCanonical('/search')
     </section>
   </section>
 
-  <template v-else>
+  <div v-else id="search-panel-articles" role="tabpanel" aria-labelledby="search-tab-articles">
     <form class="mx-auto mt-4 flex max-w-3xl gap-2" role="search" @submit.prevent="submit">
       <input
         v-model="keyword"
@@ -242,11 +273,11 @@ useCanonical('/search')
         maxlength="100"
         placeholder="输入关键词搜索文章…"
         aria-label="搜索关键词"
-        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-all focus:border-primary focus:ring-3 focus:ring-primary/15"
+        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
       <button
         type="submit"
-        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-all hover:opacity-90 active:scale-[0.98]"
+        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98]"
       >搜索</button>
     </form>
 
@@ -279,6 +310,7 @@ useCanonical('/search')
             v-for="article in data.items"
             :key="article.id"
             :article="article"
+            :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
             :tags="resolveTags(article.tag_ids)"
             :keywords="keywords"
           />
@@ -286,5 +318,5 @@ useCanonical('/search')
         </section>
       </div>
     </div>
-  </template>
+  </div>
 </template>

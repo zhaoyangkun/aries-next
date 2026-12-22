@@ -26,7 +26,7 @@ useCanonical('/categories')
       v-for="category in categories"
       :key="category.id"
       :to="`/categories/${category.slug}`"
-      class="group flex flex-col justify-between rounded-xl border border-border/80 bg-card p-5 no-underline shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
+      class="group flex flex-col justify-between rounded-xl border border-border/80 bg-card p-5 no-underline shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
     >
       <div>
         <div class="flex items-center justify-between gap-2">

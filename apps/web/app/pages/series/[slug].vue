@@ -49,7 +49,7 @@ useCanonical(computed(() => `/series/${slug.value}`))
     <li v-for="(article, index) in series.articles" :key="article.slug">
       <NuxtLink
         :to="`/articles/${article.slug}`"
-        class="group flex items-start gap-4 rounded-xl border border-border/80 bg-card p-4 no-underline shadow-xs transition-all hover:border-primary/40 hover:shadow-sm"
+        class="group flex items-start gap-4 rounded-xl border border-border/80 bg-card p-4 no-underline shadow-xs transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-sm"
       >
         <span class="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-sm font-semibold text-primary tabular-nums">
           {{ index + 1 }}
