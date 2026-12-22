@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 隐私友好阅读趋势、热门文章、来源域名与搜索热词/零结果词看板卡片。 */
-import { BarChart3Icon, ExternalLinkIcon, SearchXIcon, TrendingUpIcon } from '@lucide/vue'
+import { BarChart3Icon, ExternalLinkIcon, RotateCwIcon, SearchXIcon, TrendingUpIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -101,12 +101,14 @@ const peakDay = computed(() => {
           <Button
             size="sm"
             :variant="chartMode === 'area' ? 'default' : 'ghost'"
+            :aria-pressed="chartMode === 'area'"
             class="h-7 px-2.5 text-xs"
             @click="chartMode = 'area'"
           >面积图</Button>
           <Button
             size="sm"
             :variant="chartMode === 'bar' ? 'default' : 'ghost'"
+            :aria-pressed="chartMode === 'bar'"
             class="h-7 px-2.5 text-xs"
             @click="chartMode = 'bar'"
           >柱状图</Button>
@@ -117,6 +119,7 @@ const peakDay = computed(() => {
             :key="opt"
             size="sm"
             :variant="days === opt ? 'default' : 'ghost'"
+            :aria-pressed="days === opt"
             class="h-7 px-2.5 text-xs"
             @click="days = opt"
           >近 {{ opt }} 天</Button>
@@ -130,7 +133,13 @@ const peakDay = computed(() => {
           <Skeleton v-for="i in 4" :key="i" class="h-28 w-full rounded-lg" />
         </div>
       </div>
-      <div v-else-if="!overview" class="py-8 text-center text-sm text-muted-foreground">暂无法加载分析数据</div>
+      <div v-else-if="!overview" class="flex flex-col items-center justify-center gap-3 py-8 text-center">
+        <p class="text-sm text-muted-foreground">暂无法加载分析数据</p>
+        <Button variant="outline" size="sm" class="h-8 gap-1.5 text-xs" @click="load">
+          <RotateCwIcon :stroke-width="1.75" class="size-3.5" />
+          重试
+        </Button>
+      </div>
       <template v-else>
         <!-- 每日阅读趋势交互图表 -->
         <div class="space-y-2.5">

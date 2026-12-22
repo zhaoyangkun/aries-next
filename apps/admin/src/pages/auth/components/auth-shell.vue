@@ -155,7 +155,7 @@ const previewBars = [34, 52, 44, 68, 58, 76, 62, 88, 72, 94, 81, 100] as const
                 <span
                   v-for="(height, index) in previewBars"
                   :key="index"
-                  class="w-1.5 rounded-t-sm transition-all"
+                  class="w-1.5 rounded-t-sm"
                   :class="index >= previewBars.length - 3 ? 'bg-primary' : 'bg-primary/25'"
                   :style="{ height: `${height}%` }"
                 />

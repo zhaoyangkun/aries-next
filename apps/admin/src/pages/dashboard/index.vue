@@ -5,6 +5,7 @@ import dayjs from 'dayjs'
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
+  CheckIcon,
   FileTextIcon,
   ImageIcon,
   LoaderCircleIcon,
@@ -15,6 +16,7 @@ import {
   Trash2Icon,
   TrendingUpIcon,
   WaypointsIcon,
+  XIcon,
 } from '@lucide/vue'
 import { toast } from 'vue-sonner'
 import { Badge } from '@/components/ui/badge'
@@ -24,6 +26,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { BasicPage } from '@/components/global-layout'
 import { articlesApi, type AdminArticle } from '@/modules/articles/api/articles'
 import { useSessionStore } from '@/modules/auth/stores/session'
+import { commentsApi } from '@/modules/comments/api/comments'
 import { mediaApi } from '@/modules/media/api/media'
 import { dashboardApi, type FailedJob } from '@/modules/dashboard/api/dashboard'
 import {
@@ -113,6 +116,36 @@ const metrics = computed(() => {
 
 const session = useSessionStore()
 const canManageJobs = computed(() => session.hasPermission('settings:manage'))
+const canModerateComments = computed(() => session.hasPermission('comments:moderate'))
+
+const moderatingCommentActions = ref<Record<number, 'approved' | 'rejected'>>({})
+
+async function handleModerateComment(commentId: number, status: 'approved' | 'rejected') {
+  if (moderatingCommentActions.value[commentId])
+    return
+  moderatingCommentActions.value = { ...moderatingCommentActions.value, [commentId]: status }
+  try {
+    await commentsApi.changeStatus(commentId, status)
+    if (dashboard.value) {
+      dashboard.value = {
+        ...dashboard.value,
+        comments: {
+          ...dashboard.value.comments,
+          pending: Math.max(0, dashboard.value.comments.pending - 1),
+        },
+        recent_pending_comments: dashboard.value.recent_pending_comments.filter(item => item.id !== commentId),
+      }
+    }
+    toast.success(status === 'approved' ? '评论已审核通过' : '评论已驳回')
+  }
+  catch (e) {
+    toast.error(getApiError(e, status === 'approved' ? '通过评论失败' : '驳回评论失败'))
+  }
+  finally {
+    const { [commentId]: _, ...rest } = moderatingCommentActions.value
+    moderatingCommentActions.value = rest
+  }
+}
 
 const retryingJobIds = ref<Set<number>>(new Set())
 const pendingDismissJob = ref<FailedJob | null>(null)
@@ -369,8 +402,34 @@ onMounted(async () => {
                   <p class="mt-0.5 truncate text-xs text-muted-foreground">{{ comment.content_markdown }}</p>
                 </div>
               </div>
-              <div class="flex shrink-0 items-center gap-2">
-                <span class="text-xs tabular-nums text-muted-foreground">{{ formatTime(comment.created_at) }}</span>
+              <div class="flex shrink-0 items-center gap-1.5">
+                <span class="hidden text-xs tabular-nums text-muted-foreground sm:inline">{{ formatTime(comment.created_at) }}</span>
+                <template v-if="canModerateComments">
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    class="size-7 text-success hover:border-success/40 hover:bg-success/10 hover:text-success"
+                    title="通过评论"
+                    :aria-label="`通过 ${comment.author_name} 的评论`"
+                    :disabled="Boolean(moderatingCommentActions[comment.id])"
+                    @click="handleModerateComment(comment.id, 'approved')"
+                  >
+                    <LoaderCircleIcon v-if="moderatingCommentActions[comment.id] === 'approved'" class="size-3.5 animate-spin" />
+                    <CheckIcon v-else :stroke-width="2" class="size-3.5" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    class="size-7 text-muted-foreground hover:border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                    title="驳回评论"
+                    :aria-label="`驳回 ${comment.author_name} 的评论`"
+                    :disabled="Boolean(moderatingCommentActions[comment.id])"
+                    @click="handleModerateComment(comment.id, 'rejected')"
+                  >
+                    <LoaderCircleIcon v-if="moderatingCommentActions[comment.id] === 'rejected'" class="size-3.5 animate-spin" />
+                    <XIcon v-else :stroke-width="2" class="size-3.5" />
+                  </Button>
+                </template>
                 <Button variant="outline" size="sm" class="h-7 px-2.5 text-xs" as-child>
                   <RouterLink to="/comments?status=pending">去处理</RouterLink>
                 </Button>

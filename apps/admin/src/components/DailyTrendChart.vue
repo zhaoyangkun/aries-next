@@ -26,8 +26,32 @@ const gradientId = useId()
 const containerRef = ref<HTMLElement | null>(null)
 const containerWidth = ref(640)
 const hoveredIndex = ref<number | null>(null)
+const pinnedIndex = ref<number | null>(null)
+const activeIndex = computed(() => hoveredIndex.value ?? pinnedIndex.value)
 
 let resizeObserver: ResizeObserver | null = null
+
+function onOutsidePointerDown(event: PointerEvent) {
+  const el = containerRef.value
+  if (el && event.target instanceof Node && !el.contains(event.target)) {
+    pinnedIndex.value = null
+  }
+}
+
+watch(pinnedIndex, (value) => {
+  if (value !== null) {
+    document.addEventListener('pointerdown', onOutsidePointerDown)
+  }
+  else {
+    document.removeEventListener('pointerdown', onOutsidePointerDown)
+  }
+})
+
+// 切换统计区间（7/30/90 天）时清空悬停与锁定下标，防止越界
+watch(() => props.points, () => {
+  hoveredIndex.value = null
+  pinnedIndex.value = null
+})
 
 onMounted(() => {
   const el = containerRef.value
@@ -44,6 +68,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
+  document.removeEventListener('pointerdown', onOutsidePointerDown)
 })
 
 const PADDING = { top: 16, right: 16, bottom: 30, left: 40 }
@@ -96,7 +121,7 @@ const xLabelIndices = computed(() => {
 })
 
 const activeItem = computed(() => {
-  const idx = hoveredIndex.value
+  const idx = activeIndex.value
   if (idx === null) return null
   return screenPoints.value[idx] ?? null
 })
@@ -125,12 +150,12 @@ const tooltipStyle = computed(() => {
   }
 })
 
-function onPointerMove(event: PointerEvent) {
+function findNearestPointIndex(clientX: number): number | null {
   const el = containerRef.value
   const pts = screenPoints.value
-  if (!el || pts.length === 0) return
+  if (!el || pts.length === 0) return null
   const rect = el.getBoundingClientRect()
-  const relX = event.clientX - rect.left
+  const relX = clientX - rect.left
   let nearest = 0
   let bestDist = Infinity
   for (let i = 0; i < pts.length; i++) {
@@ -140,11 +165,30 @@ function onPointerMove(event: PointerEvent) {
       nearest = i
     }
   }
-  hoveredIndex.value = nearest
+  return nearest
+}
+
+function onPointerMove(event: PointerEvent) {
+  // 触屏走轻点锁定 tooltip，避免与纵向滚动手势冲突
+  if (event.pointerType === 'touch') return
+  const nearest = findNearestPointIndex(event.clientX)
+  if (nearest !== null) hoveredIndex.value = nearest
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (event.pointerType !== 'touch') return
+  const nearest = findNearestPointIndex(event.clientX)
+  if (nearest === null) return
+  pinnedIndex.value = pinnedIndex.value === nearest ? null : nearest
 }
 
 function onPointerLeave() {
   hoveredIndex.value = null
+}
+
+function onBlur() {
+  hoveredIndex.value = null
+  pinnedIndex.value = null
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -152,14 +196,17 @@ function onKeydown(event: KeyboardEvent) {
   if (len === 0) return
   if (event.key === 'ArrowRight') {
     event.preventDefault()
-    hoveredIndex.value = hoveredIndex.value === null ? 0 : Math.min(len - 1, hoveredIndex.value + 1)
+    pinnedIndex.value = null
+    hoveredIndex.value = activeIndex.value === null ? 0 : Math.min(len - 1, activeIndex.value + 1)
   }
   else if (event.key === 'ArrowLeft') {
     event.preventDefault()
-    hoveredIndex.value = hoveredIndex.value === null ? len - 1 : Math.max(0, hoveredIndex.value - 1)
+    pinnedIndex.value = null
+    hoveredIndex.value = activeIndex.value === null ? len - 1 : Math.max(0, activeIndex.value - 1)
   }
   else if (event.key === 'Escape') {
     hoveredIndex.value = null
+    pinnedIndex.value = null
   }
 }
 
@@ -174,10 +221,11 @@ const totalViews = computed(() => props.points.reduce((sum, p) => sum + p.views,
     tabindex="0"
     role="img"
     :aria-label="`每日阅读趋势图，共 ${points.length} 天，累计 ${totalViews} 次阅读，峰值 ${maxRawViews} 次`"
+    @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
     @pointerleave="onPointerLeave"
     @keydown="onKeydown"
-    @blur="onPointerLeave"
+    @blur="onBlur"
   >
     <div v-if="points.length === 0" class="grid h-full place-items-center text-xs text-muted-foreground">
       区间内暂无趋势数据
@@ -265,7 +313,7 @@ const totalViews = computed(() => props.points.reduce((sum, p) => sum + p.views,
           :height="item.point.views > 0 ? Math.max(2, baselineY - item.y) : 1.5"
           rx="3"
           fill="var(--primary)"
-          :fill-opacity="hoveredIndex === null ? 0.78 : hoveredIndex === item.index ? 1 : 0.35"
+          :fill-opacity="activeIndex === null ? 0.78 : activeIndex === item.index ? 1 : 0.35"
           class="transition-opacity duration-150"
         />
       </template>

@@ -94,7 +94,7 @@ async function submit() {
       </PasswordField>
       <FieldMessage :message="serverError" error variant="alert" />
       <Button
-        class="group h-10 w-full gap-1.5 font-medium shadow-sm shadow-primary/20 transition-all hover:shadow-md hover:shadow-primary/25"
+        class="group h-10 w-full gap-1.5 font-medium shadow-sm shadow-primary/20 transition-shadow hover:shadow-md hover:shadow-primary/25"
         type="submit"
         :disabled="loading"
       >
