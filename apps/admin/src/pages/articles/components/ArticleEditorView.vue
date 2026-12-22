@@ -870,7 +870,7 @@ function formatRevisionTime(value: string) {
 <template>
   <div class="flex min-h-[calc(100dvh-7.5rem)] flex-col">
     <!-- 顶部粘性操作栏：-mx-4 px-4 贴满内容区边缘，防止滚动正文从两侧缝隙透出 -->
-    <header class="sticky top-14 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/90 px-4 py-2.5 backdrop-blur-md supports-[backdrop-filter]:bg-background/80">
+    <header class="sticky top-14 z-10 -mx-4 flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/95 px-4 py-2.5 md:bg-background/90 md:backdrop-blur-sm">
       <div class="flex min-w-0 items-center gap-2.5">
         <Button variant="ghost" size="sm" class="h-8 gap-1 px-2" @click="goBack">
           <ArrowLeftIcon class="size-4" />

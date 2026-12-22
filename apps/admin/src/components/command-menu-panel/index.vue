@@ -12,6 +12,8 @@ import CommandChangeTheme from './command-change-theme.vue'
 import CommandToPage from './command-to-page.vue'
 
 const open = shallowRef(false)
+// 首次打开前不挂载命令面板 Dialog 与列表项，减少所有后台页面的初始组件树开销。
+const hasOpened = shallowRef(false)
 
 useEventListener('keydown', (event: KeyboardEvent) => {
   if (event.key === 'k' && (event.metaKey || event.ctrlKey)) {
@@ -21,6 +23,7 @@ useEventListener('keydown', (event: KeyboardEvent) => {
 })
 
 function handleOpenChange() {
+  hasOpened.value = true
   open.value = !open.value
 }
 
@@ -53,7 +56,7 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
       <SearchIcon :stroke-width="1.75" />
     </Button>
 
-    <CommandDialog v-model:open="open">
+    <CommandDialog v-if="hasOpened" v-model:open="open">
       <CommandInput placeholder="输入命令或搜索菜单…" />
       <CommandList>
         <CommandEmpty>

@@ -25,15 +25,17 @@ function normalizePath(path?: string): string {
   return path.replace(/\/+$/, '')
 }
 
+const activePath = computed(() => normalizePath(route.path))
+
 function isCollapsed(menu: NavItem): boolean {
-  const pathname = normalizePath(route.path)
+  const pathname = activePath.value
   if (menu.url && normalizePath(menu.url) === pathname)
     return true
   return !!menu.items?.some(item => item.url && normalizePath(item.url) === pathname)
 }
 
 function isActive(menu: NavItem): boolean {
-  const pathname = normalizePath(route.path)
+  const pathname = activePath.value
   if (menu.url) {
     return pathname === normalizePath(menu.url)
   }

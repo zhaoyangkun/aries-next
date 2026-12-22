@@ -13,7 +13,7 @@ defineProps<LayoutHeaderProps>()
     :class="cn(
       'flex flex-col justify-between gap-3 py-2 md:flex-row md:items-center',
       sticky
-        ? 'sticky top-14 z-10 -mx-4 border-b border-border/80 bg-background/90 px-4 py-3 backdrop-blur-md supports-[backdrop-filter]:bg-background/80'
+        ? 'sticky top-14 z-10 -mx-4 border-b border-border/80 bg-background/95 px-4 py-3 md:bg-background/90 md:backdrop-blur-sm'
         : '',
     )"
   >

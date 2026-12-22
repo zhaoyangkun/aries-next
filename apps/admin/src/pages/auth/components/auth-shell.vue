@@ -217,7 +217,7 @@ const previewBars = [34, 52, 44, 68, 58, 76, 62, 88, 72, 94, 81, 100] as const
         class="auth-rise relative z-10 mx-auto my-8 w-full"
         :class="wide ? 'max-w-[460px]' : 'max-w-[380px]'"
       >
-        <div class="rounded-2xl border border-border/75 bg-card/90 p-6 shadow-xl shadow-black/[0.04] backdrop-blur-md dark:shadow-black/30 sm:p-8 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none">
+        <div class="rounded-2xl border border-border/75 bg-card/95 p-6 shadow-xl shadow-black/[0.04] dark:shadow-black/30 sm:p-8 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
           <div class="mb-7 space-y-2 text-center lg:text-left">
             <slot name="eyebrow" />
             <h1 class="text-2xl font-semibold tracking-tight text-foreground sm:text-[1.65rem]">

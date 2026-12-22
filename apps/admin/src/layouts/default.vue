@@ -1,6 +1,5 @@
 <script setup lang="ts">
 /** 默认布局：侧边栏 + 顶栏（面包屑/命令搜索/外观操作）+ 多页签栏 + 主内容区。 */
-import { Motion } from 'motion-v'
 import { useCookies } from '@vueuse/integrations/useCookies'
 import { ChevronRightIcon, ExternalLinkIcon } from '@lucide/vue'
 import { storeToRefs } from 'pinia'
@@ -36,7 +35,7 @@ const breadcrumbs = computed(() => resolveNavRoute(route.path, route.meta.title)
     <AppSidebar />
     <SidebarInset class="w-full max-w-full peer-data-[state=collapsed]:w-[calc(100%-var(--sidebar-width-icon)-1rem)] peer-data-[state=expanded]:w-[calc(100%-var(--sidebar-width))]">
       <header
-        class="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2.5 border-b border-border/80 bg-background/90 px-4 backdrop-blur-md transition-[width,height] ease-linear supports-[backdrop-filter]:bg-background/80 sm:gap-3"
+        class="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2.5 border-b border-border/80 bg-background/95 px-4 sm:gap-3 md:bg-background/85 md:backdrop-blur-sm"
       >
         <SidebarTrigger class="-ml-1" />
         <Separator orientation="vertical" class="h-4" />
@@ -88,14 +87,9 @@ const breadcrumbs = computed(() => resolveNavRoute(route.path, route.meta.title)
         )"
       >
         <router-view v-slot="{ Component, route: currentRoute }">
-          <Motion
-            :key="currentRoute.path"
-            :initial="{ opacity: 0.55 }"
-            :animate="{ opacity: 1 }"
-            :transition="{ duration: 0.18, ease: 'easeOut' }"
-          >
+          <div :key="currentRoute.path" class="aries-route-fade">
             <component :is="Component" />
-          </Motion>
+          </div>
         </router-view>
       </main>
     </SidebarInset>

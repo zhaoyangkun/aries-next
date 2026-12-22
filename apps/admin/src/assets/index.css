@@ -361,3 +361,179 @@
     -webkit-text-fill-color: currentColor;
   }
 }
+
+/* 抽屉与遮罩纯 GPU 合成动画：替代 tw-animate-css 的通用 enter/exit 与 500ms transition，
+   避免移动端同时触发 transform/opacity/transition 竞争与掉帧。 */
+@keyframes aries-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aries-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes aries-sheet-in-left {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-out-left {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-in-right {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-out-right {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-in-top {
+  from {
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-out-top {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -100%, 0);
+  }
+}
+
+@keyframes aries-sheet-in-bottom {
+  from {
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes aries-sheet-out-bottom {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.aries-sheet-overlay {
+  will-change: opacity;
+}
+.aries-sheet-overlay[data-state='open'] {
+  animation: aries-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aries-sheet-overlay[data-state='closed'] {
+  animation: aries-fade-out 160ms ease-in forwards;
+  pointer-events: none;
+}
+
+.aries-sheet-content {
+  contain: layout style paint;
+  will-change: transform;
+}
+.aries-sheet-content[data-side='left'][data-state='open'] {
+  animation: aries-sheet-in-left 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aries-sheet-content[data-side='left'][data-state='closed'] {
+  animation: aries-sheet-out-left 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+.aries-sheet-content[data-side='right'][data-state='open'] {
+  animation: aries-sheet-in-right 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aries-sheet-content[data-side='right'][data-state='closed'] {
+  animation: aries-sheet-out-right 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+.aries-sheet-content[data-side='top'][data-state='open'] {
+  animation: aries-sheet-in-top 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aries-sheet-content[data-side='top'][data-state='closed'] {
+  animation: aries-sheet-out-top 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+.aries-sheet-content[data-side='bottom'][data-state='open'] {
+  animation: aries-sheet-in-bottom 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.aries-sheet-content[data-side='bottom'][data-state='closed'] {
+  animation: aries-sheet-out-bottom 180ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  pointer-events: none;
+}
+
+/* 路由淡入与仪表盘 KPI 入场：纯 CSS 合成层动画，替代 motion-v 降低首屏 JS 体积。 */
+@keyframes aries-route-fade {
+  from {
+    opacity: 0.6;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aries-kpi-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.aries-route-fade {
+  animation: aries-route-fade 160ms ease-out both;
+}
+
+.aries-kpi-rise {
+  animation: aries-kpi-rise 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aries-sheet-overlay[data-state='open'],
+  .aries-sheet-overlay[data-state='closed'],
+  .aries-sheet-content[data-state='open'],
+  .aries-sheet-content[data-state='closed'],
+  .aries-route-fade,
+  .aries-kpi-rise {
+    animation: none;
+  }
+}

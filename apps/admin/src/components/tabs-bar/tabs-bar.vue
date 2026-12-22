@@ -32,10 +32,6 @@ function isActive(tab: PageTab) {
   return route.path === tab.path
 }
 
-function tabIcon(path: string) {
-  return resolveNavRoute(path).icon
-}
-
 function go(tab: PageTab) {
   if (!isActive(tab))
     router.push(tab.path)
@@ -62,18 +58,23 @@ function closeAll() {
 
 const otherClosable = computed(() => tabs.value.some(tab => tab.closable && tab.path !== route.path))
 const anyClosable = computed(() => tabs.value.some(tab => tab.closable))
+// 缓存每个页签对应的图标组件，避免渲染期间重复调用 resolveNavRoute。
+const displayTabs = computed(() => tabs.value.map(tab => ({
+  tab,
+  icon: resolveNavRoute(tab.path).icon,
+})))
 </script>
 
 <template>
   <div class="flex h-10 shrink-0 items-center gap-1.5 border-b border-border/80 bg-muted/35 px-3" aria-label="页面标签">
     <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1" role="tablist">
       <div
-        v-for="tab in tabs"
+        v-for="{ tab, icon } in displayTabs"
         :key="tab.path"
         role="tab"
         tabindex="0"
         :aria-selected="isActive(tab)"
-        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+        class="group flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors outline-none select-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
         :class="isActive(tab)
           ? 'border-border/80 bg-background font-medium text-foreground shadow-2xs'
           : 'border-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground'"
@@ -83,8 +84,8 @@ const anyClosable = computed(() => tabs.value.some(tab => tab.closable))
         @auxclick.middle.prevent="tab.closable && closeTab(tab)"
       >
         <component
-          :is="tabIcon(tab.path)"
-          v-if="tabIcon(tab.path)"
+          :is="icon"
+          v-if="icon"
           :stroke-width="1.75"
           class="size-3.5 shrink-0"
           :class="isActive(tab) ? 'text-primary' : 'text-muted-foreground/75'"
@@ -93,7 +94,7 @@ const anyClosable = computed(() => tabs.value.some(tab => tab.closable))
         <button
           v-if="tab.closable"
           type="button"
-          class="-mr-1 rounded-sm p-0.5 transition-all hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          class="-mr-1 rounded-sm p-0.5 transition-[background-color,opacity] hover:bg-muted sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
           :class="isActive(tab) ? 'opacity-65 sm:opacity-65 hover:opacity-100' : 'opacity-40 sm:opacity-0'"
           :aria-label="`关闭标签：${tab.title}`"
           @click.stop="closeTab(tab)"

@@ -24,7 +24,8 @@ const delegatedProps = reactiveOmit(props, "tooltip")
 </script>
 
 <template>
-  <SidebarMenuButtonChild v-if="!tooltip" v-bind="{ ...delegatedProps, ...$attrs }">
+  <!-- 移动端与桌面展开态不展示 Tooltip，跳过挂载 Reka UI Tooltip 子树以降低抽屉弹出开销 -->
+  <SidebarMenuButtonChild v-if="!tooltip || isMobile || state !== 'collapsed'" v-bind="{ ...delegatedProps, ...$attrs }">
     <slot />
   </SidebarMenuButtonChild>
 
@@ -37,7 +38,6 @@ const delegatedProps = reactiveOmit(props, "tooltip")
     <TooltipContent
       side="right"
       align="center"
-      :hidden="state !== 'collapsed' || isMobile"
     >
       <template v-if="typeof tooltip === 'string'">
         {{ tooltip }}
