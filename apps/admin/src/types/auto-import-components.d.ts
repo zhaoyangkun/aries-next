@@ -37,6 +37,7 @@ declare module 'vue' {
     GlobalLayoutTwoCol: typeof import('./../components/global-layout/two-col.vue')['default']
     GlobalLayoutTwoColAside: typeof import('./../components/global-layout/two-col-aside.vue')['default']
     Loading: typeof import('./../components/loading.vue')['default']
+    RouteProgressBar: typeof import('./../components/RouteProgressBar.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SortSelect: typeof import('./../components/sort-select/sort-select.vue')['default']
