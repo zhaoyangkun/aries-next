@@ -22,8 +22,8 @@ use crate::security::secrets_equal;
 use crate::state::AppState;
 
 use super::{
-    CACHE_AGGREGATE, CACHE_ARTICLE, CACHE_NO_STORE, client_fingerprint, json_with_cache,
-    reject_out_of_range_page,
+    CACHE_AGGREGATE, CACHE_ARTICLE, CACHE_NO_STORE, ClientPeer, client_fingerprint_with_peer,
+    json_with_cache, rate_limit_ip, reject_out_of_range_page,
 };
 
 /// 访问密码解锁 Cookie 有效期：短于 Session，降低凭据外泄后的暴露窗口。
@@ -249,6 +249,9 @@ pub struct PublicArticleDetail {
 struct UnlockRequest {
     /// 访问密码。
     password: String,
+    /// 可选人机验证 token（启用 `article_unlock` 作用域时必填）。
+    #[serde(default)]
+    captcha_token: Option<String>,
 }
 
 /// 解锁成功响应：`Set-Cookie` 同时携带访问凭据。
@@ -792,11 +795,12 @@ const PREVIEW_RATE_WINDOW: Duration = Duration::from_secs(60);
 async fn get_preview_article(
     State(state): State<AppState>,
     Path(token): Path<String>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     use sha2::{Digest, Sha256};
 
-    let fingerprint = format!("preview|{}", client_fingerprint(&headers));
+    let fingerprint = format!("preview|{}", rate_limit_ip(&headers, peer.as_ref()));
     let decision = state
         .rate_limiter
         .check(&fingerprint, PREVIEW_RATE_LIMIT, PREVIEW_RATE_WINDOW);
@@ -869,6 +873,7 @@ async fn get_preview_article(
 async fn get_article_reactions(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     use sha2::{Digest, Sha256};
@@ -880,7 +885,7 @@ async fn get_article_reactions(
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
     let fp = format!(
         "{:x}",
-        Sha256::digest(client_fingerprint(&headers).as_bytes())
+        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
     );
     let snapshot = state.content.get_article_reactions(article.id, &fp).await?;
     Ok(json_with_cache(
@@ -906,12 +911,13 @@ async fn get_article_reactions(
 async fn toggle_article_reaction(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<ToggleReactionRequest>,
 ) -> Result<Response, ApiError> {
     use sha2::{Digest, Sha256};
 
-    let rate_key = format!("reaction|{}", client_fingerprint(&headers));
+    let rate_key = format!("reaction|{}", rate_limit_ip(&headers, peer.as_ref()));
     let decision = state
         .rate_limiter
         .check(&rate_key, 30, Duration::from_secs(60));
@@ -932,7 +938,7 @@ async fn toggle_article_reaction(
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
     let fp = format!(
         "{:x}",
-        Sha256::digest(client_fingerprint(&headers).as_bytes())
+        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
     );
     let snapshot = state
         .content
@@ -993,6 +999,9 @@ impl From<aries_core::retrieval::RelatedArticle> for RelatedArticleResponse {
 struct AskRequest {
     /// 用户问题，1–300 字符。
     question: String,
+    /// 可选人机验证 token（启用 `search_ask` 作用域时必填）。
+    #[serde(default)]
+    captcha_token: Option<String>,
 }
 
 /// 对话式搜索引用的来源文章。
@@ -1143,6 +1152,7 @@ impl AskOut {
 )]
 async fn search_ask(
     State(state): State<AppState>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<AskRequest>,
 ) -> Result<Response, ApiError> {
@@ -1160,19 +1170,26 @@ async fn search_ask(
             "AI retrieval is not enabled",
         ));
     }
-    // 限流先于 Provider 调用：匿名端点按客户端指纹计数，避免被刷 Token 费用。
-    let fingerprint = client_fingerprint(&headers);
-    for (limit, window) in [
-        (ASK_RATE_LIMIT_PER_MINUTE, ASK_RATE_WINDOW),
-        (ASK_RATE_LIMIT_PER_DAY, ASK_DAY_WINDOW),
+    // 限流先于 Captcha 与 Provider 调用；分钟与天窗口使用独立 key，防止短窗口提前裁剪天窗口计数。
+    let ip = rate_limit_ip(&headers, peer.as_ref());
+    for (prefix, limit, window) in [
+        ("ai-ask:min", ASK_RATE_LIMIT_PER_MINUTE, ASK_RATE_WINDOW),
+        ("ai-ask:day", ASK_RATE_LIMIT_PER_DAY, ASK_DAY_WINDOW),
     ] {
         let decision = state
             .rate_limiter
-            .check(&format!("ai-ask:{fingerprint}"), limit, window);
+            .check(&format!("{prefix}:{ip}"), limit, window);
         if !decision.allowed() {
             return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
         }
     }
+    super::captcha::verify_captcha_if_required(
+        &state,
+        "search_ask",
+        request.captcha_token.as_deref(),
+        Some(&ip),
+    )
+    .await?;
 
     // 检索：配置 embedding 时取向量近邻内容块；未配置时降级为关键词搜索命中文章摘要。
     let (context, sources) = if settings.is_embedding_configured() {
@@ -1389,6 +1406,7 @@ fn neighbor_ref(neighbors: &ArticleNeighbors, previous: bool) -> Option<Neighbor
 async fn unlock_article(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<UnlockRequest>,
 ) -> Result<Response, ApiError> {
@@ -1398,18 +1416,22 @@ async fn unlock_article(
         .await?
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
 
-    // 限流在密码校验之前：错误与正确尝试都计数，避免通过响应差异探测限流边界。
-    let rate_key = format!(
-        "article-access:{}:{}",
-        article.id,
-        client_fingerprint(&headers)
-    );
+    // 限流在 Captcha 与密码校验之前：使用纯 IP 维度，防换 UA 爆破。
+    let ip = rate_limit_ip(&headers, peer.as_ref());
+    let rate_key = format!("article-access:{}:{ip}", article.id);
     let decision = state
         .rate_limiter
         .check(&rate_key, ACCESS_RATE_LIMIT, ACCESS_RATE_WINDOW);
     if !decision.allowed() {
         return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
     }
+    super::captcha::verify_captcha_if_required(
+        &state,
+        "article_unlock",
+        request.captcha_token.as_deref(),
+        Some(&ip),
+    )
+    .await?;
 
     let Some(password_hash) = state.content.article_password_hash(article.id).await? else {
         return Err(ApiError::bad_request(
@@ -1477,6 +1499,7 @@ struct ArticleViewResponse {
 async fn record_article_view(
     State(state): State<AppState>,
     Path(slug): Path<String>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let article = state
@@ -1484,11 +1507,11 @@ async fn record_article_view(
         .find_published_article_by_slug(&slug)
         .await?
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
-    // 窗口内重复访问直接返回当前计数，不落库。
+    // 窗口内重复访问直接返回当前计数，不落库（纯 IP 维度防换 UA 刷阅读量）。
     let dedup_key = format!(
         "article-view:{}:{}",
         article.id,
-        client_fingerprint(&headers)
+        rate_limit_ip(&headers, peer.as_ref())
     );
     let count = if state
         .rate_limiter

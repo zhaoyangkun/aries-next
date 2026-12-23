@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 可插拔人机验证组件：未启用对应作用域时不渲染、不加载任何第三方脚本。 */
 const props = defineProps<{
-  scope: 'comment' | 'link_apply'
+  scope: 'comment' | 'link_apply' | 'article_unlock' | 'search_ask'
 }>()
 
 const token = defineModel<string>({ default: '' })
@@ -10,7 +10,7 @@ const site = await useSite()
 const config = computed(() => {
   const c = site.value.captcha
   if (!c || c.provider === 'none') return null
-  if (c.scopes.length > 0 && !c.scopes.includes(props.scope)) return null
+  if (!c.scopes || c.scopes.length === 0 || !c.scopes.includes(props.scope)) return null
   return c
 })
 
@@ -18,6 +18,17 @@ const solving = ref(false)
 const solved = ref(false)
 const errorText = ref('')
 const turnstileEl = ref<HTMLElement | null>(null)
+let turnstileWidgetId: string | null = null
+
+interface TurnstileGlobal {
+  render: (el: HTMLElement, opts: Record<string, unknown>) => string
+  reset: (widgetId?: string) => void
+  remove: (widgetId?: string) => void
+}
+
+function getTurnstile(): TurnstileGlobal | undefined {
+  return (window as unknown as { turnstile?: TurnstileGlobal }).turnstile
+}
 
 // Altcha：纯浏览器 Web Crypto SHA-256 求解，零第三方依赖
 async function solveAltcha() {
@@ -71,6 +82,9 @@ function reset() {
   token.value = ''
   solved.value = false
   errorText.value = ''
+  if (import.meta.client && config.value?.provider === 'turnstile' && turnstileWidgetId !== null) {
+    getTurnstile()?.reset(turnstileWidgetId)
+  }
 }
 
 defineExpose({ required: computed(() => Boolean(config.value)), reset })
@@ -78,24 +92,28 @@ defineExpose({ required: computed(() => Boolean(config.value)), reset })
 // Turnstile：仅在启用且客户端挂载时按需加载 script
 onMounted(() => {
   if (config.value?.provider !== 'turnstile' || !config.value.site_key) return
-  const w = window as unknown as {
-    turnstile?: { render: (el: HTMLElement, opts: Record<string, unknown>) => void }
-  }
   const renderWidget = () => {
-    if (!turnstileEl.value || !w.turnstile || !config.value?.site_key) return
-    w.turnstile.render(turnstileEl.value, {
+    const turnstile = getTurnstile()
+    if (!turnstileEl.value || !turnstile || !config.value?.site_key || turnstileWidgetId !== null) return
+    turnstileWidgetId = turnstile.render(turnstileEl.value, {
       sitekey: config.value.site_key,
       callback: (value: string) => {
         token.value = value
         solved.value = true
+        errorText.value = ''
       },
       'expired-callback': () => {
         token.value = ''
         solved.value = false
       },
+      'error-callback': () => {
+        token.value = ''
+        solved.value = false
+        errorText.value = '人机验证加载失败，请重试'
+      },
     })
   }
-  if (w.turnstile) {
+  if (getTurnstile()) {
     renderWidget()
     return
   }
@@ -111,6 +129,12 @@ onMounted(() => {
   script.dataset.ariesTurnstile = '1'
   script.addEventListener('load', renderWidget)
   document.head.appendChild(script)
+})
+
+onBeforeUnmount(() => {
+  if (!import.meta.client || turnstileWidgetId === null) return
+  getTurnstile()?.remove(turnstileWidgetId)
+  turnstileWidgetId = null
 })
 </script>
 

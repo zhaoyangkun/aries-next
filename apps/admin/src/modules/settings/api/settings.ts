@@ -87,6 +87,11 @@ export interface IntegrationSettings {
   turnstile_secret_key?: string | null
   turnstile_secret_key_set?: boolean
   captcha_scopes?: string[]
+  honeypot_enabled?: boolean
+  min_submit_seconds?: number
+  comment_max_links?: number | null
+  spam_keywords?: string[]
+  spam_domains?: string[]
 }
 
 // 社交链接：公开端 footer 展示的外部站点链接；全量覆盖更新，展示顺序即数组顺序。
@@ -124,6 +129,9 @@ export interface AiFeatureToggles {
   smart_search: boolean
 }
 
+// AI 评论审核命中高置信垃圾后的处置策略
+export type CommentModerationAction = 'mark_spam' | 'auto_reject' | 'block'
+
 // AI 设置的读取视图：api_key 永不回读，只回是否已设置；embedding 字段非 secret，正常回传。
 export interface AiSettingsView {
   enabled: boolean
@@ -132,6 +140,7 @@ export interface AiSettingsView {
   model: string | null
   api_key_set: boolean
   features: AiFeatureToggles
+  comment_moderation_action?: CommentModerationAction
   embedding_base_url: string | null
   embedding_model: string | null
 }
@@ -145,6 +154,7 @@ export interface AiSettingsUpdate {
   model: string | null
   api_key?: string | null
   features: AiFeatureToggles
+  comment_moderation_action?: CommentModerationAction
   embedding_base_url?: string | null
   embedding_model?: string | null
 }

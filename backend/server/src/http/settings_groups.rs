@@ -63,6 +63,11 @@ struct IntegrationSettingsView {
     turnstile_site_key: Option<String>,
     turnstile_secret_key_set: bool,
     captcha_scopes: Vec<String>,
+    honeypot_enabled: bool,
+    min_submit_seconds: u32,
+    comment_max_links: Option<u32>,
+    spam_keywords: Vec<String>,
+    spam_domains: Vec<String>,
 }
 
 impl From<IntegrationSettings> for IntegrationSettingsView {
@@ -79,11 +84,17 @@ impl From<IntegrationSettings> for IntegrationSettingsView {
                 .as_deref()
                 .is_some_and(|v| !v.is_empty()),
             captcha_scopes: s.captcha_scopes,
+            honeypot_enabled: s.honeypot_enabled,
+            min_submit_seconds: s.min_submit_seconds,
+            comment_max_links: s.comment_max_links,
+            spam_keywords: s.spam_keywords,
+            spam_domains: s.spam_domains,
         }
     }
 }
 
-/// 第三方集成更新体：`turnstile_secret_key` 采用三态语义（缺省/null 保持，空串清除，非空更新）。
+/// 第三方集成更新体：`turnstile_secret_key` 采用三态语义（缺省/null 保持，空串清除，非空更新）；
+/// 反垃圾字段缺省保持不变，避免旧客户端保存统计配置时误覆盖规则。
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct IntegrationSettingsPatch {
@@ -95,6 +106,11 @@ struct IntegrationSettingsPatch {
     turnstile_site_key: Option<String>,
     turnstile_secret_key: Option<Option<String>>,
     captcha_scopes: Option<Vec<String>>,
+    honeypot_enabled: Option<bool>,
+    min_submit_seconds: Option<u32>,
+    comment_max_links: Option<Option<u32>>,
+    spam_keywords: Option<Vec<String>>,
+    spam_domains: Option<Vec<String>>,
 }
 
 /// 邮件设置的公开视图：secret 不返回值，只回是否已设置。
@@ -162,6 +178,22 @@ struct AiFeatureTogglesSchema {
     smart_search: bool,
 }
 
+/// `aries_core::ai::CommentModerationAction` 的 Schema 镜像。
+#[allow(dead_code)]
+#[derive(utoipa::ToSchema)]
+#[schema(
+    title = "CommentModerationAction",
+    description = "AI 判为高置信垃圾评论后的自动处置策略：`mark_spam`（默认，标记垃圾并跳过通知）、`auto_reject`（标为已拒绝并跳过通知）、`block`（置信 ≥ 0.9 直接 403 拦截不入库）。"
+)]
+enum CommentModerationActionSchema {
+    #[schema(rename = "mark_spam")]
+    MarkSpam,
+    #[schema(rename = "auto_reject")]
+    AutoReject,
+    #[schema(rename = "block")]
+    Block,
+}
+
 /// AI 设置的公开视图：api_key 不回明文，只回是否已设置。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(
@@ -180,6 +212,9 @@ struct AiSettingsView {
     api_key_set: bool,
     #[schema(value_type = AiFeatureTogglesSchema)]
     features: aries_core::ai::AiFeatureToggles,
+    /// 评论 AI 审核命中高置信垃圾后的自动处置策略。
+    #[schema(value_type = CommentModerationActionSchema)]
+    comment_moderation_action: aries_core::ai::CommentModerationAction,
     /// Embedding 端点（OpenAI 兼容 `/embeddings`，Ollama 的 /v1 同样兼容）；未配置时 smart_search 相关能力不可用。
     embedding_base_url: Option<String>,
     /// Embedding 模型名，如 `bge-m3`。
@@ -199,6 +234,7 @@ impl From<AiSettings> for AiSettingsView {
                 .as_deref()
                 .is_some_and(|value| !value.is_empty()),
             features: settings.features,
+            comment_moderation_action: settings.comment_moderation_action,
             embedding_base_url: settings.embedding_base_url,
             embedding_model: settings.embedding_model,
         }
@@ -236,6 +272,8 @@ struct AiSettingsPatch {
     api_key: Option<Option<String>>,
     #[schema(value_type = Option<AiFeatureTogglesSchema>)]
     features: Option<aries_core::ai::AiFeatureToggles>,
+    #[schema(value_type = Option<CommentModerationActionSchema>)]
+    comment_moderation_action: Option<aries_core::ai::CommentModerationAction>,
     embedding_base_url: Option<String>,
     embedding_model: Option<String>,
 }
@@ -414,6 +452,29 @@ async fn update_setting_group(
             if let Some(scopes) = patch.captcha_scopes {
                 merged.captcha_scopes = scopes;
             }
+            if let Some(honeypot_enabled) = patch.honeypot_enabled {
+                merged.honeypot_enabled = honeypot_enabled;
+            }
+            if let Some(min_submit_seconds) = patch.min_submit_seconds {
+                merged.min_submit_seconds = min_submit_seconds;
+            }
+            if let Some(comment_max_links) = patch.comment_max_links {
+                merged.comment_max_links = comment_max_links;
+            }
+            if let Some(spam_keywords) = patch.spam_keywords {
+                merged.spam_keywords = spam_keywords
+                    .into_iter()
+                    .map(|k| k.trim().to_owned())
+                    .filter(|k| !k.is_empty())
+                    .collect();
+            }
+            if let Some(spam_domains) = patch.spam_domains {
+                merged.spam_domains = spam_domains
+                    .into_iter()
+                    .map(|d| d.trim().to_owned())
+                    .filter(|d| !d.is_empty())
+                    .collect();
+            }
             merged.validate()?;
             serde_json::to_value(merged).map_err(|_| ApiError::internal())?
         }
@@ -436,6 +497,9 @@ async fn update_setting_group(
             }
             if let Some(features) = patch.features {
                 merged.features = features;
+            }
+            if let Some(action) = patch.comment_moderation_action {
+                merged.comment_moderation_action = action;
             }
             if let Some(embedding_base_url) = patch.embedding_base_url {
                 merged.embedding_base_url = Some(embedding_base_url);

@@ -21,7 +21,7 @@ import {
 import { AppDataTablePagination } from '@/shared/components/data-table'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
 import { aiApi, type AiFeature, type AiRequestStatus, type AiUsageItem } from '@/modules/ai/api/ai'
-import { settingsGroupApi, type AiProtocol } from '@/modules/settings/api/settings'
+import { settingsGroupApi, type AiProtocol, type CommentModerationAction } from '@/modules/settings/api/settings'
 import { getApiError, getApiErrorCode } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 
@@ -36,6 +36,7 @@ const form = reactive({
   model: '',
   editor_assist: false,
   comment_moderation: false,
+  comment_moderation_action: 'mark_spam' as CommentModerationAction,
   smart_search: false,
   embedding_base_url: '',
   embedding_model: '',
@@ -98,6 +99,7 @@ onMounted(async () => {
     form.model = record.settings.model ?? ''
     form.editor_assist = record.settings.features.editor_assist
     form.comment_moderation = record.settings.features.comment_moderation
+    form.comment_moderation_action = record.settings.comment_moderation_action ?? 'mark_spam'
     form.smart_search = record.settings.features.smart_search
     form.embedding_base_url = record.settings.embedding_base_url ?? ''
     form.embedding_model = record.settings.embedding_model ?? ''
@@ -130,6 +132,7 @@ async function save() {
         comment_moderation: form.comment_moderation,
         smart_search: form.smart_search,
       },
+      comment_moderation_action: form.comment_moderation_action,
       // 省略/null 保持不变：留空提交 null，不清除服务端已保存的值。
       embedding_base_url: form.embedding_base_url.trim() || null,
       embedding_model: form.embedding_model.trim() || null,
@@ -339,9 +342,26 @@ function tokenText(item: AiUsageItem) {
               <div class="flex items-center justify-between gap-3">
                 <label for="ai-comment-mod" class="cursor-pointer text-sm">
                   评论自动审核
-                  <span class="block text-xs font-normal text-muted-foreground">访客评论提交后由 AI 评估风险等级，仅高置信垃圾评论自动标记</span>
+                  <span class="block text-xs font-normal text-muted-foreground">访客评论提交后由 AI 评估风险等级（含昵称、网址与正文），并跳过高置信垃圾的通知与 Webhook</span>
                 </label>
                 <Switch id="ai-comment-mod" v-model="form.comment_moderation" :disabled="loading || saving" />
+              </div>
+              <div v-if="form.comment_moderation" class="grid max-w-md gap-2 pl-1">
+                <label for="ai-comment-mod-action" class="text-xs text-muted-foreground">高置信垃圾处置策略</label>
+                <Select
+                  :model-value="form.comment_moderation_action"
+                  :disabled="loading || saving"
+                  @update:model-value="(val) => { form.comment_moderation_action = String(val ?? 'mark_spam') as CommentModerationAction }"
+                >
+                  <SelectTrigger id="ai-comment-mod-action" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="mark_spam">标记为垃圾（入库留痕，跳过通知，推荐）</SelectItem>
+                    <SelectItem value="auto_reject">自动拒绝（以已拒绝状态入库，跳过通知）</SelectItem>
+                    <SelectItem value="block">直接拦截（≥ 0.9 不入库返回 403，0.8–0.9 标为垃圾）</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div class="flex items-center justify-between gap-3">
                 <label for="ai-smart-search" class="cursor-pointer text-sm">

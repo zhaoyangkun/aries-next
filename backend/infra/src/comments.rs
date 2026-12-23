@@ -756,13 +756,22 @@ impl CommentRepository for PostgresCommentRepository {
         Ok(CommentLikeResult { liked, like_count })
     }
 
-    /// 写入 AI 审核结论：spam 结论同时把状态置为 spam；同事务重建文章评论数。
+    /// 写入 AI 审核结论：`risk = spam` 时按 `target_status`（仅允许 `spam` / `rejected`，默认 `spam`）更新状态，同事务重建文章评论数。
     async fn apply_ai_assessment(&self, assessment: AiAssessment) -> Result<Comment, CommentError> {
-        // spam 结论同时把状态置为 spam；其余结论只记录风险字段，不改变原状态。
+        // 只允许 AI 将高置信 spam 置为 spam 或 rejected，绝不允许自动置为 approved。
+        let override_status = match (assessment.risk, assessment.target_status) {
+            (aries_core::comments::AiRisk::Spam, Some(CommentStatus::Rejected)) => {
+                Some(CommentStatus::Rejected.as_str())
+            }
+            (aries_core::comments::AiRisk::Spam, Some(CommentStatus::Spam) | None) => {
+                Some(CommentStatus::Spam.as_str())
+            }
+            _ => None,
+        };
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
         let query = format!(
             "UPDATE comments SET ai_risk = $2, ai_reason = $3, ai_confidence = $4, \
-             status = CASE WHEN $2 = 'spam' THEN 'spam' ELSE status END, \
+             status = COALESCE($5, status), \
              updated_at = now() \
              WHERE id = $1 AND deleted_at IS NULL \
              RETURNING {COMMENT_COLUMNS}"
@@ -772,6 +781,7 @@ impl CommentRepository for PostgresCommentRepository {
             .bind(assessment.risk.as_str())
             .bind(&assessment.reason)
             .bind(assessment.confidence)
+            .bind(override_status)
             .fetch_optional(&mut *tx)
             .await
             .map_err(map_sqlx)?
@@ -1073,6 +1083,7 @@ mod tests {
                 risk: AiRisk::Spam,
                 reason: Some("ai flagged".to_owned()),
                 confidence: Some(0.99),
+                target_status: None,
             })
             .await?;
         ensure!(article_comment_count(pool, article_id).await? == 1);

@@ -158,14 +158,24 @@ pub enum LinkError {
     StoreUnavailable,
 }
 
-/// 友链 URL 校验：只允许 http/https，防止 javascript: 等危险 scheme 注入。
+/// 友链 URL 校验：只允许 http/https 且包含非空 Host，拒绝空白与控制字符，防止 javascript: 等危险 scheme 注入。
 pub fn validate_url(value: &str) -> Result<(), LinkError> {
+    let value = value.trim();
     let length = value.chars().count();
-    if !(1..=2048).contains(&length) {
+    if !(1..=2048).contains(&length)
+        || value
+            .chars()
+            .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
         return Err(LinkError::InvalidUrl);
     }
     let lower = value.to_ascii_lowercase();
-    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+    let rest = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+        .ok_or(LinkError::InvalidUrl)?;
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.starts_with(':') {
         return Err(LinkError::InvalidUrl);
     }
     Ok(())
@@ -200,6 +210,11 @@ pub trait LinkRepository: Send + Sync {
 
     /// 软删除友链。
     async fn delete(&self, link_id: i64) -> Result<(), LinkError>;
+
+    /// 检查是否已存在相同规范化 URL 的 `pending` 或 `active` 友链（防重复申请）。
+    async fn exists_active_or_pending_by_url(&self, _url: &str) -> Result<bool, LinkError> {
+        Ok(false)
+    }
 
     /// 更新友链探活结果。
     async fn update_health(
@@ -249,6 +264,12 @@ mod tests {
             Err(LinkError::InvalidUrl)
         );
         assert_eq!(validate_url("//example.com"), Err(LinkError::InvalidUrl));
+        assert_eq!(validate_url("https://"), Err(LinkError::InvalidUrl));
+        assert_eq!(validate_url("https:///path"), Err(LinkError::InvalidUrl));
+        assert_eq!(
+            validate_url("https://exa mple.com"),
+            Err(LinkError::InvalidUrl)
+        );
         assert_eq!(validate_url(""), Err(LinkError::InvalidUrl));
     }
 

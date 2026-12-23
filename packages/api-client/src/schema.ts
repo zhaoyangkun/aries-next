@@ -2317,7 +2317,7 @@ export interface paths {
         put?: never;
         /**
          * 访客发表评论
-         * @description 目标只允许已发布文章（`article`）或已发布页面（`page`），按 `target_slug` 定位。初始状态由站点评论策略决定：`moderated` → `pending`、`auto_approve` → `approved`、`closed` → 403 `COMMENTS_CLOSED`。Markdown 由服务端渲染并 Sanitize；Email/IP/UA 只存 Hash，不出现在任何响应中。同一客户端 60 秒最多 3 条（429 `RATE_LIMITED`）；相同 Email + 目标 + 内容 5 分钟内重复提交返回 409 `COMMENT_DUPLICATE`。
+         * @description 目标只允许已发布文章（`article`）、已发布页面（`page`）或公开日志（`journal`），按 `target_slug` 定位。初始状态由站点评论策略决定：`moderated` → `pending`、`auto_approve` → `approved`、`closed` → 403 `COMMENTS_CLOSED`。依次执行蜜罐、纯 IP 双窗口限流（3 条/分钟、20 条/小时）、字段校验、最短填写耗时与关键词/域名/链接数规则预筛、Captcha、Markdown 渲染及可选 AI 审核。AI 判为高置信垃圾时按策略标为 `spam`/`rejected`（跳过通知与 Webhook），或在 `block` 模式且置信 ≥ 0.9 时直接返回 403 `COMMENT_REJECTED_AS_SPAM`。相同 Email + 目标 + 内容 5 分钟内重复提交返回 409 `COMMENT_DUPLICATE`。
          */
         post: operations["createComment"];
         delete?: never;
@@ -2377,7 +2377,7 @@ export interface paths {
         put?: never;
         /**
          * 访客回复评论
-         * @description 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流与策略规则同 `POST /api/public/comments`。
+         * @description 只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流、反垃圾与 AI 审核规则同 `POST /api/public/comments`。
          */
         post: operations["replyComment"];
         delete?: never;
@@ -2910,7 +2910,14 @@ export interface components {
             /** @description 可选人机验证 token（启用 Captcha 时必填）。 */
             captcha_token?: string | null;
             description?: string;
+            /** @description 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。 */
+            fax?: string | null;
             feed_url?: string | null;
+            /**
+             * Format: int64
+             * @description 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+             */
+            form_rendered_at?: number | null;
             icon_url?: string | null;
             /** @description 仅入库供站长审核联系，永不出任何 Public API。 */
             owner_email?: string | null;
@@ -3094,6 +3101,8 @@ export interface components {
             visit_count: number;
         };
         AskRequest: {
+            /** @description 可选人机验证 token（启用 `search_ask` 作用域时必填）。 */
+            captcha_token?: string | null;
             /** @description 用户问题，1–300 字符。 */
             question: string;
         };
@@ -3434,6 +3443,13 @@ export interface components {
             content: string;
             /** @description 邮箱（只入库不出 API），最大 254 字符。 */
             email: string;
+            /** @description 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。 */
+            fax?: string | null;
+            /**
+             * Format: int64
+             * @description 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+             */
+            form_rendered_at?: number | null;
             /** @description 昵称，长度 1–60 字符。 */
             nickname: string;
             /** @description 已发布文章 / 页面的 Slug。 */
@@ -4452,9 +4468,9 @@ export interface components {
             name: string;
             slug: string;
         };
-        /** @description 提交成功的响应：附带当前 status，前端据此提示「待审核」。 */
+        /** @description 提交成功的响应：附带当前 status，前端据此提示「待审核 / 已发布 / 垃圾 / 已拒绝」。 */
         PublicCommentCreatedResponse: components["schemas"]["PublicCommentResponse"] & {
-            /** @description 初始状态：`pending`（需审核）或 `approved`（自动通过），取决于站点评论策略。 */
+            /** @description 当前状态：`pending`（需审核）、`approved`（自动通过）、`spam`（AI 标为垃圾）或 `rejected`（AI 自动拒绝）。 */
             status: string;
         };
         PublicCommentLikeResponse: {
@@ -4916,6 +4932,13 @@ export interface components {
             content: string;
             /** @description 邮箱（只入库不出 API），最大 254 字符。 */
             email: string;
+            /** @description 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。 */
+            fax?: string | null;
+            /**
+             * Format: int64
+             * @description 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+             */
+            form_rendered_at?: number | null;
             /** @description 昵称，长度 1–60 字符。 */
             nickname: string;
             /** @description 个人主页，可选且仅允许 http/https。 */
@@ -5368,6 +5391,8 @@ export interface components {
             ts: string;
         };
         UnlockRequest: {
+            /** @description 可选人机验证 token（启用 `article_unlock` 作用域时必填）。 */
+            captcha_token?: string | null;
             /** @description 访问密码。 */
             password: string;
         };
@@ -13168,7 +13193,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 创建成功；`status` 供前端提示「待审核」。响应禁止缓存（no-store）。 */
+            /** @description 创建成功；`status` 供前端区分待审核/已发布/垃圾/已拒绝。响应禁止缓存（no-store）。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13177,7 +13202,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicCommentCreatedResponse"];
                 };
             };
-            /** @description 昵称/邮箱/主页/内容校验失败 */
+            /** @description 参数校验、人机验证或反垃圾规则未通过 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13186,7 +13211,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 站点评论已关闭（COMMENTS_CLOSED） */
+            /** @description 站点评论已关闭（COMMENTS_CLOSED）或被 AI 高置信拦截（COMMENT_REJECTED_AS_SPAM） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13323,7 +13348,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 创建成功；`status` 供前端提示「待审核」。响应禁止缓存（no-store）。 */
+            /** @description 创建成功；`status` 供前端区分待审核/已发布/垃圾/已拒绝。响应禁止缓存（no-store）。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -13332,7 +13357,7 @@ export interface operations {
                     "application/json": components["schemas"]["PublicCommentCreatedResponse"];
                 };
             };
-            /** @description 昵称/邮箱/主页/内容校验失败 */
+            /** @description 参数校验、人机验证或反垃圾规则未通过 */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -13341,7 +13366,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description 站点或文章评论已关闭（COMMENTS_CLOSED） */
+            /** @description 站点/文章评论已关闭（COMMENTS_CLOSED）或被 AI 高置信拦截（COMMENT_REJECTED_AS_SPAM） */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -13617,8 +13642,17 @@ export interface operations {
                     "application/json": components["schemas"]["ApplyLinkResponse"];
                 };
             };
-            /** @description 参数非法或人机验证未通过 */
+            /** @description 参数非法、人机验证或反垃圾规则未通过 */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 相同站点 URL 已在审核或展示中（LINK_DUPLICATE） */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

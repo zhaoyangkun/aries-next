@@ -243,6 +243,22 @@ impl LinkRepository for PostgresLinkRepository {
         Ok(())
     }
 
+    async fn exists_active_or_pending_by_url(&self, url: &str) -> Result<bool, LinkError> {
+        let exists = logged_query_scalar::<bool>(
+            "SELECT EXISTS( \
+                 SELECT 1 FROM links \
+                 WHERE deleted_at IS NULL \
+                   AND status IN ('pending', 'active') \
+                   AND rtrim(lower(url), '/') = rtrim(lower($1), '/') \
+             )",
+        )
+        .bind(url.trim())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(exists)
+    }
+
     async fn update_health(
         &self,
         link_id: i64,

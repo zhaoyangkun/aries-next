@@ -3,6 +3,7 @@
 // 轻量 Emoji 选择器，身份信息（昵称/邮箱/网址）持久化至 localStorage 下次自动回填。
 import type { PublicCommentCreated, PublicCommentPreview } from '~/composables/usePublicApi'
 import { COMMENT_EMOJIS, insertMarkdownSnippet, type MarkdownAction } from '~/utils/comments'
+import { resolveFormError } from '~/utils/formErrors'
 
 const props = defineProps<{
   /** 根评论模式必填 */
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  submitted: [payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }]
+  submitted: [payload: { status: 'pending' | 'approved' | 'rejected' | 'spam', comment: PublicCommentCreated }]
   cancel: []
 }>()
 
@@ -25,8 +26,10 @@ const nickname = ref('')
 const email = ref('')
 const website = ref('')
 const content = ref('')
+const fax = ref('')
+const formRenderedAt = ref<number | null>(null)
 const captchaToken = ref('')
-const captchaRef = ref<{ reset: () => void } | null>(null)
+const captchaRef = ref<{ required?: boolean, reset: () => void } | null>(null)
 const submitting = ref(false)
 const errorMessage = ref('')
 
@@ -73,8 +76,9 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onEmojiKeydown)
 })
 
-// localStorage 仅客户端可用，onMounted 里读取避免 SSR 报错
+// localStorage 仅客户端可用，onMounted 里读取避免 SSR 报错；同时记录表单挂载时间用于防秒提校验
 onMounted(() => {
+  formRenderedAt.value = Math.floor(Date.now() / 1000)
   try {
     const raw = localStorage.getItem(IDENTITY_STORAGE_KEY)
     if (!raw) return
@@ -165,18 +169,17 @@ function validate(): string | null {
   return null
 }
 
-// 后端错误体为统一 {"error": {"code", "message"}} 结构；优先展示服务端文案，给常见 code 中文兜底
 function resolveError(error: unknown): string {
-  const data = (error as { data?: { error?: { code?: string, message?: string } } }).data?.error
-  if (data?.code === 'COMMENTS_CLOSED') return '评论已关闭'
-  if (data?.code === 'RATE_LIMITED') return data.message || '提交太频繁，请稍后再试'
-  if (data?.code === 'COMMENT_DUPLICATE') return data.message || '相同内容已提交过，请勿重复发送'
-  return data?.message || '提交失败，请稍后重试'
+  return resolveFormError(error)
 }
 
 async function submit() {
   errorMessage.value = validate() ?? ''
   if (errorMessage.value) return
+  if (captchaRef.value?.required && !captchaToken.value) {
+    errorMessage.value = '请先完成人机验证'
+    return
+  }
   if (submitting.value) return
   submitting.value = true
 
@@ -187,6 +190,8 @@ async function submit() {
     website: website.value.trim() || null,
     content: content.value.trim(),
     captcha_token: captchaToken.value || null,
+    fax: fax.value || null,
+    form_rendered_at: formRenderedAt.value,
   }
 
   try {
@@ -209,19 +214,28 @@ async function submit() {
       // 隐私模式等写入失败不影响提交结果
     }
     content.value = ''
+    fax.value = ''
+    formRenderedAt.value = Math.floor(Date.now() / 1000)
     captchaToken.value = ''
     captchaRef.value?.reset()
     previewHtml.value = ''
     previewSource.value = ''
     mode.value = 'write'
     emojiOpen.value = false
+    const status =
+      created.status === 'approved' || created.status === 'rejected' || created.status === 'spam'
+        ? created.status
+        : 'pending'
     emit('submitted', {
-      status: created.status as 'pending' | 'approved',
+      status,
       comment: created,
     })
   }
   catch (error) {
     errorMessage.value = resolveError(error)
+    // 提交失败时重置一次性挑战（Altcha / Turnstile），避免重试报 CAPTCHA_REUSED 或持有过期 Token
+    captchaToken.value = ''
+    captchaRef.value?.reset()
   }
   finally {
     submitting.value = false
@@ -252,6 +266,16 @@ const toolBtnClass =
         @click="emit('cancel')"
       >取消回复</button>
     </p>
+
+    <div class="sr-only" aria-hidden="true">
+      <input
+        v-model="fax"
+        type="text"
+        name="fax"
+        tabindex="-1"
+        autocomplete="new-password"
+      >
+    </div>
 
     <div class="grid gap-3 sm:grid-cols-3">
       <div>

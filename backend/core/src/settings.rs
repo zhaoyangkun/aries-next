@@ -136,9 +136,13 @@ impl CaptchaProvider {
     }
 }
 
+/// 人机验证作用域白名单：公开评论、友链申请、密码文章解锁、站内 AI 问答。
+pub const CAPTCHA_ALLOWED_SCOPES: &[&str] =
+    &["comment", "link_apply", "article_unlock", "search_ask"];
+
 /// 第三方集成设置：受控 Integration Slot，仅结构化字段（禁止任意脚本片段注入）。
 /// `turnstile_secret_key` 为 write-only Secret，GET 永不回传明文。
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IntegrationSettings {
     /// 统计服务商（留空且 `analytics_id` 非空时前端按 `ga4` 兼容处理）。
@@ -151,16 +155,51 @@ pub struct IntegrationSettings {
     pub captcha_provider: Option<CaptchaProvider>,
     pub turnstile_site_key: Option<String>,
     pub turnstile_secret_key: Option<String>,
-    /// 启用验证的作用域（白名单：`comment` / `link_apply`）。
+    /// 启用验证的作用域（白名单：`comment` / `link_apply` / `article_unlock` / `search_ask`）。
+    /// 空数组表示不启用任何作用域的验证。
     pub captcha_scopes: Vec<String>,
+    /// 是否启用隐藏蜜罐字段校验（默认开启；缺省字段放行，仅非空触发拦截）。
+    pub honeypot_enabled: bool,
+    /// 表单最短填写耗时（秒）；0 表示关闭。
+    pub min_submit_seconds: u32,
+    /// 评论正文允许的最大链接数；None 表示不限制。
+    pub comment_max_links: Option<u32>,
+    /// 垃圾关键词黑名单（不区分大小写子串匹配）。
+    pub spam_keywords: Vec<String>,
+    /// 垃圾域名黑名单（匹配主域名及其子域名）。
+    pub spam_domains: Vec<String>,
+}
+
+impl Default for IntegrationSettings {
+    fn default() -> Self {
+        Self {
+            analytics_provider: None,
+            analytics_id: None,
+            analytics_script_url: None,
+            site_verification_token: None,
+            captcha_provider: None,
+            turnstile_site_key: None,
+            turnstile_secret_key: None,
+            captcha_scopes: Vec::new(),
+            honeypot_enabled: true,
+            min_submit_seconds: 0,
+            comment_max_links: None,
+            spam_keywords: Vec::new(),
+            spam_domains: Vec::new(),
+        }
+    }
 }
 
 impl IntegrationSettings {
     pub const MAX_ID_CHARS: usize = 128;
     pub const MAX_TOKEN_CHARS: usize = 128;
     pub const MAX_URL_CHARS: usize = 512;
+    pub const MAX_MIN_SUBMIT_SECONDS: u32 = 60;
+    pub const MAX_COMMENT_LINKS: u32 = 50;
+    pub const MAX_SPAM_RULES: usize = 100;
+    pub const MAX_SPAM_RULE_CHARS: usize = 64;
 
-    /// 校验第三方集成配置：脚本地址仅允许 http/https 绝对 URL，ID 与验证 Token 仅允许安全字符集。
+    /// 校验第三方集成与反垃圾配置：脚本地址仅允许 http/https 绝对 URL，ID 与验证 Token 仅允许安全字符集。
     pub fn validate(&self) -> Result<(), SettingError> {
         if let Some(id) = self.analytics_id.as_deref().map(str::trim)
             && !id.is_empty()
@@ -187,20 +226,45 @@ impl IntegrationSettings {
             return Err(SettingError::Validation);
         }
         for scope in &self.captcha_scopes {
-            if !matches!(scope.as_str(), "comment" | "link_apply") {
+            if !CAPTCHA_ALLOWED_SCOPES.contains(&scope.as_str()) {
                 return Err(SettingError::Validation);
             }
         }
+        if self.min_submit_seconds > Self::MAX_MIN_SUBMIT_SECONDS {
+            return Err(SettingError::Validation);
+        }
+        if self
+            .comment_max_links
+            .is_some_and(|limit| limit > Self::MAX_COMMENT_LINKS)
+        {
+            return Err(SettingError::Validation);
+        }
+        validate_spam_rule_list(&self.spam_keywords)?;
+        validate_spam_rule_list(&self.spam_domains)?;
         Ok(())
     }
 
-    /// 判断指定作用域是否需要通过 Captcha 校验。
+    /// 判断指定作用域是否需要通过 Captcha 校验；`captcha_scopes` 为空时视为未启用任何作用域。
     pub fn requires_captcha(&self, scope: &str) -> bool {
         matches!(
             self.captcha_provider,
             Some(CaptchaProvider::Turnstile | CaptchaProvider::Altcha)
-        ) && (self.captcha_scopes.is_empty() || self.captcha_scopes.iter().any(|s| s == scope))
+        ) && self.captcha_scopes.iter().any(|s| s == scope)
     }
+}
+
+/// 校验反垃圾规则列表（关键词/域名）：条数与单项字符长度均有上限。
+fn validate_spam_rule_list(items: &[String]) -> Result<(), SettingError> {
+    if items.len() > IntegrationSettings::MAX_SPAM_RULES {
+        return Err(SettingError::Validation);
+    }
+    for item in items {
+        let len = item.trim().chars().count();
+        if len == 0 || len > IntegrationSettings::MAX_SPAM_RULE_CHARS {
+            return Err(SettingError::Validation);
+        }
+    }
+    Ok(())
 }
 
 /// 限制 Token / 统计 ID 字符集，避免注入 HTML 属性或 URL 参数。
@@ -435,5 +499,53 @@ mod tests {
         let settings: SocialSettings = serde_json::from_str("{}").unwrap();
         assert_eq!(settings, SocialSettings::default());
         assert_eq!(settings.validate(), Ok(()));
+    }
+
+    #[test]
+    fn integration_captcha_scopes_empty_disables_all_scopes() {
+        let settings = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Altcha),
+            captcha_scopes: Vec::new(),
+            ..IntegrationSettings::default()
+        };
+        assert!(!settings.requires_captcha("comment"));
+        assert!(!settings.requires_captcha("link_apply"));
+
+        let scoped = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Turnstile),
+            captcha_scopes: vec!["article_unlock".to_owned(), "search_ask".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert!(scoped.requires_captcha("article_unlock"));
+        assert!(scoped.requires_captcha("search_ask"));
+        assert!(!scoped.requires_captcha("comment"));
+        assert_eq!(scoped.validate(), Ok(()));
+    }
+
+    #[test]
+    fn integration_anti_spam_defaults_and_validation() {
+        let parsed: IntegrationSettings = serde_json::from_str("{}").unwrap();
+        assert!(parsed.honeypot_enabled);
+        assert_eq!(parsed.min_submit_seconds, 0);
+        assert_eq!(parsed.comment_max_links, None);
+        assert_eq!(parsed.validate(), Ok(()));
+
+        let invalid_scope = IntegrationSettings {
+            captcha_scopes: vec!["unknown".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(invalid_scope.validate(), Err(SettingError::Validation));
+
+        let invalid_delay = IntegrationSettings {
+            min_submit_seconds: IntegrationSettings::MAX_MIN_SUBMIT_SECONDS + 1,
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(invalid_delay.validate(), Err(SettingError::Validation));
+
+        let invalid_keyword = IntegrationSettings {
+            spam_keywords: vec!["   ".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(invalid_keyword.validate(), Err(SettingError::Validation));
     }
 }

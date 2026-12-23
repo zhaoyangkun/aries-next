@@ -42,9 +42,9 @@ const totalCommentsCount = computed(() => data.value?.total_comments ?? data.val
 // 内联回复目标；-1 表示没有展开中的回复表单
 const replyTargetId = ref(-1)
 
-// 提交结果提示（待审核 / 已发布），区分语义色调，可手动关闭
+// 提交结果提示（待审核 / 已发布 / 垃圾 / 已拒绝），区分语义色调，可手动关闭
 const notice = ref('')
-const noticeTone = ref<'approved' | 'pending'>('approved')
+const noticeTone = ref<'approved' | 'pending' | 'rejected' | 'spam'>('approved')
 
 // 浏览器端状态：点赞集合、待审核本地预览、锚点高亮评论 ID
 const likedIds = ref<Set<number>>(new Set())
@@ -128,8 +128,8 @@ function dismissPendingPreview(id: number) {
   savePendingPreviews(props.targetType, props.targetSlug, pendingPreviews.value)
 }
 
-// 审核制：pending 的评论在本会话展示「审核中 · 仅你可见」预览项；approved 立即刷新列表
-function handleSubmitted(payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }) {
+// 审核制：pending 的评论在本会话展示「审核中 · 仅你可见」预览项；approved 立即刷新列表；spam / rejected 明确提示拦截
+function handleSubmitted(payload: { status: 'pending' | 'approved' | 'rejected' | 'spam', comment: PublicCommentCreated }) {
   noticeTone.value = payload.status
   if (payload.status === 'pending') {
     notice.value = '评论已提交，待博主审核通过后公开展示'
@@ -150,13 +150,19 @@ function handleSubmitted(payload: { status: 'pending' | 'approved', comment: Pub
     pendingPreviews.value = [preview, ...pendingPreviews.value.filter(item => item.id !== preview.id)]
     savePendingPreviews(props.targetType, props.targetSlug, pendingPreviews.value)
   }
+  else if (payload.status === 'rejected') {
+    notice.value = '评论未通过自动审核，未公开展示'
+  }
+  else if (payload.status === 'spam') {
+    notice.value = '评论疑似垃圾内容，已转入垃圾箱待站长复核'
+  }
   else {
     notice.value = '评论已发布'
     refresh()
   }
 }
 
-function handleReplied(payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }) {
+function handleReplied(payload: { status: 'pending' | 'approved' | 'rejected' | 'spam', comment: PublicCommentCreated }) {
   replyTargetId.value = -1
   handleSubmitted(payload)
 }
@@ -200,7 +206,9 @@ function handleReplied(payload: { status: 'pending' | 'approved', comment: Publi
       :class="
         noticeTone === 'approved'
           ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-          : 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+          : noticeTone === 'pending'
+            ? 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400'
+            : 'border-destructive/30 bg-destructive/10 text-destructive'
       "
     >
       <span>{{ notice }}</span>

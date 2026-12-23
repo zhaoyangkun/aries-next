@@ -167,14 +167,16 @@ impl FromStr for AiRisk {
     }
 }
 
-/// AI 审核结论入参：risk = spam 时由 Repository 一并把状态置为 spam
-/// （高置信垃圾标记是本批唯一允许的自动处置，见 Phase 08 实施偏差说明）。
+/// AI 审核结论入参：`risk = spam` 且 `target_status` 为 `Spam` / `Rejected`（或 `None` 兼容旧语义置为 `spam`）时
+/// 由 Repository 一并改写状态；其他组合仅记录风险字段，不覆盖原状态。
 #[derive(Debug, Clone)]
 pub struct AiAssessment {
     pub comment_id: i64,
     pub risk: AiRisk,
     pub reason: Option<String>,
     pub confidence: Option<f32>,
+    /// 目标覆盖状态；仅在 `risk == AiRisk::Spam` 时生效，且只允许 `Spam` 或 `Rejected`。
+    pub target_status: Option<CommentStatus>,
 }
 
 // ============================================================

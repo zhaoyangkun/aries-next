@@ -99,6 +99,30 @@ impl AiProtocol {
     }
 }
 
+/// AI 评论审核命中高置信垃圾（`risk = spam` 且达阈值）后的处置策略。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CommentModerationAction {
+    /// 默认：以 `spam` 状态入库留痕，跳过通知与 Webhook。
+    #[default]
+    MarkSpam,
+    /// 以 `rejected` 状态入库留痕，跳过通知与 Webhook。
+    AutoReject,
+    /// 极高置信（≥ 0.9）直接拦截不入库并返回 403；0.8–0.9 仍标为 `spam` 入库以降低误伤。
+    Block,
+}
+
+impl CommentModerationAction {
+    /// 返回策略的小写字符串标识。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MarkSpam => "mark_spam",
+            Self::AutoReject => "auto_reject",
+            Self::Block => "block",
+        }
+    }
+}
+
 /// AI 设置：`api_key` 为 write-only secret——PUT 省略/null 保持不变，
 /// 空字符串清除，非空更新；GET 永不回传明文（HTTP 层转成 `api_key_set`）。
 /// `#[serde(default)]` 允许 jsonb 缺省字段，便于增量演进。
@@ -111,6 +135,8 @@ pub struct AiSettings {
     pub model: Option<String>,
     pub api_key: Option<String>,
     pub features: AiFeatureToggles,
+    /// 评论 AI 审核命中高置信垃圾后的自动处置策略（默认 `mark_spam`）。
+    pub comment_moderation_action: CommentModerationAction,
     /// Embedding 端点（OpenAI 兼容 `/embeddings`，Ollama 的 /v1 同样兼容）；
     /// 未配置时 smart_search 相关能力自动不可用。
     pub embedding_base_url: Option<String>,
@@ -401,8 +427,26 @@ mod tests {
         assert!(configured.is_configured());
         assert_eq!(configured.protocol, AiProtocol::Anthropic);
         assert!(configured.features.editor_assist);
-        // 缺省的 feature 开关为 false。
+        // 缺省的 feature 开关为 false；评论审核处置策略默认为 mark_spam。
         assert!(!configured.features.comment_moderation);
+        assert_eq!(
+            configured.comment_moderation_action,
+            CommentModerationAction::MarkSpam
+        );
+    }
+
+    #[test]
+    fn ai_comment_moderation_action_roundtrips_through_serde() {
+        for action in [
+            CommentModerationAction::MarkSpam,
+            CommentModerationAction::AutoReject,
+            CommentModerationAction::Block,
+        ] {
+            let json = serde_json::to_value(action).unwrap();
+            assert_eq!(json.as_str(), Some(action.as_str()));
+            let parsed: CommentModerationAction = serde_json::from_value(json).unwrap();
+            assert_eq!(parsed, action);
+        }
     }
 
     #[test]

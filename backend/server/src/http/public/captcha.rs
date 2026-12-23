@@ -1,9 +1,9 @@
 //! Public Captcha 端点：自托管 Altcha PoW 挑战下发，以及 Turnstile / Altcha 统一服务端校验。
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use aries_core::settings::{CaptchaProvider, IntegrationSettings, SettingGroup};
+use aries_core::settings::{CaptchaProvider, IntegrationSettings};
 use axum::{Router, extract::State, http::HeaderMap, response::Response, routing::get};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::http::error::ApiError;
 use crate::state::AppState;
 
-use super::{CACHE_NO_STORE, client_fingerprint, json_with_cache};
+use super::{CACHE_NO_STORE, ClientPeer, json_with_cache, rate_limit_ip};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -20,11 +20,26 @@ const ALTCHA_MAX_NUMBER: u64 = 50_000;
 const ALTCHA_TTL_SECS: i64 = 300;
 const CHALLENGE_RATE_LIMIT: usize = 30;
 const CHALLENGE_RATE_WINDOW: Duration = Duration::from_secs(60);
+const MAX_USED_CHALLENGES: usize = 10_000;
 
-/// 进程内一次性防重放集合（限制大小，超限清空防止内存增长）。
-fn used_challenges() -> &'static Mutex<HashSet<String>> {
-    static USED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
-    USED.get_or_init(|| Mutex::new(HashSet::new()))
+/// 进程内一次性防重放表（challenge -> 过期 unix 秒）：淘汰过期项而非整体清空，防止重放窗口被放大。
+fn used_challenges() -> &'static Mutex<HashMap<String, i64>> {
+    static USED: OnceLock<Mutex<HashMap<String, i64>>> = OnceLock::new();
+    USED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// 复用 Turnstile 验签 HTTP 客户端，避免每次请求新建 TLS 连接池。
+fn turnstile_http_client() -> Result<&'static reqwest::Client, ApiError> {
+    static CLIENT: OnceLock<Option<reqwest::Client>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(5))
+                .build()
+                .ok()
+        })
+        .as_ref()
+        .ok_or_else(ApiError::internal)
 }
 
 pub fn router() -> Router<AppState> {
@@ -78,9 +93,10 @@ fn sha256_hex(input: &str) -> String {
 )]
 async fn get_altcha_challenge(
     State(state): State<AppState>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let key = format!("captcha|{}", client_fingerprint(&headers));
+    let key = format!("captcha|{}", rate_limit_ip(&headers, peer.as_ref()));
     let decision = state
         .rate_limiter
         .check(&key, CHALLENGE_RATE_LIMIT, CHALLENGE_RATE_WINDOW);
@@ -110,17 +126,32 @@ async fn get_altcha_challenge(
     ))
 }
 
-/// 统一校验指定作用域的人机验证；未开启对应作用域时直接放行。
+/// 统一校验指定作用域的人机验证；配置读取失败采用 fail-closed 返回 500。
 pub async fn verify_captcha_if_required(
     state: &AppState,
     scope: &str,
     token: Option<&str>,
+    remote_ip: Option<&str>,
 ) -> Result<(), ApiError> {
-    let record = match state.settings.get_group(SettingGroup::Integrations).await {
-        Ok(record) => record,
-        Err(_) => return Ok(()),
-    };
-    let settings: IntegrationSettings = serde_json::from_value(record.payload).unwrap_or_default();
+    let settings = super::anti_spam::load_integration_settings(state).await?;
+    verify_captcha_with_settings(
+        &state.config.bootstrap_secret,
+        &settings,
+        scope,
+        token,
+        remote_ip,
+    )
+    .await
+}
+
+/// 复用已加载的 `IntegrationSettings` 校验人机验证；未开启对应作用域时直接放行。
+pub async fn verify_captcha_with_settings(
+    secret: &str,
+    settings: &IntegrationSettings,
+    scope: &str,
+    token: Option<&str>,
+    remote_ip: Option<&str>,
+) -> Result<(), ApiError> {
     if !settings.requires_captcha(scope) {
         return Ok(());
     }
@@ -132,21 +163,32 @@ pub async fn verify_captcha_if_required(
         })?;
 
     match settings.captcha_provider {
-        Some(CaptchaProvider::Altcha) => verify_altcha(&state.config.bootstrap_secret, raw),
+        Some(CaptchaProvider::Altcha) => verify_altcha(secret, raw),
         Some(CaptchaProvider::Turnstile) => {
-            let secret = settings
+            let turnstile_secret = settings
                 .turnstile_secret_key
                 .as_deref()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .ok_or_else(ApiError::internal)?;
-            verify_turnstile(secret, raw).await
+            verify_turnstile(turnstile_secret, raw, remote_ip).await
         }
         _ => Ok(()),
     }
 }
 
 fn verify_altcha(secret: &str, encoded: &str) -> Result<(), ApiError> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let mut guard = used_challenges().lock().unwrap_or_else(|e| e.into_inner());
+    verify_altcha_with_store(secret, encoded, now, &mut guard)
+}
+
+fn verify_altcha_with_store(
+    secret: &str,
+    encoded: &str,
+    now_unix_secs: i64,
+    used: &mut HashMap<String, i64>,
+) -> Result<(), ApiError> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
 
     let decoded = STANDARD
@@ -167,10 +209,13 @@ fn verify_altcha(secret: &str, encoded: &str) -> Result<(), ApiError> {
             "Invalid captcha signature",
         ));
     }
-    if let Some(exp_str) = payload.salt.split("?expires=").nth(1)
-        && let Ok(exp) = exp_str.parse::<i64>()
-        && exp < time::OffsetDateTime::now_utc().unix_timestamp()
-    {
+    let expires_at = payload
+        .salt
+        .split("?expires=")
+        .nth(1)
+        .and_then(|s| s.parse::<i64>().ok())
+        .ok_or_else(|| ApiError::bad_request("CAPTCHA_INVALID", "Invalid captcha expiration"))?;
+    if expires_at < now_unix_secs {
         return Err(ApiError::bad_request(
             "CAPTCHA_EXPIRED",
             "Captcha challenge expired",
@@ -183,27 +228,39 @@ fn verify_altcha(secret: &str, encoded: &str) -> Result<(), ApiError> {
             "Captcha verification failed",
         ));
     }
-    let mut guard = used_challenges().lock().unwrap_or_else(|e| e.into_inner());
-    if guard.len() > 10_000 {
-        guard.clear();
-    }
-    if !guard.insert(payload.challenge) {
+    // 优先回收已过期挑战；若仍达上限，仅淘汰最早过期条目，避免清空导致活跃挑战可被重放。
+    used.retain(|_, &mut exp| exp >= now_unix_secs);
+    if used.contains_key(&payload.challenge) {
         return Err(ApiError::bad_request(
             "CAPTCHA_REUSED",
             "Captcha challenge already used",
         ));
     }
+    if used.len() >= MAX_USED_CHALLENGES
+        && let Some(oldest_key) = used
+            .iter()
+            .min_by_key(|(_, exp)| *exp)
+            .map(|(k, _)| k.clone())
+    {
+        used.remove(&oldest_key);
+    }
+    used.insert(payload.challenge, expires_at);
     Ok(())
 }
 
-async fn verify_turnstile(secret: &str, token: &str) -> Result<(), ApiError> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(5))
-        .build()
-        .map_err(|_| ApiError::internal())?;
+async fn verify_turnstile(
+    secret: &str,
+    token: &str,
+    remote_ip: Option<&str>,
+) -> Result<(), ApiError> {
+    let client = turnstile_http_client()?;
+    let mut form = vec![("secret", secret), ("response", token)];
+    if let Some(ip) = remote_ip.filter(|ip| !ip.is_empty() && *ip != "unknown") {
+        form.push(("remoteip", ip));
+    }
     let resp = client
         .post("https://challenges.cloudflare.com/turnstile/v0/siteverify")
-        .form(&[("secret", secret), ("response", token)])
+        .form(&form)
         .send()
         .await
         .map_err(|_| ApiError::bad_request("CAPTCHA_FAILED", "Captcha service unavailable"))?;
@@ -218,5 +275,64 @@ async fn verify_turnstile(secret: &str, token: &str) -> Result<(), ApiError> {
             "CAPTCHA_INVALID",
             "Captcha verification failed",
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    fn make_encoded_solution(
+        secret: &str,
+        expires_at: i64,
+        number: u64,
+        salt_prefix: &str,
+    ) -> String {
+        let salt = format!("{salt_prefix}?expires={expires_at}");
+        let challenge = sha256_hex(&format!("{salt}{number}"));
+        let signature = sign_challenge(secret, &challenge);
+        let json = serde_json::json!({
+            "algorithm": "SHA-256",
+            "challenge": challenge,
+            "number": number,
+            "salt": salt,
+            "signature": signature,
+        });
+        STANDARD.encode(json.to_string().as_bytes())
+    }
+
+    #[test]
+    fn altcha_accepts_valid_once_and_rejects_replay_and_expiry() {
+        let secret = "test-secret-key-long-enough";
+        let now = 1_700_000_000;
+        let mut used = HashMap::new();
+        let token = make_encoded_solution(secret, now + 120, 42, "abc123");
+
+        assert!(verify_altcha_with_store(secret, &token, now, &mut used).is_ok());
+        // 第二次复用应报 CAPTCHA_REUSED。
+        assert!(verify_altcha_with_store(secret, &token, now, &mut used).is_err());
+
+        // 过期挑战拒绝。
+        let expired = make_encoded_solution(secret, now - 1, 7, "exp123");
+        assert!(verify_altcha_with_store(secret, &expired, now, &mut used).is_err());
+
+        // 篡改签名拒绝。
+        let wrong_sig = make_encoded_solution("other-secret", now + 120, 9, "bad123");
+        assert!(verify_altcha_with_store(secret, &wrong_sig, now, &mut used).is_err());
+    }
+
+    #[test]
+    fn altcha_prunes_expired_entries_without_clearing_active() {
+        let secret = "test-secret-key-long-enough";
+        let now = 1_700_000_000;
+        let mut used = HashMap::new();
+        used.insert("expired-challenge".to_owned(), now - 10);
+        used.insert("active-challenge".to_owned(), now + 100);
+
+        let token = make_encoded_solution(secret, now + 120, 5, "fresh");
+        assert!(verify_altcha_with_store(secret, &token, now, &mut used).is_ok());
+        assert!(!used.contains_key("expired-challenge"));
+        assert!(used.contains_key("active-challenge"));
     }
 }

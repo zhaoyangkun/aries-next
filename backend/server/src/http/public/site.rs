@@ -203,11 +203,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
                 .turnstile_site_key
                 .map(|s| s.trim().to_owned())
                 .filter(|s| !s.is_empty()),
-            scopes: if integrations.captcha_scopes.is_empty() {
-                vec!["comment".to_owned(), "link_apply".to_owned()]
-            } else {
-                integrations.captcha_scopes
-            },
+            scopes: integrations.captcha_scopes,
         });
     Ok(json_with_cache(
         &PublicSiteResponse {

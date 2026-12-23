@@ -4,6 +4,7 @@
  * 初始焦点与 Tab 焦点圈定，关闭后把焦点还给触发按钮。
  */
 import { trapTabFocus } from '~/utils/focusTrap'
+import { resolveFormError } from '~/utils/formErrors'
 
 const props = defineProps<{
   open: boolean
@@ -26,6 +27,9 @@ const applyForm = reactive({
   description: '',
 })
 const captchaToken = ref('')
+const captchaRef = ref<{ required?: boolean, reset: () => void } | null>(null)
+const fax = ref('')
+const formRenderedAt = ref<number | null>(null)
 const applyBusy = ref(false)
 const applyMsg = ref('')
 const applyError = ref('')
@@ -48,6 +52,9 @@ watch(() => props.open, async (value) => {
   if (value) {
     applyMsg.value = ''
     applyError.value = ''
+    fax.value = ''
+    formRenderedAt.value = Math.floor(Date.now() / 1000)
+    captchaToken.value = ''
     lastActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
     document.body.style.overflow = 'hidden'
     await nextTick()
@@ -72,6 +79,10 @@ async function submitApply() {
     applyError.value = '请填写站点名称和 URL'
     return
   }
+  if (captchaRef.value?.required && !captchaToken.value) {
+    applyError.value = '请先完成人机验证'
+    return
+  }
   applyBusy.value = true
   try {
     await postPublicApi('/links/apply', {
@@ -82,14 +93,20 @@ async function submitApply() {
       owner_email: applyForm.owner_email.trim() || null,
       description: applyForm.description.trim(),
       captcha_token: captchaToken.value || null,
+      fax: fax.value || null,
+      form_rendered_at: formRenderedAt.value,
     })
     applyMsg.value = '申请已提交，待站长审核通过后展示。'
     Object.assign(applyForm, { title: '', url: '', icon_url: '', feed_url: '', owner_email: '', description: '' })
+    fax.value = ''
+    formRenderedAt.value = Math.floor(Date.now() / 1000)
     captchaToken.value = ''
+    captchaRef.value?.reset()
   }
   catch (err) {
-    const data = (err as { data?: { error?: { message?: string } } }).data?.error
-    applyError.value = data?.message || '提交失败，请检查输入后重试'
+    applyError.value = resolveFormError(err, '提交失败，请检查输入后重试')
+    captchaToken.value = ''
+    captchaRef.value?.reset()
   }
   finally {
     applyBusy.value = false
@@ -132,13 +149,16 @@ const fieldClass = 'w-full rounded-lg border bg-background px-3 py-2 text-sm out
           </div>
           <p class="mt-1 mb-4 text-xs text-muted-foreground">提交后进入人工审核，邮箱仅用于必要联系，不会公开展示。</p>
           <form class="space-y-3" @submit.prevent="submitApply">
+            <div class="sr-only" aria-hidden="true">
+              <input v-model="fax" type="text" name="fax" tabindex="-1" autocomplete="new-password" />
+            </div>
             <input v-model="applyForm.title" placeholder="站点名称 *" aria-label="站点名称" :class="fieldClass" required />
             <input v-model="applyForm.url" type="url" placeholder="站点 URL *（https://...）" aria-label="站点 URL" :class="fieldClass" required />
             <input v-model="applyForm.icon_url" type="url" placeholder="站点图标 URL（可选）" aria-label="站点图标 URL" :class="fieldClass" />
             <input v-model="applyForm.feed_url" type="url" placeholder="RSS / Atom 地址（可选，用于朋友圈）" aria-label="RSS 或 Atom 地址" :class="fieldClass" />
             <input v-model="applyForm.owner_email" type="email" placeholder="联系邮箱（可选，保密）" aria-label="联系邮箱" :class="fieldClass" />
             <textarea v-model="applyForm.description" rows="2" placeholder="站点简介（可选）" aria-label="站点简介" :class="fieldClass" />
-            <CaptchaWidget v-model="captchaToken" scope="link_apply" />
+            <CaptchaWidget ref="captchaRef" v-model="captchaToken" scope="link_apply" />
             <p v-if="applyError" class="m-0 text-xs text-destructive" role="alert">{{ applyError }}</p>
             <p v-if="applyMsg" class="m-0 text-xs text-emerald-600 dark:text-emerald-400" role="status">{{ applyMsg }}</p>
             <div class="flex justify-end gap-2 pt-2">

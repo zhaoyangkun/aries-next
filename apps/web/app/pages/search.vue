@@ -5,6 +5,7 @@ import type {
   PublicTaxonomyRef,
 } from '~/composables/usePublicApi'
 import { parseKeywords } from '~/utils/highlight'
+import { resolveFormErrorCode } from '~/utils/formErrors'
 
 // 问 AI（SSE）：局部类型，待 @aries/api-client 统一生成后迁移
 interface AskSource {
@@ -72,6 +73,8 @@ const answer = ref('')
 const sources = ref<AskSource[]>([])
 const asking = ref(false)
 const askError = ref('')
+const askCaptchaToken = ref('')
+const askCaptchaRef = ref<{ required?: boolean, reset: () => void } | null>(null)
 let askController: AbortController | null = null
 
 function parseEventData<T>(data: string): T | null {
@@ -85,6 +88,10 @@ function parseEventData<T>(data: string): T | null {
 async function submitAsk() {
   const value = question.value.trim()
   if (!value || asking.value) return
+  if (askCaptchaRef.value?.required && !askCaptchaToken.value) {
+    askError.value = '请先完成人机验证'
+    return
+  }
   asking.value = true
   askError.value = ''
   answer.value = ''
@@ -94,16 +101,27 @@ async function submitAsk() {
     const response = await fetch('/api/public/search/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: value }),
+      body: JSON.stringify({
+        question: value,
+        captcha_token: askCaptchaToken.value || null,
+      }),
       signal: askController.signal,
     })
     if (!response.ok || !response.body) {
-      askError.value =
-        response.status === 404
-          ? '站点未开启 AI 问答'
-          : response.status === 429
-            ? '提问太频繁，请稍后再试'
-            : 'AI 回答失败，请稍后再试'
+      if (response.status === 404) {
+        askError.value = '站点未开启 AI 问答'
+      } else if (response.status === 429) {
+        askError.value = '提问太频繁，请稍后再试'
+      } else {
+        const body = (await response.json().catch(() => null)) as {
+          error?: { code?: string, message?: string }
+        } | null
+        askError.value = resolveFormErrorCode(
+          body?.error?.code,
+          body?.error?.message,
+          'AI 回答失败，请稍后再试',
+        )
+      }
       return
     }
     for await (const event of readSseEvents(response.body)) {
@@ -132,6 +150,8 @@ async function submitAsk() {
   } finally {
     asking.value = false
     askController = null
+    askCaptchaToken.value = ''
+    askCaptchaRef.value?.reset()
   }
 }
 
@@ -202,27 +222,30 @@ useCanonical('/search')
     aria-labelledby="search-tab-ask"
     class="prose-page mt-4"
   >
-    <form class="flex gap-2" @submit.prevent="submitAsk">
-      <input
-        v-model="question"
-        type="text"
-        maxlength="200"
-        placeholder="用一句话描述你想了解的问题…"
-        aria-label="向 AI 提问"
-        class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
-      />
-      <button
-        v-if="!asking"
-        type="submit"
-        :disabled="!question.trim()"
-        class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-      >提问</button>
-      <button
-        v-else
-        type="button"
-        class="shrink-0 cursor-pointer rounded-lg border px-5 py-2.5 text-sm transition-colors hover:bg-muted"
-        @click="stopAsk"
-      >停止</button>
+    <form class="space-y-2" @submit.prevent="submitAsk">
+      <div class="flex gap-2">
+        <input
+          v-model="question"
+          type="text"
+          maxlength="200"
+          placeholder="用一句话描述你想了解的问题…"
+          aria-label="向 AI 提问"
+          class="min-w-0 flex-1 rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
+        />
+        <button
+          v-if="!asking"
+          type="submit"
+          :disabled="!question.trim()"
+          class="shrink-0 cursor-pointer rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground shadow-xs transition-[opacity,transform] hover:opacity-90 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+        >提问</button>
+        <button
+          v-else
+          type="button"
+          class="shrink-0 cursor-pointer rounded-lg border px-5 py-2.5 text-sm transition-colors hover:bg-muted"
+          @click="stopAsk"
+        >停止</button>
+      </div>
+      <CaptchaWidget ref="askCaptchaRef" v-model="askCaptchaToken" scope="search_ask" />
     </form>
 
     <p v-if="askError" class="mt-6 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">

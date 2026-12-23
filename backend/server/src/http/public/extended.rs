@@ -24,8 +24,8 @@ use crate::http::extract::ApiJson;
 use crate::state::AppState;
 
 use super::{
-    CACHE_AGGREGATE, CACHE_ARTICLE, CACHE_NO_STORE, client_fingerprint, json_with_cache,
-    reject_out_of_range_page,
+    CACHE_AGGREGATE, CACHE_ARTICLE, CACHE_NO_STORE, ClientPeer, anti_spam,
+    client_fingerprint_with_peer, json_with_cache, rate_limit_ip, reject_out_of_range_page,
 };
 
 /// 注册扩展内容公开路由：Page / Journal / Gallery / Photos / Link / Navigation（挂载在 `/api/public` 下）。
@@ -206,9 +206,10 @@ async fn list_journals(
 async fn toggle_journal_like(
     State(state): State<AppState>,
     Path(id): Path<i64>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let key = format!("journal-like|{}", client_fingerprint(&headers));
+    let key = format!("journal-like|{}", rate_limit_ip(&headers, peer.as_ref()));
     let decision = state
         .rate_limiter
         .check(&key, 30, std::time::Duration::from_secs(60));
@@ -217,7 +218,7 @@ async fn toggle_journal_like(
     }
     let fp = format!(
         "{:x}",
-        Sha256::digest(client_fingerprint(&headers).as_bytes())
+        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
     );
     let (liked, like_count) = state.journals.toggle_like(id, &fp).await?;
     Ok(json_with_cache(
@@ -491,6 +492,12 @@ struct ApplyLinkRequest {
     description: String,
     /// 可选人机验证 token（启用 Captcha 时必填）。
     captcha_token: Option<String>,
+    /// 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。
+    #[serde(default)]
+    fax: Option<String>,
+    /// 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+    #[serde(default)]
+    form_rendered_at: Option<i64>,
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
@@ -562,7 +569,7 @@ async fn list_links(State(state): State<AppState>) -> Result<Response, ApiError>
     Ok(json_with_cache(&body, CACHE_AGGREGATE))
 }
 
-/// 匿名提交友链申请：强制进入 `pending` 状态等待站长审核，含限流与可选 Captcha。
+/// 匿名提交友链申请：强制进入 `pending` 状态等待站长审核，含蜜罐、双窗口限流、反垃圾预筛、去重与可选 Captcha。
 #[utoipa::path(
     post,
     path = "/api/public/links/apply",
@@ -572,38 +579,61 @@ async fn list_links(State(state): State<AppState>) -> Result<Response, ApiError>
     request_body(content = ApplyLinkRequest, content_type = "application/json"),
     responses(
         (status = 200, description = "申请已提交待审核", body = ApplyLinkResponse),
-        (status = 400, description = "参数非法或人机验证未通过", body = crate::openapi::ErrorResponse),
+        (status = 400, description = "参数非法、人机验证或反垃圾规则未通过", body = crate::openapi::ErrorResponse),
+        (status = 409, description = "相同站点 URL 已在审核或展示中（LINK_DUPLICATE）", body = crate::openapi::ErrorResponse),
         (status = 429, description = "提交过于频繁", body = crate::openapi::ErrorResponse),
     )
 )]
 async fn apply_link(
     State(state): State<AppState>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<ApplyLinkRequest>,
 ) -> Result<Response, ApiError> {
-    let rate_key = format!("link-apply|{}", client_fingerprint(&headers));
-    let decision = state
-        .rate_limiter
-        .check(&rate_key, 3, std::time::Duration::from_secs(300));
-    if !decision.allowed() {
-        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    let integrations = anti_spam::load_integration_settings(&state).await?;
+    if anti_spam::is_honeypot_triggered(&integrations, request.fax.as_deref()) {
+        return Ok(json_with_cache(
+            &ApplyLinkResponse {
+                id: 0,
+                status: aries_core::links::LinkStatus::Pending.as_str().to_owned(),
+            },
+            CACHE_NO_STORE,
+        ));
     }
-    super::captcha::verify_captcha_if_required(
-        &state,
-        "link_apply",
-        request.captcha_token.as_deref(),
-    )
-    .await?;
 
-    if let Some(ref feed_url) = request.feed_url
-        && !feed_url.trim().is_empty()
-    {
-        aries_core::links::validate_url(feed_url.trim())?;
+    let ip = rate_limit_ip(&headers, peer.as_ref());
+    for (prefix, limit, window) in [
+        ("link-apply:5m", 3usize, std::time::Duration::from_secs(300)),
+        (
+            "link-apply:hr",
+            10usize,
+            std::time::Duration::from_secs(3600),
+        ),
+    ] {
+        let rate_key = format!("{prefix}|{ip}");
+        let decision = state.rate_limiter.check(&rate_key, limit, window);
+        if !decision.allowed() {
+            return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+        }
     }
-    if let Some(ref icon_url) = request.icon_url
-        && !icon_url.trim().is_empty()
-    {
-        aries_core::links::validate_url(icon_url.trim())?;
+
+    let title = request.title.trim().to_owned();
+    let url = request.url.trim().to_owned();
+    aries_core::links::validate_title(&title)?;
+    aries_core::links::validate_url(&url)?;
+    let feed_url = request
+        .feed_url
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if let Some(ref value) = feed_url {
+        aries_core::links::validate_url(value)?;
+    }
+    let icon_url = request
+        .icon_url
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty());
+    if let Some(ref value) = icon_url {
+        aries_core::links::validate_url(value)?;
     }
     let owner_email = request
         .owner_email
@@ -614,23 +644,46 @@ async fn apply_link(
     {
         return Err(ApiError::bad_request("INVALID_EMAIL", "Email is invalid"));
     }
+    let description: String = request.description.trim().chars().take(300).collect();
+
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    anti_spam::check_min_submit_seconds(&integrations, request.form_rendered_at, now)?;
+    let mut urls: Vec<&str> = vec![url.as_str()];
+    if let Some(ref v) = icon_url {
+        urls.push(v.as_str());
+    }
+    if let Some(ref v) = feed_url {
+        urls.push(v.as_str());
+    }
+    let emails: Vec<&str> = owner_email.as_deref().into_iter().collect();
+    anti_spam::check_spam_rules(&integrations, &[&title, &description], &urls, &emails, None)?;
+
+    if state.links.exists_active_or_pending_by_url(&url).await? {
+        return Err(ApiError::conflict(
+            "LINK_DUPLICATE",
+            "A link application for this URL already exists",
+        ));
+    }
+
+    super::captcha::verify_captcha_with_settings(
+        &state.config.bootstrap_secret,
+        &integrations,
+        "link_apply",
+        request.captcha_token.as_deref(),
+        Some(&ip),
+    )
+    .await?;
 
     let created = state
         .links
         .create(aries_core::links::NewLink {
             category_id: None,
-            title: request.title.trim().to_owned(),
-            url: request.url.trim().to_owned(),
-            icon_url: request
-                .icon_url
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty()),
-            feed_url: request
-                .feed_url
-                .map(|s| s.trim().to_owned())
-                .filter(|s| !s.is_empty()),
+            title,
+            url,
+            icon_url,
+            feed_url,
             owner_email,
-            description: request.description.trim().chars().take(300).collect(),
+            description,
             status: aries_core::links::LinkStatus::Pending,
             sort_order: 0,
         })

@@ -1,23 +1,36 @@
 <script setup lang="ts">
 // 密码文章解锁表单：成功后后端下发 HttpOnly Cookie，整页刷新让 SSR 携带 Cookie 重新渲染正文
+import { resolveFormError } from '~/utils/formErrors'
+
 const props = defineProps<{ slug: string }>()
 
 const password = ref('')
+const captchaToken = ref('')
+const captchaRef = ref<{ required?: boolean, reset: () => void } | null>(null)
 const pending = ref(false)
 const errorMessage = ref('')
 
 async function submit() {
   if (!password.value || pending.value) return
+  if (captchaRef.value?.required && !captchaToken.value) {
+    errorMessage.value = '请先完成人机验证'
+    return
+  }
   pending.value = true
   errorMessage.value = ''
   try {
-    await postPublicApi(`/articles/${props.slug}/access`, { password: password.value })
+    await postPublicApi(`/articles/${props.slug}/access`, {
+      password: password.value,
+      captcha_token: captchaToken.value || null,
+    })
     window.location.reload()
   } catch (error) {
     const statusCode = (error as { statusCode?: number }).statusCode
     if (statusCode === 401) errorMessage.value = '密码错误，请重试'
     else if (statusCode === 429) errorMessage.value = '尝试过于频繁，请稍后再试'
-    else errorMessage.value = '解锁失败，请稍后再试'
+    else errorMessage.value = resolveFormError(error, '解锁失败，请稍后再试')
+    captchaToken.value = ''
+    captchaRef.value?.reset()
     pending.value = false
   }
 }
@@ -43,6 +56,7 @@ async function submit() {
         aria-label="访问密码"
         class="w-full rounded-lg border bg-background px-3.5 py-2.5 text-sm outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/15"
       />
+      <CaptchaWidget ref="captchaRef" v-model="captchaToken" scope="article_unlock" />
       <p v-if="errorMessage" class="m-0 text-sm text-destructive" role="alert">{{ errorMessage }}</p>
       <button
         type="submit"

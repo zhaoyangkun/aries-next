@@ -22,7 +22,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   reply: [comment: PublicComment]
-  replied: [payload: { status: 'pending' | 'approved', comment: PublicCommentCreated }]
+  replied: [payload: { status: 'pending' | 'approved' | 'rejected' | 'spam', comment: PublicCommentCreated }]
   cancelReply: []
   likeChanged: [payload: { id: number, liked: boolean, likeCount: number }]
 }>()

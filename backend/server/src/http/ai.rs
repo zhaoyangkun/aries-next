@@ -788,34 +788,86 @@ struct ModerationVerdict {
     confidence: Option<f32>,
 }
 
-/// 高置信垃圾阈值：只有达到阈值才允许 AI 把评论标记为 spam。
+/// 高置信垃圾阈值：达到阈值允许 AI 标记为 `spam` 或 `rejected`。
 const SPAM_CONFIDENCE_THRESHOLD: f32 = 0.8;
+/// `block` 模式下直接拦截不入库的更高置信阈值（0.8–0.9 仍标为 `spam` 留痕，降低误伤）。
+const SPAM_BLOCK_CONFIDENCE_THRESHOLD: f32 = 0.9;
 /// 评论审核用短超时：不拖累访客提交的主流程。
 const MODERATION_TIMEOUT: Duration = Duration::from_secs(10);
+/// 评论 AI 审核防刷成本上限：单 IP 每分钟 6 次，全站每分钟 60 次。
+const MODERATION_IP_RATE_LIMIT: usize = 6;
+const MODERATION_GLOBAL_RATE_LIMIT: usize = 60;
+const MODERATION_RATE_WINDOW: Duration = Duration::from_secs(60);
 
-/// 评论创建后的 AI 审核：任何失败都静默回退原流程（warn 日志 + failed 审计），
-/// 绝不影响访客提交。高置信 spam 标记由 Repository 一并改状态。
-pub(crate) async fn moderate_comment_with_ai(
+/// 预计算的 AI 评论审核结论（`block` 模式下在入库前产出，避免重复调用 Provider）。
+pub(crate) struct AiModerationResult {
+    pub(crate) risk: aries_core::comments::AiRisk,
+    pub(crate) reason: Option<String>,
+    pub(crate) confidence: Option<f32>,
+    pub(crate) target_status: Option<aries_core::comments::CommentStatus>,
+}
+
+/// 剥离模型可能包裹的 Markdown JSON 代码围栏（如 ```` ```json ... ``` ````）。
+fn strip_json_code_fence(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    let Some(without_open) = trimmed.strip_prefix("```") else {
+        return trimmed;
+    };
+    let after_lang = without_open
+        .find('\n')
+        .map_or(without_open, |idx| &without_open[idx + 1..]);
+    after_lang
+        .strip_suffix("```")
+        .map_or(after_lang, str::trim)
+        .trim()
+}
+
+/// 调用 AI Provider 评估评论内容（含成本限流与失败审计）；未启用/超限/失败时返回 `None`。
+async fn evaluate_comment_with_ai(
     state: &AppState,
-    comment: aries_core::comments::Comment,
-) -> aries_core::comments::Comment {
+    author_name: &str,
+    author_url: Option<&str>,
+    content_markdown: &str,
+    client_ip: &str,
+    required_action: Option<aries_core::ai::CommentModerationAction>,
+) -> Option<AiModerationResult> {
     let started = Instant::now();
-    let fallback = || comment.clone();
-
-    let record = match state.settings.get_group(SettingGroup::Ai).await {
-        Ok(record) => record,
-        Err(_) => return comment,
-    };
-    let settings: AiSettings = match serde_json::from_value(record.payload) {
-        Ok(settings) => settings,
-        Err(_) => return comment,
-    };
+    let record = state.settings.get_group(SettingGroup::Ai).await.ok()?;
+    let settings: AiSettings = serde_json::from_value(record.payload).ok()?;
     if !settings.enabled || !settings.features.comment_moderation || !settings.is_configured() {
-        return comment;
+        return None;
+    }
+    if let Some(expected) = required_action
+        && settings.comment_moderation_action != expected
+    {
+        return None;
+    }
+
+    // 成本保护：单 IP 与全局双限流，超限时静默回退原评论策略，不影响访客提交。
+    let ip_key = format!("ai-mod:ip:{client_ip}");
+    if !state
+        .rate_limiter
+        .check(&ip_key, MODERATION_IP_RATE_LIMIT, MODERATION_RATE_WINDOW)
+        .allowed()
+        || !state
+            .rate_limiter
+            .check(
+                "ai-mod:global",
+                MODERATION_GLOBAL_RATE_LIMIT,
+                MODERATION_RATE_WINDOW,
+            )
+            .allowed()
+    {
+        tracing::warn!(
+            client_ip = client_ip,
+            "ai comment moderation skipped due to rate limit"
+        );
+        return None;
     }
 
     let model = settings.model.clone().unwrap_or_default();
-    let messages = ai_prompts::comment_moderation_messages(&comment.content_markdown);
+    let messages =
+        ai_prompts::comment_moderation_messages(author_name, author_url, content_markdown);
     let outcome = tokio::time::timeout(
         MODERATION_TIMEOUT,
         state.ai.chat(
@@ -832,7 +884,7 @@ pub(crate) async fn moderate_comment_with_ai(
     let (text, usage) = match outcome {
         Ok(Ok((text, usage))) => (text, usage),
         Ok(Err(error)) => {
-            tracing::warn!(error = %error, comment_id = comment.id, "ai comment moderation failed");
+            tracing::warn!(error = %error, "ai comment moderation failed");
             record_moderation_request(
                 state,
                 started,
@@ -842,7 +894,7 @@ pub(crate) async fn moderate_comment_with_ai(
                 Some(error.category()),
             )
             .await;
-            return fallback();
+            return None;
         }
         Err(_) => {
             record_moderation_request(
@@ -854,12 +906,13 @@ pub(crate) async fn moderate_comment_with_ai(
                 Some("timeout"),
             )
             .await;
-            return fallback();
+            return None;
         }
     };
 
-    // 解析约定 JSON；输出不合格按失败回退。
-    let verdict: ModerationVerdict = match serde_json::from_str(text.trim()) {
+    // 先剥离可能存在的 Markdown 代码围栏，再解析约定 JSON。
+    let cleaned = strip_json_code_fence(&text);
+    let verdict: ModerationVerdict = match serde_json::from_str(cleaned) {
         Ok(verdict) => verdict,
         Err(_) => {
             record_moderation_request(
@@ -871,7 +924,7 @@ pub(crate) async fn moderate_comment_with_ai(
                 Some("invalid_output"),
             )
             .await;
-            return fallback();
+            return None;
         }
     };
     let risk: aries_core::comments::AiRisk = match verdict.risk.parse() {
@@ -886,38 +939,10 @@ pub(crate) async fn moderate_comment_with_ai(
                 Some("invalid_output"),
             )
             .await;
-            return fallback();
+            return None;
         }
     };
 
-    // 只有高置信 spam 才允许 AI 改状态；其余只记录风险结论。
-    let effective_risk = if risk == aries_core::comments::AiRisk::Spam
-        && verdict.confidence.unwrap_or(0.0) >= SPAM_CONFIDENCE_THRESHOLD
-    {
-        risk
-    } else if risk == aries_core::comments::AiRisk::Spam {
-        // 置信不足的 spam 降级为 suspicious，避免误伤。
-        aries_core::comments::AiRisk::Suspicious
-    } else {
-        risk
-    };
-
-    let updated = match state
-        .comments
-        .apply_ai_assessment(aries_core::comments::AiAssessment {
-            comment_id: comment.id,
-            risk: effective_risk,
-            reason: verdict.reason,
-            confidence: verdict.confidence,
-        })
-        .await
-    {
-        Ok(updated) => updated,
-        Err(error) => {
-            tracing::warn!(error = %error, comment_id = comment.id, "failed to store ai assessment");
-            return fallback();
-        }
-    };
     record_moderation_request(
         state,
         started,
@@ -927,7 +952,107 @@ pub(crate) async fn moderate_comment_with_ai(
         None,
     )
     .await;
-    updated
+
+    let confidence = verdict.confidence;
+    let conf = confidence.unwrap_or(0.0);
+    let (effective_risk, target_status) = if risk == aries_core::comments::AiRisk::Spam {
+        if conf >= SPAM_CONFIDENCE_THRESHOLD {
+            let status = match settings.comment_moderation_action {
+                aries_core::ai::CommentModerationAction::AutoReject => {
+                    aries_core::comments::CommentStatus::Rejected
+                }
+                aries_core::ai::CommentModerationAction::MarkSpam
+                | aries_core::ai::CommentModerationAction::Block => {
+                    aries_core::comments::CommentStatus::Spam
+                }
+            };
+            (aries_core::comments::AiRisk::Spam, Some(status))
+        } else {
+            // 置信不足的 spam 降级为 suspicious，避免误伤。
+            (aries_core::comments::AiRisk::Suspicious, None)
+        }
+    } else {
+        (risk, None)
+    };
+
+    Some(AiModerationResult {
+        risk: effective_risk,
+        reason: verdict.reason,
+        confidence,
+        target_status,
+    })
+}
+
+/// `block` 模式下的入库前 AI 预检：若极高置信（≥ 0.9）判定为 spam，返回 `(true, Some(result))` 供调用方直接拦截；
+/// 否则把已计算的结论一并返回，入库后可直接落库而无需二次调用 AI。
+pub(crate) async fn precheck_comment_block_with_ai(
+    state: &AppState,
+    author_name: &str,
+    author_url: Option<&str>,
+    content_markdown: &str,
+    client_ip: &str,
+) -> (bool, Option<AiModerationResult>) {
+    let result = evaluate_comment_with_ai(
+        state,
+        author_name,
+        author_url,
+        content_markdown,
+        client_ip,
+        Some(aries_core::ai::CommentModerationAction::Block),
+    )
+    .await;
+    let should_block = result.as_ref().is_some_and(|res| {
+        res.risk == aries_core::comments::AiRisk::Spam
+            && res.confidence.unwrap_or(0.0) >= SPAM_BLOCK_CONFIDENCE_THRESHOLD
+    });
+    (should_block, result)
+}
+
+/// 把预计算的 AI 审核结论应用到已入库的评论行；失败时静默保留原评论。
+pub(crate) async fn apply_precomputed_ai_assessment(
+    state: &AppState,
+    comment: aries_core::comments::Comment,
+    result: AiModerationResult,
+) -> aries_core::comments::Comment {
+    match state
+        .comments
+        .apply_ai_assessment(aries_core::comments::AiAssessment {
+            comment_id: comment.id,
+            risk: result.risk,
+            reason: result.reason,
+            confidence: result.confidence,
+            target_status: result.target_status,
+        })
+        .await
+    {
+        Ok(updated) => updated,
+        Err(error) => {
+            tracing::warn!(error = %error, comment_id = comment.id, "failed to store ai assessment");
+            comment
+        }
+    }
+}
+
+/// 评论创建后的 AI 审核（`mark_spam` / `auto_reject` 模式）：任何失败都静默回退原流程，
+/// 绝不影响访客提交。高置信 spam 按设置置为 `spam` 或 `rejected`。
+pub(crate) async fn moderate_comment_with_ai(
+    state: &AppState,
+    comment: aries_core::comments::Comment,
+    client_ip: &str,
+) -> aries_core::comments::Comment {
+    let Some(result) = evaluate_comment_with_ai(
+        state,
+        &comment.author_name,
+        comment.author_url.as_deref(),
+        &comment.content_markdown,
+        client_ip,
+        None,
+    )
+    .await
+    else {
+        return comment;
+    };
+    apply_precomputed_ai_assessment(state, comment, result).await
 }
 
 /// 记录评论审核的 AI 请求审计（best-effort，失败只记日志）。
@@ -951,5 +1076,28 @@ async fn record_moderation_request(
     );
     if let Err(error) = state.ai_requests.record(request).await {
         tracing::warn!(error = %error, "failed to record comment moderation request");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::strip_json_code_fence;
+
+    #[test]
+    fn strip_json_code_fence_handles_plain_and_fenced_json() {
+        let plain = r#"{"risk":"safe","reason":"ok","confidence":0.9}"#;
+        assert_eq!(strip_json_code_fence(plain), plain);
+
+        let fenced = "```json\n{\"risk\":\"spam\",\"reason\":\"ad\",\"confidence\":0.95}\n```";
+        assert_eq!(
+            strip_json_code_fence(fenced),
+            r#"{"risk":"spam","reason":"ad","confidence":0.95}"#
+        );
+
+        let bare_fence = "```\n{\"risk\":\"suspicious\"}\n```";
+        assert_eq!(
+            strip_json_code_fence(bare_fence),
+            r#"{"risk":"suspicious"}"#
+        );
     }
 }

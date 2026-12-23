@@ -28,13 +28,16 @@ use crate::http::extract::ApiJson;
 use crate::state::AppState;
 
 use super::{
-    CACHE_AGGREGATE, CACHE_NO_STORE, client_fingerprint, json_with_cache, reject_out_of_range_page,
+    CACHE_AGGREGATE, CACHE_NO_STORE, ClientPeer, anti_spam, client_fingerprint_with_peer,
+    json_with_cache, rate_limit_ip, reject_out_of_range_page,
 };
 
-/// 提交限流：同一客户端 60 秒最多 3 条评论（含回复）。
+/// 提交限流：同一 IP 60 秒最多 3 条、1 小时最多 20 条评论（含回复）。
 const SUBMIT_RATE_LIMIT: usize = 3;
 const SUBMIT_RATE_WINDOW: Duration = Duration::from_secs(60);
-/// 点赞与 Markdown 预览限流：同一客户端 60 秒最多 30 次。
+const SUBMIT_HOURLY_RATE_LIMIT: usize = 20;
+const SUBMIT_HOURLY_RATE_WINDOW: Duration = Duration::from_secs(3600);
+/// 点赞与 Markdown 预览限流：同一 IP 60 秒最多 30 次。
 const INTERACTION_RATE_LIMIT: usize = 30;
 const INTERACTION_RATE_WINDOW: Duration = Duration::from_secs(60);
 
@@ -84,12 +87,12 @@ struct PublicCommentResponse {
     children: Vec<PublicCommentResponse>,
 }
 
-/// 提交成功的响应：附带当前 status，前端据此提示「待审核」。
+/// 提交成功的响应：附带当前 status，前端据此提示「待审核 / 已发布 / 垃圾 / 已拒绝」。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 struct PublicCommentCreatedResponse {
     #[serde(flatten)]
     comment: PublicCommentResponse,
-    /// 初始状态：`pending`（需审核）或 `approved`（自动通过），取决于站点评论策略。
+    /// 当前状态：`pending`（需审核）、`approved`（自动通过）、`spam`（AI 标为垃圾）或 `rejected`（AI 自动拒绝）。
     status: String,
 }
 
@@ -344,6 +347,12 @@ struct CreateCommentRequest {
     content: String,
     /// 可选人机验证 token（启用 Captcha 时必填）。
     captcha_token: Option<String>,
+    /// 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。
+    #[serde(default)]
+    fax: Option<String>,
+    /// 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+    #[serde(default)]
+    form_rendered_at: Option<i64>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -361,6 +370,12 @@ struct ReplyCommentRequest {
     content: String,
     /// 可选人机验证 token（启用 Captcha 时必填）。
     captcha_token: Option<String>,
+    /// 隐藏蜜罐字段（正常用户留空；非空触发静默丢弃）。
+    #[serde(default)]
+    fax: Option<String>,
+    /// 表单在客户端挂载时的 Unix 时间戳（秒），用于最短填写耗时校验。
+    #[serde(default)]
+    form_rendered_at: Option<i64>,
 }
 
 /// 一次访客提交通过全部前置检查后的产物。
@@ -371,8 +386,31 @@ struct PreparedSubmission {
     author_url: Option<String>,
     content_markdown: String,
     content_html: String,
+    ip: String,
     ip_hash: String,
     user_agent_digest: String,
+}
+
+/// 构造蜜罐命中时的静默丢弃响应（不落库、不发通知、不调 AI）。
+fn silent_honeypot_response(nickname: &str, reply_to_nickname: Option<String>) -> Response {
+    let body = PublicCommentCreatedResponse {
+        comment: PublicCommentResponse {
+            id: 0,
+            parent_id: None,
+            reply_to_nickname,
+            nickname: nickname.trim().chars().take(60).collect(),
+            avatar_url: None,
+            website: None,
+            content_html: String::new(),
+            is_admin: false,
+            is_pinned: false,
+            like_count: 0,
+            created_at: OffsetDateTime::now_utc(),
+            children: Vec::new(),
+        },
+        status: CommentStatus::Pending.as_str().to_owned(),
+    };
+    json_with_cache(&body, CACHE_NO_STORE)
 }
 
 /// 按 comment_policy 决定初始状态；closed 直接拒绝。
@@ -479,22 +517,35 @@ async fn resolve_target(
     }
 }
 
-/// 访客提交的公共流程：限流 → 策略 → 字段校验 → 渲染 → 隐私 Hash。
+/// 访客提交的公共流程：纯 IP 双窗口限流 → 策略 → 字段校验 → 反垃圾规则 → Captcha → 渲染 → 隐私 Hash。
+/// 顺序刻意把限流、字段校验与规则预筛放在 Captcha 之前，避免非法或超频请求白白消耗一次性挑战 Token。
+#[allow(clippy::too_many_arguments)]
 async fn prepare_submission(
     state: &AppState,
     headers: &HeaderMap,
+    peer: Option<&ClientPeer>,
+    integrations: &aries_core::settings::IntegrationSettings,
     nickname: &str,
     email: &str,
     website: Option<&str>,
     content: &str,
+    form_rendered_at: Option<i64>,
+    captcha_token: Option<&str>,
 ) -> Result<PreparedSubmission, ApiError> {
-    let fingerprint = client_fingerprint(headers);
-    let rate_key = format!("comment-submit:{fingerprint}");
-    let decision = state
-        .rate_limiter
-        .check(&rate_key, SUBMIT_RATE_LIMIT, SUBMIT_RATE_WINDOW);
-    if !decision.allowed() {
-        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    let ip = rate_limit_ip(headers, peer);
+    for (prefix, limit, window) in [
+        ("comment-submit:min", SUBMIT_RATE_LIMIT, SUBMIT_RATE_WINDOW),
+        (
+            "comment-submit:hr",
+            SUBMIT_HOURLY_RATE_LIMIT,
+            SUBMIT_HOURLY_RATE_WINDOW,
+        ),
+    ] {
+        let rate_key = format!("{prefix}:{ip}");
+        let decision = state.rate_limiter.check(&rate_key, limit, window);
+        if !decision.allowed() {
+            return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+        }
     }
 
     let settings = state.site_settings.get().await?;
@@ -505,11 +556,33 @@ async fn prepare_submission(
     let author_url = validate_author_url(website)?;
     validate_content_length(content)?;
     let content_markdown = content.trim().to_owned();
+
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    anti_spam::check_min_submit_seconds(integrations, form_rendered_at, now)?;
+    let url_slice = author_url.as_deref().into_iter().collect::<Vec<_>>();
+    anti_spam::check_spam_rules(
+        integrations,
+        &[&author_name, &content_markdown],
+        &url_slice,
+        &[&author_email],
+        Some(&content_markdown),
+    )?;
+
+    super::captcha::verify_captcha_with_settings(
+        &state.config.bootstrap_secret,
+        integrations,
+        "comment",
+        captcha_token,
+        Some(&ip),
+    )
+    .await?;
+
     // 与管理员回复共用同一渲染管线：Markdown → Sanitized HTML，不信任客户端 HTML。
     let content_html = render_markdown(state, content_markdown.clone()).await?;
 
     // 隐私字段只存 Hash：fingerprint 形如 "ip|ua"，拆开分别摘要。
-    let (ip, user_agent) = fingerprint
+    let fingerprint = client_fingerprint_with_peer(headers, peer);
+    let (_, user_agent) = fingerprint
         .split_once('|')
         .unwrap_or((fingerprint.as_str(), ""));
     let ip_hash = hex_digest(ip.as_bytes());
@@ -522,24 +595,25 @@ async fn prepare_submission(
         author_url,
         content_markdown,
         content_html,
+        ip,
         ip_hash,
         user_agent_digest,
     })
 }
 
-/// 访客发表评论：策略定初始状态，AI 审核挂钩，落库后异步通知管理员。
+/// 访客发表评论：反垃圾预筛 → Captcha → 策略定初始状态 → AI 审核挂钩 → 非 spam/rejected 时通知管理员。
 #[utoipa::path(
     post,
     path = "/api/public/comments",
     tag = "Public Comments",
     operation_id = "createComment",
     summary = "访客发表评论",
-    description = "目标只允许已发布文章（`article`）或已发布页面（`page`），按 `target_slug` 定位。初始状态由站点评论策略决定：`moderated` → `pending`、`auto_approve` → `approved`、`closed` → 403 `COMMENTS_CLOSED`。Markdown 由服务端渲染并 Sanitize；Email/IP/UA 只存 Hash，不出现在任何响应中。同一客户端 60 秒最多 3 条（429 `RATE_LIMITED`）；相同 Email + 目标 + 内容 5 分钟内重复提交返回 409 `COMMENT_DUPLICATE`。",
+    description = "目标只允许已发布文章（`article`）、已发布页面（`page`）或公开日志（`journal`），按 `target_slug` 定位。初始状态由站点评论策略决定：`moderated` → `pending`、`auto_approve` → `approved`、`closed` → 403 `COMMENTS_CLOSED`。依次执行蜜罐、纯 IP 双窗口限流（3 条/分钟、20 条/小时）、字段校验、最短填写耗时与关键词/域名/链接数规则预筛、Captcha、Markdown 渲染及可选 AI 审核。AI 判为高置信垃圾时按策略标为 `spam`/`rejected`（跳过通知与 Webhook），或在 `block` 模式且置信 ≥ 0.9 时直接返回 403 `COMMENT_REJECTED_AS_SPAM`。相同 Email + 目标 + 内容 5 分钟内重复提交返回 409 `COMMENT_DUPLICATE`。",
     request_body(content = CreateCommentRequest, content_type = "application/json"),
     responses(
-        (status = 200, description = "创建成功；`status` 供前端提示「待审核」。响应禁止缓存（no-store）。", body = PublicCommentCreatedResponse),
-        (status = 400, description = "昵称/邮箱/主页/内容校验失败", body = crate::openapi::ErrorResponse),
-        (status = 403, description = "站点评论已关闭（COMMENTS_CLOSED）", body = crate::openapi::ErrorResponse),
+        (status = 200, description = "创建成功；`status` 供前端区分待审核/已发布/垃圾/已拒绝。响应禁止缓存（no-store）。", body = PublicCommentCreatedResponse),
+        (status = 400, description = "参数校验、人机验证或反垃圾规则未通过", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "站点评论已关闭（COMMENTS_CLOSED）或被 AI 高置信拦截（COMMENT_REJECTED_AS_SPAM）", body = crate::openapi::ErrorResponse),
         (status = 404, description = "评论目标不存在或未发布（COMMENT_TARGET_NOT_FOUND）", body = crate::openapi::ErrorResponse),
         (status = 409, description = "重复提交（COMMENT_DUPLICATE）", body = crate::openapi::ErrorResponse),
         (status = 429, description = "提交过于频繁（RATE_LIMITED）", body = crate::openapi::ErrorResponse),
@@ -547,23 +621,48 @@ async fn prepare_submission(
 )]
 async fn create_comment(
     State(state): State<AppState>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<CreateCommentRequest>,
 ) -> Result<Response, ApiError> {
     let target_type = CommentTargetType::from_str(&request.target_type)?;
     let target_id = resolve_target(&state, target_type, &request.target_slug, true).await?;
-    super::captcha::verify_captcha_if_required(&state, "comment", request.captcha_token.as_deref())
-        .await?;
+    let integrations = anti_spam::load_integration_settings(&state).await?;
+    if anti_spam::is_honeypot_triggered(&integrations, request.fax.as_deref()) {
+        return Ok(silent_honeypot_response(&request.nickname, None));
+    }
+
     let prepared = prepare_submission(
         &state,
         &headers,
+        peer.as_ref(),
+        &integrations,
         &request.nickname,
         &request.email,
         request.website.as_deref(),
         &request.content,
+        request.form_rendered_at,
+        request.captcha_token.as_deref(),
     )
     .await?;
 
+    // `block` 模式在入库前先跑 AI 预检；极高置信直接 403 拒绝不落库，否则复用结论避免二次调用。
+    let (blocked, precomputed_ai) = crate::http::ai::precheck_comment_block_with_ai(
+        &state,
+        &prepared.author_name,
+        prepared.author_url.as_deref(),
+        &prepared.content_markdown,
+        &prepared.ip,
+    )
+    .await;
+    if blocked {
+        return Err(ApiError::forbidden(
+            "COMMENT_REJECTED_AS_SPAM",
+            "Comment was rejected as spam",
+        ));
+    }
+
+    let submit_ip = prepared.ip;
     let comment = state
         .comments
         .create(NewComment {
@@ -581,22 +680,31 @@ async fn create_comment(
         })
         .await?;
 
-    // AI 审核挂钩：高置信垃圾标记为 spam，其余保持原状态；失败静默回退。
-    let comment = crate::http::ai::moderate_comment_with_ai(&state, comment).await;
+    let comment = match precomputed_ai {
+        Some(result) => {
+            crate::http::ai::apply_precomputed_ai_assessment(&state, comment, result).await
+        }
+        None => crate::http::ai::moderate_comment_with_ai(&state, comment, &submit_ip).await,
+    };
 
-    // 评论落库成功即异步通知站点管理员；失败只记日志，不影响响应。
-    notify_root_comment(&state, &comment).await;
-    crate::http::webhooks::enqueue_event(
-        &state,
-        "comment.created",
-        serde_json::json!({
-            "title": format!("{} 发表了新评论", comment.author_name),
-            "summary": comment.content_markdown.chars().take(120).collect::<String>(),
-            "comment_id": comment.id,
-            "status": comment.status.as_str(),
-        }),
-    )
-    .await;
+    // 被 AI 判为 spam / rejected 的评论跳过邮件通知与 Webhook，防止垃圾轰炸。
+    if matches!(
+        comment.status,
+        CommentStatus::Pending | CommentStatus::Approved
+    ) {
+        notify_root_comment(&state, &comment).await;
+        crate::http::webhooks::enqueue_event(
+            &state,
+            "comment.created",
+            serde_json::json!({
+                "title": format!("{} 发表了新评论", comment.author_name),
+                "summary": comment.content_markdown.chars().take(120).collect::<String>(),
+                "comment_id": comment.id,
+                "status": comment.status.as_str(),
+            }),
+        )
+        .await;
+    }
 
     let logo = state.site_settings.get().await?.logo_url;
     let status = comment.status.as_str().to_owned();
@@ -614,13 +722,13 @@ async fn create_comment(
     tag = "Public Comments",
     operation_id = "replyComment",
     summary = "访客回复评论",
-    description = "只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流与策略规则同 `POST /api/public/comments`。",
+    description = "只允许回复 `approved` 状态的评论，其余一律 404 `COMMENT_NOT_FOUND`（不泄露未审核评论的存在）。回复子评论时保留真实 `parent_id` 并在列表展示层平铺到同一根下、返回 `reply_to_nickname`。若目标文章关闭了评论返回 403 `COMMENTS_CLOSED`。校验、限流、反垃圾与 AI 审核规则同 `POST /api/public/comments`。",
     params(("id" = i64, Path, description = "被回复的评论 ID")),
     request_body(content = ReplyCommentRequest, content_type = "application/json"),
     responses(
-        (status = 200, description = "创建成功；`status` 供前端提示「待审核」。响应禁止缓存（no-store）。", body = PublicCommentCreatedResponse),
-        (status = 400, description = "昵称/邮箱/主页/内容校验失败", body = crate::openapi::ErrorResponse),
-        (status = 403, description = "站点或文章评论已关闭（COMMENTS_CLOSED）", body = crate::openapi::ErrorResponse),
+        (status = 200, description = "创建成功；`status` 供前端区分待审核/已发布/垃圾/已拒绝。响应禁止缓存（no-store）。", body = PublicCommentCreatedResponse),
+        (status = 400, description = "参数校验、人机验证或反垃圾规则未通过", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "站点/文章评论已关闭（COMMENTS_CLOSED）或被 AI 高置信拦截（COMMENT_REJECTED_AS_SPAM）", body = crate::openapi::ErrorResponse),
         (status = 404, description = "被回复的评论不存在（COMMENT_NOT_FOUND）", body = crate::openapi::ErrorResponse),
         (status = 409, description = "重复提交（COMMENT_DUPLICATE）", body = crate::openapi::ErrorResponse),
         (status = 429, description = "提交过于频繁（RATE_LIMITED）", body = crate::openapi::ErrorResponse),
@@ -629,6 +737,7 @@ async fn create_comment(
 async fn reply_comment(
     State(state): State<AppState>,
     Path(comment_id): Path<i64>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<ReplyCommentRequest>,
 ) -> Result<Response, ApiError> {
@@ -653,18 +762,49 @@ async fn reply_comment(
         }
     }
 
-    super::captcha::verify_captcha_if_required(&state, "comment", request.captcha_token.as_deref())
-        .await?;
+    let integrations = anti_spam::load_integration_settings(&state).await?;
+    let reply_to_nickname = if parent.parent_id.is_some() {
+        Some(parent.author_name.clone())
+    } else {
+        None
+    };
+    if anti_spam::is_honeypot_triggered(&integrations, request.fax.as_deref()) {
+        return Ok(silent_honeypot_response(
+            &request.nickname,
+            reply_to_nickname,
+        ));
+    }
+
     let prepared = prepare_submission(
         &state,
         &headers,
+        peer.as_ref(),
+        &integrations,
         &request.nickname,
         &request.email,
         request.website.as_deref(),
         &request.content,
+        request.form_rendered_at,
+        request.captcha_token.as_deref(),
     )
     .await?;
 
+    let (blocked, precomputed_ai) = crate::http::ai::precheck_comment_block_with_ai(
+        &state,
+        &prepared.author_name,
+        prepared.author_url.as_deref(),
+        &prepared.content_markdown,
+        &prepared.ip,
+    )
+    .await;
+    if blocked {
+        return Err(ApiError::forbidden(
+            "COMMENT_REJECTED_AS_SPAM",
+            "Comment was rejected as spam",
+        ));
+    }
+
+    let submit_ip = prepared.ip;
     // 保留直接父评论 ID（Repository 会自动把 root_id 指向顶层根评论），以便展示「回复 @昵称」。
     let comment = state
         .comments
@@ -683,25 +823,29 @@ async fn reply_comment(
         })
         .await?;
 
-    // AI 审核挂钩：同 create_comment，失败静默回退。
-    let comment = crate::http::ai::moderate_comment_with_ai(&state, comment).await;
+    let comment = match precomputed_ai {
+        Some(result) => {
+            crate::http::ai::apply_precomputed_ai_assessment(&state, comment, result).await
+        }
+        None => crate::http::ai::moderate_comment_with_ai(&state, comment, &submit_ip).await,
+    };
 
-    // 回复通知被回复评论的作者（管理员回复无访客 Email，由 notify 层剔除空值）。
-    crate::notify::enqueue_comment_notifications(
-        &state,
-        &comment,
-        aries_core::email::CommentNoticeKind::Reply,
-        std::slice::from_ref(&parent.author_email),
-    )
-    .await;
+    // 被 AI 判为 spam / rejected 的回复不向被回复者发送邮件通知。
+    if matches!(
+        comment.status,
+        CommentStatus::Pending | CommentStatus::Approved
+    ) {
+        crate::notify::enqueue_comment_notifications(
+            &state,
+            &comment,
+            aries_core::email::CommentNoticeKind::Reply,
+            std::slice::from_ref(&parent.author_email),
+        )
+        .await;
+    }
 
     let logo = state.site_settings.get().await?.logo_url;
     let status = comment.status.as_str().to_owned();
-    let reply_to_nickname = if parent.parent_id.is_some() {
-        Some(parent.author_name)
-    } else {
-        None
-    };
     let body = PublicCommentCreatedResponse {
         comment: to_public_comment(&comment, &logo, reply_to_nickname, Vec::new()),
         status,
@@ -739,10 +883,11 @@ struct PublicCommentLikeResponse {
 async fn toggle_comment_like(
     State(state): State<AppState>,
     Path(comment_id): Path<i64>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let fingerprint = client_fingerprint(&headers);
-    let rate_key = format!("comment-like:{fingerprint}");
+    let ip = rate_limit_ip(&headers, peer.as_ref());
+    let rate_key = format!("comment-like:{ip}");
     let decision =
         state
             .rate_limiter
@@ -750,7 +895,8 @@ async fn toggle_comment_like(
     if !decision.allowed() {
         return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
     }
-    let fingerprint_hash = hex_digest(fingerprint.as_bytes());
+    let fingerprint_hash =
+        hex_digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes());
     let result = state
         .comments
         .toggle_like(comment_id, &fingerprint_hash)
@@ -793,11 +939,12 @@ struct PublicCommentPreviewResponse {
 )]
 async fn preview_comment_markdown(
     State(state): State<AppState>,
+    peer: Option<ClientPeer>,
     headers: HeaderMap,
     ApiJson(request): ApiJson<PublicCommentPreviewRequest>,
 ) -> Result<Response, ApiError> {
-    let fingerprint = client_fingerprint(&headers);
-    let rate_key = format!("comment-preview:{fingerprint}");
+    let ip = rate_limit_ip(&headers, peer.as_ref());
+    let rate_key = format!("comment-preview:{ip}");
     let decision =
         state
             .rate_limiter
