@@ -4,9 +4,20 @@ import { LoaderCircleIcon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
-import { siteSettingsApi, type UpdateSiteSettingsPayload } from '@/modules/settings/api/settings'
+import {
+  siteSettingsApi,
+  type CommentPolicySetting,
+  type UpdateSiteSettingsPayload,
+} from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 
@@ -48,9 +59,17 @@ onMounted(async () => {
 })
 
 async function save() {
+  const commentsPerPage = Math.trunc(Number(form.comments_per_page))
+  if (!Number.isFinite(commentsPerPage) || commentsPerPage < 5 || commentsPerPage > 100) {
+    toast.error('每页评论数须为 5–100 的整数')
+    return
+  }
   saving.value = true
   try {
-    const settings = await siteSettingsApi.update({ ...form })
+    const settings = await siteSettingsApi.update({
+      ...form,
+      comments_per_page: commentsPerPage,
+    })
     const { updated_at: _, ...payload } = settings
     Object.assign(form, payload)
     toast.success('站点设置已保存')
@@ -140,6 +159,41 @@ async function save() {
             <div class="grid gap-2">
               <label for="page-size-search" class="text-xs text-muted-foreground">搜索页</label>
               <Input id="page-size-search" v-model.number="form.page_size_search" type="number" min="1" max="100" :disabled="loading || saving" />
+            </div>
+          </fieldset>
+
+          <fieldset class="grid gap-4 border-t pt-5">
+            <legend class="text-sm font-medium">评论</legend>
+            <div class="grid gap-4 sm:grid-cols-2">
+              <div class="grid gap-2">
+                <label for="comment-policy" class="text-xs text-muted-foreground">评论策略</label>
+                <Select
+                  :model-value="form.comment_policy"
+                  :disabled="loading || saving"
+                  @update:model-value="(val) => { form.comment_policy = String(val ?? 'moderated') as CommentPolicySetting }"
+                >
+                  <SelectTrigger id="comment-policy" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="moderated">先审后发（推荐，进入待审核）</SelectItem>
+                    <SelectItem value="auto_approve">自动通过（提交后直接公开）</SelectItem>
+                    <SelectItem value="closed">关闭评论（保留历史评论）</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p class="text-xs text-muted-foreground">控制正常评论的初始状态；AI 审核只拦截垃圾，不会自动通过评论。</p>
+              </div>
+              <div class="grid gap-2">
+                <label for="comments-per-page" class="text-xs text-muted-foreground">每页评论数（5–100）</label>
+                <Input
+                  id="comments-per-page"
+                  v-model.number="form.comments_per_page"
+                  type="number"
+                  min="5"
+                  max="100"
+                  :disabled="loading || saving"
+                />
+              </div>
             </div>
           </fieldset>
 

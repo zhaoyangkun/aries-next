@@ -342,7 +342,7 @@ function tokenText(item: AiUsageItem) {
               <div class="flex items-center justify-between gap-3">
                 <label for="ai-comment-mod" class="cursor-pointer text-sm">
                   评论自动审核
-                  <span class="block text-xs font-normal text-muted-foreground">访客评论提交后由 AI 评估风险等级（含昵称、网址与正文），并跳过高置信垃圾的通知与 Webhook</span>
+                  <span class="block text-xs font-normal text-muted-foreground">访客评论提交后由 AI 评估风险等级（含昵称、网址与正文），并跳过高置信垃圾的通知与 Webhook；不会自动通过正常评论，初始状态仍由站点评论策略决定</span>
                 </label>
                 <Switch id="ai-comment-mod" v-model="form.comment_moderation" :disabled="loading || saving" />
               </div>
