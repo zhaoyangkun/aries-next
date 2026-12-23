@@ -38,8 +38,14 @@ useCanonical(
     :description="category?.description || undefined"
   />
 
-  <section class="article-list" aria-label="分类文章列表" aria-live="polite">
-    <ArticleListSkeleton v-if="status === 'pending'" :count="4" />
+  <section
+    class="article-list transition-opacity duration-150"
+    :class="status === 'pending' && data ? 'pointer-events-none opacity-60' : ''"
+    :aria-busy="status === 'pending'"
+    aria-label="分类文章列表"
+    aria-live="polite"
+  >
+    <ArticleListSkeleton v-if="status === 'pending' && !data" :count="4" />
     <AppEmptyState v-else-if="!data || data.items.length === 0" icon="folder" message="该分类下暂无文章" />
     <template v-else>
       <ArticleCard

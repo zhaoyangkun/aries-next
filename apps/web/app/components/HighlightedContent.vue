@@ -132,10 +132,14 @@ async function renderMath() {
   )
   if (spans.length === 0 && mathCodes.length === 0) return
 
-  const katex = (await import('katex')).default
-  await import('katex/dist/katex.min.css')
+  const [katexModule] = await Promise.all([
+    import('katex'),
+    import('katex/dist/katex.min.css'),
+  ])
+  const katex = katexModule.default
 
   for (const el of spans) {
+    if (!el.isConnected) continue
     // throwOnError: false 时语法错误渲染为红色错误文本，保持可读
     katex.render(el.textContent ?? '', el, {
       displayMode: el.dataset.mathStyle === 'display',
@@ -145,7 +149,7 @@ async function renderMath() {
   }
   for (const code of mathCodes) {
     const pre = code.parentElement
-    if (!(pre instanceof HTMLElement)) continue
+    if (!(pre instanceof HTMLElement) || !pre.isConnected) continue
     const container = document.createElement('div')
     katex.render(code.textContent ?? '', container, { displayMode: true, throwOnError: false })
     pre.replaceWith(container)
@@ -156,6 +160,27 @@ async function renderMath() {
 
 // mermaid.render 要求每次调用 id 全局唯一，用模块级递增种子保证跨组件实例不重复
 let mermaidIdSeed = 0
+// 全站共享单个 MutationObserver，避免文章页大量评论实例各自监听 <html> class 变化
+const mermaidThemeListeners = new Set<() => void>()
+let sharedThemeObserver: MutationObserver | null = null
+
+function subscribeMermaidTheme(listener: () => void) {
+  mermaidThemeListeners.add(listener)
+  if (!sharedThemeObserver && typeof MutationObserver !== 'undefined') {
+    sharedThemeObserver = new MutationObserver(() => {
+      mermaidThemeListeners.forEach(cb => cb())
+    })
+    sharedThemeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+  }
+}
+
+function unsubscribeMermaidTheme(listener: () => void) {
+  mermaidThemeListeners.delete(listener)
+  if (mermaidThemeListeners.size === 0 && sharedThemeObserver) {
+    sharedThemeObserver.disconnect()
+    sharedThemeObserver = null
+  }
+}
 
 function isDarkTheme() {
   return document.documentElement.classList.contains('dark')
@@ -190,12 +215,19 @@ async function renderMermaidDiagrams() {
     container.dataset.source = source
     try {
       const { svg } = await mermaid.render(`mermaid-${mermaidIdSeed++}`, source)
+      if (!pre.isConnected) continue
       container.innerHTML = svg
       pre.replaceWith(container)
     }
     catch {
       // 渲染失败：保留原始 pre，交由 Shiki 降级为普通代码块展示
     }
+  }
+  if (root.value?.querySelector('.mermaid[data-source]')) {
+    subscribeMermaidTheme(rerenderMermaidForTheme)
+  }
+  else {
+    unsubscribeMermaidTheme(rerenderMermaidForTheme)
   }
 }
 
@@ -206,6 +238,7 @@ async function rerenderMermaidForTheme() {
   if (diagrams.length === 0) return
   const mermaid = await loadMermaid()
   for (const container of diagrams) {
+    if (!container.isConnected) continue
     try {
       const { svg } = await mermaid.render(`mermaid-${mermaidIdSeed++}`, container.dataset.source ?? '')
       container.innerHTML = svg
@@ -216,13 +249,11 @@ async function rerenderMermaidForTheme() {
   }
 }
 
-let themeObserver: MutationObserver | null = null
-
 async function enhance() {
   if (!root.value) return
-  // mermaid / ```math 的 pre 先替换掉，剩下的 pre 才进 Shiki 流程
-  await renderMermaidDiagrams()
-  await renderMath()
+  // mermaid / ```math 与公式互不重叠，先并行替换，剩余 pre 再进 Shiki 流程
+  await Promise.all([renderMermaidDiagrams(), renderMath()])
+  if (!root.value) return
   const pres = Array.from(root.value.querySelectorAll('pre:not([data-code-enhanced])'))
   await Promise.all(
     pres.map(pre => (pre instanceof HTMLElement ? enhancePre(pre) : Promise.resolve())),
@@ -273,12 +304,8 @@ function bindImageZoom() {
 
 onMounted(() => {
   enhance()
-  themeObserver = new MutationObserver(() => {
-    rerenderMermaidForTheme()
-  })
-  themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
 })
-onBeforeUnmount(() => themeObserver?.disconnect())
+onBeforeUnmount(() => unsubscribeMermaidTheme(rerenderMermaidForTheme))
 // 客户端路由切换复用组件实例时 html 会变，需要重新增强
 watch(() => props.html, async () => {
   await nextTick()

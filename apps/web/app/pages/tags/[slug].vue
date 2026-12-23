@@ -35,8 +35,14 @@ useCanonical(
     :description="tag ? `共 ${tag.article_count} 篇文章` : undefined"
   />
 
-  <section class="article-list" aria-label="标签文章列表" aria-live="polite">
-    <ArticleListSkeleton v-if="status === 'pending'" :count="4" />
+  <section
+    class="article-list transition-opacity duration-150"
+    :class="status === 'pending' && data ? 'pointer-events-none opacity-60' : ''"
+    :aria-busy="status === 'pending'"
+    aria-label="标签文章列表"
+    aria-live="polite"
+  >
+    <ArticleListSkeleton v-if="status === 'pending' && !data" :count="4" />
     <AppEmptyState v-else-if="!data || data.items.length === 0" icon="tag" message="该标签下暂无文章" />
     <template v-else>
       <ArticleCard

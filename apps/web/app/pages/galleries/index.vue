@@ -31,7 +31,7 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
 <template>
   <PageHero title="图库" label="光影记录" />
 
-  <div v-if="status === 'pending'" class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="正在加载图库">
+  <div v-if="status === 'pending' && !data" class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="正在加载图库">
     <div
       v-for="i in 6"
       :key="i"
@@ -50,7 +50,11 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
   <AppEmptyState v-else-if="!data || data.items.length === 0" icon="image" message="暂无图库" />
 
   <template v-else>
-    <div class="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    <div
+      class="mt-10 grid gap-6 transition-opacity duration-150 sm:grid-cols-2 lg:grid-cols-3"
+      :class="status === 'pending' ? 'pointer-events-none opacity-60' : ''"
+      :aria-busy="status === 'pending'"
+    >
       <NuxtLink
         v-for="gallery in data.items"
         :key="gallery.slug"

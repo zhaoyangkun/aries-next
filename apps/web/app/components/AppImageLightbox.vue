@@ -396,14 +396,36 @@ function handleKeyDown(event: KeyboardEvent) {
   }
 }
 
-// 切换图片时恢复默认视图，避免上一张的缩放/位移带到下一张
-watch(() => props.index, resetView)
+// 预加载当前图的前后相邻图片，减少切换大图时的瞬时白闪
+const preloadedUrls = new Set<string>()
+function preloadNeighbors(centerIndex: number) {
+  if (!import.meta.client || slides.value.length <= 1) return
+  const total = slides.value.length
+  const indices = [
+    (centerIndex - 1 + total) % total,
+    (centerIndex + 1) % total,
+  ]
+  for (const idx of indices) {
+    const url = slides.value[idx]?.url
+    if (!url || preloadedUrls.has(url)) continue
+    preloadedUrls.add(url)
+    const img = new Image()
+    img.src = url
+  }
+}
+
+// 切换图片时恢复默认视图，避免上一张的缩放/位移带到下一张，并预加载相邻图片
+watch(() => props.index, (nextIndex) => {
+  resetView()
+  if (props.open) preloadNeighbors(nextIndex)
+})
 
 // 灯箱打开时锁定页面滚动、移入焦点并在关闭后归还焦点
 watch(() => props.open, async (open) => {
   if (!import.meta.client) return
   document.body.style.overflow = open ? 'hidden' : ''
   if (open) {
+    preloadNeighbors(props.index)
     lastActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
     closeBtnRef.value?.focus()
