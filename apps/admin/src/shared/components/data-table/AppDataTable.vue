@@ -1,13 +1,12 @@
-<script setup lang="ts" generic="TData">
+<script setup lang="ts" generic="TData extends RowData">
 /** 数据表：列定义渲染、排序、逐列骨架加载、错误重试与空态（泛型 TData）。 */
 import { computed, h, ref, watch } from 'vue'
 import {
   FlexRender,
-  getCoreRowModel,
-  useVueTable,
-  type ColumnDef,
+  useTable,
+  type ColumnVisibilityState,
+  type RowData,
   type RowSelectionState,
-  type VisibilityState,
 } from '@tanstack/vue-table'
 import {
   AlertCircleIcon,
@@ -29,12 +28,12 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import AppEmptyState from '../AppEmptyState.vue'
-import './types'
+import { appTableFeatures, type AppColumnDef } from './types'
 
 const props = withDefaults(
   defineProps<{
     data: TData[]
-    columns: ColumnDef<TData, unknown>[]
+    columns: AppColumnDef<TData>[]
     loading?: boolean
     error?: string
     /** 当前排序字段与方向（后端排序）；表头点击通过 update:sort 通知父级。 */
@@ -87,19 +86,19 @@ const emit = defineEmits<{
   retry: []
 }>()
 
-function readStoredVisibility(key?: string): VisibilityState {
+function readStoredVisibility(key?: string): ColumnVisibilityState {
   if (!key || typeof localStorage === 'undefined') return {}
   try {
     const raw = localStorage.getItem(`aries:table-cols:${key}`)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? (parsed as VisibilityState) : {}
+    return parsed && typeof parsed === 'object' ? (parsed as ColumnVisibilityState) : {}
   } catch {
     return {}
   }
 }
 
-const columnVisibility = ref<VisibilityState>(readStoredVisibility(props.storageKey))
+const columnVisibility = ref<ColumnVisibilityState>(readStoredVisibility(props.storageKey))
 
 watch(
   columnVisibility,
@@ -114,7 +113,7 @@ watch(
   { deep: true },
 )
 
-const selectionColumn: ColumnDef<TData, unknown> = {
+const selectionColumn: AppColumnDef<TData> = {
   id: '__selection',
   enableHiding: false,
   meta: { headerClass: 'w-11', cellClass: 'w-11', skeletonClass: 'size-4 rounded-[4px]' },
@@ -143,7 +142,8 @@ const tableColumns = computed(() =>
   props.selectable ? [selectionColumn, ...props.columns] : props.columns,
 )
 
-const table = useVueTable({
+const table = useTable({
+  features: appTableFeatures,
   get data() {
     return props.data
   },
@@ -161,9 +161,7 @@ const table = useVueTable({
   get enableRowSelection() {
     return props.selectable
   },
-  manualSorting: true,
-  getCoreRowModel: getCoreRowModel(),
-  getRowId: (row, index) => (props.rowKey ? String(props.rowKey(row)) : String(index)),
+  getRowId: (row: TData, index: number) => (props.rowKey ? String(props.rowKey(row)) : String(index)),
   onRowSelectionChange: (updater) => {
     const next =
       typeof updater === 'function' ? updater(props.selection ?? {}) : updater

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** 标签管理页：文章标签的增删改。 */
 import { computed, onMounted, ref, watch } from 'vue'
-import type { ColumnDef } from '@tanstack/vue-table'
 import {
   EllipsisIcon,
   PencilIcon,
@@ -23,9 +22,9 @@ import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 import { BasicPage } from '@/components/global-layout'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
-import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+import { AppDataTable, AppDataTablePagination, type AppColumnDef } from '@/shared/components/data-table'
 
-const tagColumns: ColumnDef<ArticleTag, unknown>[] = [
+const tagColumns: AppColumnDef<ArticleTag>[] = [
   { id: 'name', header: '名称', meta: { cellClass: 'font-medium', skeletonClass: 'h-4 w-28' } },
   { id: 'slug', header: 'Slug', meta: { headerClass: 'w-56', skeletonClass: 'h-5 w-24 rounded-full' } },
   { id: 'actions', header: '操作', meta: { headerClass: 'w-16 text-right', cellClass: 'text-right', skeletonClass: 'ml-auto size-7 rounded-md' } },

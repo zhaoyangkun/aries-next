@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** 审计日志页：操作记录的多条件筛选、动作语义着色与详情抽屉查看。 */
 import { computed, onMounted, ref, watch } from 'vue'
-import type { ColumnDef } from '@tanstack/vue-table'
 import dayjs from 'dayjs'
 import { ScrollTextIcon, SearchIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
@@ -16,7 +15,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+import { AppDataTable, AppDataTablePagination, type AppColumnDef } from '@/shared/components/data-table'
 import { BasicPage } from '@/components/global-layout'
 import { auditApi, type AuditLog } from '@/modules/audit/api/audit'
 import { getApiError } from '@/shared/api/client'
@@ -134,7 +133,7 @@ const auditRows = computed<AuditLogRow[]>(() =>
   })),
 )
 
-const auditColumns: ColumnDef<AuditLogRow, unknown>[] = [
+const auditColumns: AppColumnDef<AuditLogRow>[] = [
   {
     id: 'time',
     header: '时间',

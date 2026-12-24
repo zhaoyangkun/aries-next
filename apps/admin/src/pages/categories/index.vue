@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /** 分类管理页：文章分类的增删改。 */
 import { computed, onMounted, ref, watch } from 'vue'
-import type { ColumnDef } from '@tanstack/vue-table'
 import {
   EllipsisIcon,
   FolderTreeIcon,
@@ -23,9 +22,9 @@ import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
 import { BasicPage } from '@/components/global-layout'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
-import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+import { AppDataTable, AppDataTablePagination, type AppColumnDef } from '@/shared/components/data-table'
 
-const categoryColumns: ColumnDef<ArticleCategory, unknown>[] = [
+const categoryColumns: AppColumnDef<ArticleCategory>[] = [
   { id: 'name', header: '名称', meta: { cellClass: 'font-medium', skeletonClass: 'h-4 w-32' } },
   { id: 'slug', header: 'Slug', meta: { headerClass: 'w-48', skeletonClass: 'h-5 w-24 rounded-full' } },
   { id: 'description', header: '描述', meta: { cellClass: 'max-w-xs text-muted-foreground', skeletonClass: 'h-4 w-48' } },

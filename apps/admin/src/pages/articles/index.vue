@@ -2,7 +2,7 @@
 /** 文章管理页：列表、筛选、排序模式、状态流转与编辑器入口。 */
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import type { ColumnDef, RowSelectionState } from '@tanstack/vue-table'
+import type { RowSelectionState } from '@tanstack/vue-table'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -58,6 +58,7 @@ import {
   AppDataTable,
   AppDataTableColumnToggle,
   AppDataTablePagination,
+  type AppColumnDef,
 } from '@/shared/components/data-table'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import { BasicPage } from '@/components/global-layout'
@@ -120,20 +121,20 @@ const hasActiveFilter = computed(
 
 // 表格列定义；排序与分页走后端，AppDataTable 只负责呈现与交互状态。
 // 「排序」模式下在最前面临时插入拖拽/箭头列，退出后隐藏。
-const reorderColumn: ColumnDef<AdminArticle, unknown> = {
+const reorderColumn: AppColumnDef<AdminArticle> = {
   id: 'reorder',
   header: '排序',
   enableHiding: false,
   meta: { headerClass: 'w-32', cellClass: 'w-32', skeletonClass: 'h-5 w-24' },
 }
 
-const articleColumns = computed<ColumnDef<AdminArticle, unknown>[]>(() =>
+const articleColumns = computed<AppColumnDef<AdminArticle>[]>(() =>
   reorderMode.value
     ? [reorderColumn, ...staticArticleColumns]
     : staticArticleColumns,
 )
 
-const staticArticleColumns: ColumnDef<AdminArticle, unknown>[] = [
+const staticArticleColumns: AppColumnDef<AdminArticle>[] = [
   {
     id: 'title',
     accessorKey: 'title',

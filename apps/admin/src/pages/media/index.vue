@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 媒体库页：本地上传/远程导入、引用查看与批量删除。 */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { ColumnDef, RowSelectionState } from '@tanstack/vue-table'
+import type { RowSelectionState } from '@tanstack/vue-table'
 import {
   CheckIcon,
   CircleAlertIcon,
@@ -61,6 +61,7 @@ import {
   AppDataTable,
   AppDataTableColumnToggle,
   AppDataTablePagination,
+  type AppColumnDef,
 } from '@/shared/components/data-table'
 import AppConfirmDialog from '@/shared/components/AppConfirmDialog.vue'
 import AppEmptyState from '@/shared/components/AppEmptyState.vue'
@@ -135,7 +136,7 @@ const usageCount = computed(() => usages.value.length)
 
 // 列表模式列定义；媒体列表后端暂无排序参数，仅提供列显示控制。
 const tableRef = ref()
-const mediaColumns: ColumnDef<MediaAsset, unknown>[] = [
+const mediaColumns: AppColumnDef<MediaAsset>[] = [
   { id: 'file', accessorKey: 'original_name', header: '文件', enableHiding: false, meta: { toggleLabel: '文件' } },
   {
     id: 'mime',

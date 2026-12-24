@@ -1,13 +1,12 @@
 <script setup lang="ts">
 /** 邮件投递记录页：投递状态筛选与重试观察。 */
 import { onMounted, ref, watch } from 'vue'
-import type { ColumnDef } from '@tanstack/vue-table'
 import dayjs from 'dayjs'
 import { InboxIcon } from '@lucide/vue'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { AppDataTable, AppDataTablePagination } from '@/shared/components/data-table'
+import { AppDataTable, AppDataTablePagination, type AppColumnDef } from '@/shared/components/data-table'
 import { emailDeliveryApi, type EmailDelivery, type EmailDeliveryStatus } from '@/modules/settings/api/settings'
 import { getApiError } from '@/shared/api/client'
 
@@ -28,7 +27,7 @@ const statusBadgeVariant: Record<EmailDeliveryStatus, 'secondary' | 'success' | 
   bounced: 'warning',
 }
 
-const deliveryColumns: ColumnDef<EmailDelivery, unknown>[] = [
+const deliveryColumns: AppColumnDef<EmailDelivery>[] = [
   {
     id: 'recipient',
     header: '收件人',

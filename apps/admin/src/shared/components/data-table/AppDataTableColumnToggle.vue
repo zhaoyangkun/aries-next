@@ -1,6 +1,7 @@
-<script setup lang="ts" generic="TData">
+<script setup lang="ts" generic="TData extends RowData">
 /** 数据表列显隐切换。Props: table。 */
-import type { Table } from '@tanstack/vue-table'
+import type { RowData } from '@tanstack/vue-table'
+import type { AppTable } from './types'
 import { Columns3Icon } from '@lucide/vue'
 import { Button } from '@/components/ui/button'
 import {
@@ -11,10 +12,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import '../data-table/types'
 
 defineProps<{
-  table: Table<TData> | undefined
+  table: AppTable<TData> | undefined
 }>()
 </script>
 
