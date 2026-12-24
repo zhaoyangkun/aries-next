@@ -3,9 +3,12 @@
 use axum::{Router, extract::State, response::Response, routing::get};
 use serde::Serialize;
 
-use aries_core::settings::{
-    AnalyticsProvider, AppearanceSettings, ColorSchemePreference, IntegrationSettings, ListDensity,
-    SettingGroup, SocialSettings,
+use aries_core::{
+    ai::AiSettings,
+    settings::{
+        AnalyticsProvider, AppearanceSettings, ColorSchemePreference, IntegrationSettings,
+        ListDensity, SettingGroup, SocialSettings,
+    },
 };
 
 use crate::state::AppState;
@@ -89,6 +92,8 @@ struct PublicSiteResponse {
     comment_policy: String,
     /// RSS / Atom / JSON Feed 是否输出全文。
     rss_full_text: bool,
+    /// 相关文章推荐是否可用（仅当 AI 总开关、`smart_search` 与 Embedding 均已就绪时为 true；不含任何配置细节）。
+    related_articles_enabled: bool,
     /// 文章过时提示天数阈值（0 表示关闭）。
     outdated_notice_days: i32,
     /// 文章文末版权许可文案。
@@ -205,6 +210,18 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
                 .filter(|s| !s.is_empty()),
             scopes: integrations.captcha_scopes,
         });
+    // 仅投影布尔可用态，让详情页在未启用时跳过 `/related` 请求，避免控制台出现 404。
+    let related_articles_enabled = match state.settings.get_group(SettingGroup::Ai).await {
+        Ok(record) => serde_json::from_value::<AiSettings>(record.payload)
+            .inspect_err(|error| {
+                tracing::warn!(error = %error, "ai settings payload invalid; disabling related articles flag");
+            })
+            .is_ok_and(|ai| ai.enabled && ai.features.smart_search && ai.is_embedding_configured()),
+        Err(error) => {
+            tracing::warn!(error = %error, "ai settings unavailable; disabling related articles flag");
+            false
+        }
+    };
     Ok(json_with_cache(
         &PublicSiteResponse {
             site_name: settings.site_name,
@@ -223,6 +240,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             captcha,
             comment_policy: settings.comment_policy.as_str().to_owned(),
             rss_full_text: settings.rss_full_text,
+            related_articles_enabled,
             outdated_notice_days: settings.outdated_notice_days,
             license_text: settings.license_text,
             license_url: settings.license_url,

@@ -11551,6 +11551,7 @@ components:
       - social_links
       - comment_policy
       - rss_full_text
+      - related_articles_enabled
       - outdated_notice_days
       - license_text
       - license_url
@@ -11606,6 +11607,9 @@ components:
           description: 文章过时提示天数阈值（0 表示关闭）。
         police_text:
           type: string
+        related_articles_enabled:
+          type: boolean
+          description: 相关文章推荐是否可用（仅当 AI 总开关、`smart_search` 与 Embedding 均已就绪时为 true；不含任何配置细节）。
         rss_full_text:
           type: boolean
           description: RSS / Atom / JSON Feed 是否输出全文。

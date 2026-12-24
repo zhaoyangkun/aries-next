@@ -4886,6 +4886,8 @@ export interface components {
              */
             outdated_notice_days: number;
             police_text: string;
+            /** @description 相关文章推荐是否可用（仅当 AI 总开关、`smart_search` 与 Embedding 均已就绪时为 true；不含任何配置细节）。 */
+            related_articles_enabled: boolean;
             /** @description RSS / Atom / JSON Feed 是否输出全文。 */
             rss_full_text: boolean;
             site_description: string;

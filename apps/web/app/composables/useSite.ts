@@ -19,6 +19,7 @@ const FALLBACK_SITE: PublicSite = {
   captcha: null,
   comment_policy: 'moderated',
   rss_full_text: false,
+  related_articles_enabled: false,
   outdated_notice_days: 365,
   license_text: 'CC BY-NC-SA 4.0',
   license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',

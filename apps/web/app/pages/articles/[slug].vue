@@ -31,12 +31,18 @@ const { data: article, status } = await usePublicApi<ArticleDetailWithAi>(
   },
 )
 
-// 相关阅读：功能未开启时后端 404（AI_RETRIEVAL_DISABLED），ignoreError 兜底不渲染区块，
-// 也不能让整页落入 404
+// 相关阅读：仅在站点已开启 AI 检索且配置 Embedding 时请求，避免默认关闭时每次进详情页触发 404 控制台报错；
+// ignoreError 兜底运行期开关变更或上游瞬时故障，不让整页落入 404
+const relatedEnabled = computed(() => Boolean(site.value.related_articles_enabled))
 const { data: related } = await usePublicApi<RelatedArticleItem[]>(
   'article-related',
   () => `/articles/${slug.value}/related`,
-  { query: { limit: 6 }, watch: [slug], ignoreError: true },
+  {
+    query: { limit: 6 },
+    watch: [slug, relatedEnabled],
+    enabled: relatedEnabled,
+    ignoreError: true,
+  },
 )
 const relatedArticles = computed(() => related.value ?? [])
 

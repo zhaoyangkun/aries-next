@@ -115,6 +115,7 @@ async fn site_scenario(app: &TestApp) -> anyhow::Result<()> {
             "logo_url",
             "outdated_notice_days",
             "police_text",
+            "related_articles_enabled",
             "rss_full_text",
             "site_description",
             "site_name",
