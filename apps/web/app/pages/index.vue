@@ -5,6 +5,7 @@ import type {
   PublicCategory,
   PublicTaxonomyRef,
 } from '~/composables/usePublicApi'
+import { buildWebSiteJsonLd, normalizeSiteOrigin, serializeJsonLd } from '~/utils/seo'
 
 const route = useRoute()
 const site = await useSite()
@@ -33,9 +34,33 @@ useSeoMeta({
   ogTitle: () => site.value.site_name,
   ogDescription: () => site.value.site_description,
   ogType: 'website',
+  ogUrl: () => {
+    const origin = normalizeSiteOrigin(siteUrl.value)
+    if (!origin) return undefined
+    return page.value > 1 ? `${origin}/?page=${page.value}` : `${origin}/`
+  },
   ogImage: () => toAbsoluteUrl(site.value.default_cover_url, siteUrl.value),
+  twitterCard: 'summary_large_image',
+  twitterTitle: () => site.value.site_name,
+  twitterDescription: () => site.value.site_description || '最新发布的文章',
+  twitterImage: () => toAbsoluteUrl(site.value.default_cover_url, siteUrl.value),
 })
 useCanonical(computed(() => (page.value > 1 ? `/?page=${page.value}` : '/')))
+useHead(
+  computed(() => {
+    if (page.value > 1) return {}
+    const ld = buildWebSiteJsonLd(siteUrl.value, site.value.site_name, site.value.site_description)
+    if (!ld) return {}
+    return {
+      script: [
+        {
+          type: 'application/ld+json' as const,
+          innerHTML: serializeJsonLd(ld),
+        },
+      ],
+    }
+  }),
+)
 </script>
 
 <template>

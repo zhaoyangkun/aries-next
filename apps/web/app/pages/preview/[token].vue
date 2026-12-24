@@ -28,7 +28,11 @@ const { data: article, status } = await usePublicApi<PreviewArticle>(
 
 useHead({
   title: () => (article.value ? `[预览] ${article.value.title}` : '草稿预览'),
-  meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+  meta: [
+    { name: 'robots', content: 'noindex, nofollow' },
+    // 双保险：配合 Route Rule 的 Referrer-Policy，避免预览 Token 经 Referer 外泄。
+    { name: 'referrer', content: 'no-referrer' },
+  ],
 })
 </script>
 

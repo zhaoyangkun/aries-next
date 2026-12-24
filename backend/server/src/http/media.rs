@@ -1643,10 +1643,11 @@ pub async fn serve_media_file(
                 .into_response());
         }
     }
-    // Object Key 不可变且内容不变，适合长缓存。
-    Ok((
+    // Object Key 不可变且内容不变，适合长缓存；
+    // 对历史遗留或外部存储中可能混入的 SVG/HTML/JS/XML 等活跃内容强制下载并沙箱隔离，防存储型 XSS。
+    let mut response = (
         [
-            (header::CONTENT_TYPE, asset.mime),
+            (header::CONTENT_TYPE, asset.mime.clone()),
             (
                 header::CACHE_CONTROL,
                 "public, max-age=31536000, immutable".to_owned(),
@@ -1654,7 +1655,39 @@ pub async fn serve_media_file(
         ],
         bytes,
     )
-        .into_response())
+        .into_response();
+    if is_unsafe_inline_mime(&asset.mime) {
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_DISPOSITION,
+            axum::http::HeaderValue::from_static("attachment"),
+        );
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            axum::http::HeaderValue::from_static("sandbox"),
+        );
+    }
+    Ok(response)
+}
+
+/// 判断 MIME 是否包含可执行的脚本或主动文档内容，禁止浏览器内联渲染。
+fn is_unsafe_inline_mime(mime: &str) -> bool {
+    let base = mime
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    matches!(
+        base.as_str(),
+        "image/svg+xml"
+            | "text/html"
+            | "application/xhtml+xml"
+            | "application/javascript"
+            | "text/javascript"
+            | "application/xml"
+            | "text/xml"
+    )
 }
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
@@ -1738,5 +1771,17 @@ mod tests {
                 .any(|w| w.contains("title missing"))
         );
         assert!(parse_import_file(2, "note.txt", b"x").is_err());
+    }
+
+    #[test]
+    fn unsafe_inline_mime_catches_active_content_types() {
+        assert!(is_unsafe_inline_mime("image/svg+xml"));
+        assert!(is_unsafe_inline_mime("text/html; charset=utf-8"));
+        assert!(is_unsafe_inline_mime("application/xhtml+xml"));
+        assert!(is_unsafe_inline_mime("text/javascript"));
+        assert!(is_unsafe_inline_mime("application/xml"));
+        assert!(!is_unsafe_inline_mime("image/png"));
+        assert!(!is_unsafe_inline_mime("image/webp"));
+        assert!(!is_unsafe_inline_mime("application/pdf"));
     }
 }

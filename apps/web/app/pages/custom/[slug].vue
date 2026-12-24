@@ -4,6 +4,7 @@ import type { PublicPageDetail } from '~/composables/usePublicApi'
 
 const route = useRoute()
 const site = await useSite()
+const siteUrl = useSiteUrl()
 
 const slug = computed(() => String(route.params.slug))
 
@@ -19,7 +20,13 @@ useSeoMeta({
   // 页面接口没有摘要字段，退回站点描述
   description: () => site.value.site_description || pageData.value?.title,
   ogTitle: () => pageData.value?.title,
+  ogDescription: () => site.value.site_description || pageData.value?.title,
   ogType: 'article',
+  ogImage: () => toAbsoluteUrl(site.value.default_cover_url, siteUrl.value),
+  twitterCard: 'summary_large_image',
+  twitterTitle: () => pageData.value?.title,
+  twitterDescription: () => site.value.site_description || pageData.value?.title,
+  twitterImage: () => toAbsoluteUrl(site.value.default_cover_url, siteUrl.value),
 })
 useCanonical(computed(() => `/custom/${slug.value}`))
 </script>

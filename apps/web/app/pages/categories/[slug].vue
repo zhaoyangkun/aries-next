@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 分类详情页：该分类下的文章分页列表。 */
 import type { PublicArticlePage, PublicCategory } from '~/composables/usePublicApi'
+import { buildBreadcrumbJsonLd, serializeJsonLd } from '~/utils/seo'
 
 const route = useRoute()
 
@@ -18,6 +19,8 @@ const { data: categories } = await usePublicApi<PublicCategory[]>('category-list
 const { resolveTags } = await useTags()
 const category = computed(() => (categories.value ?? []).find((c) => c.slug === slug.value))
 
+const siteUrl = useSiteUrl()
+
 usePageSeo({
   title: () =>
     `${category.value?.name ?? slug.value} 分类${page.value > 1 ? ` - 第 ${page.value} 页` : ''}`,
@@ -28,6 +31,16 @@ useCanonical(
   computed(() =>
     page.value > 1 ? `/categories/${slug.value}?page=${page.value}` : `/categories/${slug.value}`,
   ),
+)
+useHead(
+  computed(() => {
+    const ld = buildBreadcrumbJsonLd(siteUrl.value, [
+      { name: '首页', path: '/' },
+      { name: '分类', path: '/categories' },
+      { name: category.value?.name ?? slug.value, path: `/categories/${slug.value}` },
+    ])
+    return ld ? { script: [{ type: 'application/ld+json' as const, innerHTML: serializeJsonLd(ld) }] } : {}
+  }),
 )
 </script>
 

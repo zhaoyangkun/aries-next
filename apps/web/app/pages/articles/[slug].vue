@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PublicArticleDetail } from '~/composables/usePublicApi'
+import { buildBreadcrumbJsonLd, normalizeSiteOrigin, serializeJsonLd } from '~/utils/seo'
 
 // 后端并行实现中的新契约字段：AI 导读（未生成时为 null）。
 // @aries/api-client 重新生成后此交叉类型应并入 PublicArticleDetail
@@ -123,14 +124,20 @@ function onRelatedCoverError(url: string) {
 useSeoMeta({
   title: () => article.value?.title ?? '',
   description: () => article.value?.summary || site.value.site_description,
+  // 密码保护文章不参与索引，避免薄内容或受限标题进入搜索摘要
+  robots: () => (article.value?.password_protected ? 'noindex, nofollow' : undefined),
   ogTitle: () => article.value?.title,
   ogDescription: () => article.value?.summary,
   ogType: 'article',
+  ogUrl: () => (normalizeSiteOrigin(siteUrl.value) ? permalink.value : undefined),
   ogImage: coverImage,
   ogImageWidth: () => (hasCustomCover.value ? undefined : 1200),
   ogImageHeight: () => (hasCustomCover.value ? undefined : 630),
   articlePublishedTime: () => article.value?.published_at ?? undefined,
   articleModifiedTime: () => article.value?.updated_at ?? undefined,
+  articleAuthor: () => (article.value ? [authorName.value] : undefined),
+  articleSection: () => article.value?.category?.name,
+  articleTag: () => article.value?.tags.map((t) => t.name),
   twitterCard: 'summary_large_image',
   twitterTitle: () => article.value?.title,
   twitterDescription: () => article.value?.summary || site.value.site_description,
@@ -138,16 +145,20 @@ useSeoMeta({
 })
 useCanonical(computed(() => `/articles/${slug.value}`))
 
-// BlogPosting 结构化数据；'<' 转义防止内容截断 script 标签
+// BlogPosting 与面包屑结构化数据；统一用 serializeJsonLd 转义 '<' 防止截断 script 标签
 useHead(
   computed(() => {
     const a = article.value
-    if (!a) return {}
+    if (!a || a.password_protected) return {}
+    const origin = normalizeSiteOrigin(siteUrl.value)
     const jsonLd = {
       '@context': 'https://schema.org',
       '@type': 'BlogPosting',
       headline: a.title,
       description: a.summary,
+      inLanguage: 'zh-CN',
+      articleSection: a.category?.name,
+      wordCount: reading.value.count > 0 ? reading.value.count : undefined,
       image: coverImage.value ? [coverImage.value] : undefined,
       datePublished: a.published_at ?? undefined,
       dateModified: a.updated_at,
@@ -158,12 +169,12 @@ useHead(
             '@type': 'Person',
             name: a.author.display_name,
             image: toAbsoluteUrl(a.author.avatar_url, siteUrl.value) || undefined,
-            url: siteUrl.value || undefined,
+            url: origin ? `${origin}/` : undefined,
           }
         : {
             '@type': 'Organization',
             name: site.value.site_name,
-            url: siteUrl.value || undefined,
+            url: origin ? `${origin}/` : undefined,
           },
       publisher: {
         '@type': 'Organization',
@@ -175,41 +186,15 @@ useHead(
             }
           : undefined,
       },
-      mainEntityOfPage: siteUrl.value
-        ? { '@type': 'WebPage', '@id': `${siteUrl.value}/articles/${a.slug}` }
+      mainEntityOfPage: origin
+        ? { '@type': 'WebPage', '@id': `${origin}/articles/${a.slug}` }
         : undefined,
     }
-    // 面包屑结构化数据：帮助搜索引擎理解站点层级；需要绝对地址，site_url 未配置时跳过
-    const breadcrumbLd = siteUrl.value
-      ? {
-          '@context': 'https://schema.org',
-          '@type': 'BreadcrumbList',
-          itemListElement: [
-            {
-              '@type': 'ListItem',
-              position: 1,
-              name: '首页',
-              item: `${siteUrl.value}/`,
-            },
-            ...(a.category
-              ? [
-                  {
-                    '@type': 'ListItem',
-                    position: 2,
-                    name: a.category.name,
-                    item: `${siteUrl.value}/categories/${a.category.slug}`,
-                  },
-                ]
-              : []),
-            {
-              '@type': 'ListItem',
-              position: a.category ? 3 : 2,
-              name: a.title,
-              item: `${siteUrl.value}/articles/${a.slug}`,
-            },
-          ],
-        }
-      : undefined
+    const breadcrumbLd = buildBreadcrumbJsonLd(siteUrl.value, [
+      { name: '首页', path: '/' },
+      ...(a.category ? [{ name: a.category.name, path: `/categories/${a.category.slug}` }] : []),
+      { name: a.title, path: `/articles/${a.slug}` },
+    ])
     return {
       meta:
         a.seo_keywords.length > 0
@@ -217,15 +202,14 @@ useHead(
           : [],
       script: [
         {
-          type: 'application/ld+json',
-          innerHTML: JSON.stringify(jsonLd).replace(/</g, '\\u003c'),
+          type: 'application/ld+json' as const,
+          innerHTML: serializeJsonLd(jsonLd),
         },
-        // 面包屑数据仅在 site_url 可生成绝对地址时输出；保持字面量类型（unhead Script 推断）
         ...(breadcrumbLd
           ? [
               {
                 type: 'application/ld+json' as const,
-                innerHTML: JSON.stringify(breadcrumbLd).replace(/</g, '\\u003c'),
+                innerHTML: serializeJsonLd(breadcrumbLd),
               },
             ]
           : []),

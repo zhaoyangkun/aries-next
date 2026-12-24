@@ -76,8 +76,24 @@ export default defineNuxtConfig({
         'X-Content-Type-Options': 'nosniff',
         'X-Frame-Options': 'DENY',
         'Referrer-Policy': 'strict-origin-when-cross-origin',
-        // CSP 先只给 frame-ancestors，避免误伤 Nuxt 内联脚本；与 Backend 安全头重复无妨（值一致）
-        'Content-Security-Policy': "frame-ancestors 'none'",
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        // 使用兼容性无损的 4 条 CSP 指令：拦截框架嵌套、<base> 劫持、插件嵌入与跨站表单提交，
+        // 不限制 Nuxt 内联 Hydration 脚本、第三方统计、Turnstile 或文章外链图片。
+        'Content-Security-Policy': "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'",
+      },
+    },
+    // 草稿预览链接含一次性秘密 Token：禁用 Referer 防止外链图片/链接泄露，并强制禁止索引与缓存。
+    '/preview/**': {
+      headers: {
+        'Referrer-Policy': 'no-referrer',
+        'X-Robots-Tag': 'noindex, nofollow',
+        'Cache-Control': 'private, no-store',
+      },
+    },
+    '/search': {
+      headers: {
+        'X-Robots-Tag': 'noindex, follow',
       },
     },
     // 匿名静态页 SWR（仅生产启用）：开发模式下 Nitro 会将 SWR 写入 .nuxt/cache/nitro/routes/，

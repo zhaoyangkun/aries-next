@@ -162,8 +162,8 @@ function stopAsk() {
 useSeoMeta({
   title: () => (q.value ? `搜索「${q.value}」` : '搜索'),
   description: '站内文章搜索',
-  // 搜索结果页是动态薄内容，不参与索引
-  robots: 'noindex',
+  // 搜索结果页是动态薄内容，不参与索引但允许跟踪站内链接
+  robots: 'noindex, follow',
 })
 useCanonical('/search')
 </script>

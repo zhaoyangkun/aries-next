@@ -234,31 +234,34 @@ fn hsts_enabled() -> bool {
     )
 }
 
-/// 对 /api 响应统一追加安全响应头。
+/// 对响应统一追加安全响应头；使用 `or_insert` 保留路由级更严格的头（如预览页的 `no-referrer`、旧 SVG 的 `sandbox` CSP）。
 async fn set_security_headers(hsts: bool, request: axum::extract::Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
-    headers.insert(
-        HeaderName::from_static("x-content-type-options"),
-        HeaderValue::from_static("nosniff"),
-    );
-    headers.insert(
-        HeaderName::from_static("x-frame-options"),
-        HeaderValue::from_static("DENY"),
-    );
-    headers.insert(
-        HeaderName::from_static("referrer-policy"),
-        HeaderValue::from_static("strict-origin-when-cross-origin"),
-    );
-    headers.insert(
-        HeaderName::from_static("content-security-policy"),
-        HeaderValue::from_static("frame-ancestors 'none'"),
-    );
+    headers
+        .entry(HeaderName::from_static("x-content-type-options"))
+        .or_insert_with(|| HeaderValue::from_static("nosniff"));
+    headers
+        .entry(HeaderName::from_static("x-frame-options"))
+        .or_insert_with(|| HeaderValue::from_static("DENY"));
+    headers
+        .entry(HeaderName::from_static("referrer-policy"))
+        .or_insert_with(|| HeaderValue::from_static("strict-origin-when-cross-origin"));
+    headers
+        .entry(HeaderName::from_static("content-security-policy"))
+        .or_insert_with(|| HeaderValue::from_static("frame-ancestors 'none'"));
+    headers
+        .entry(HeaderName::from_static("permissions-policy"))
+        .or_insert_with(|| {
+            HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+        });
+    headers
+        .entry(HeaderName::from_static("cross-origin-opener-policy"))
+        .or_insert_with(|| HeaderValue::from_static("same-origin"));
     if hsts {
-        headers.insert(
-            HeaderName::from_static("strict-transport-security"),
-            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
-        );
+        headers
+            .entry(HeaderName::from_static("strict-transport-security"))
+            .or_insert_with(|| HeaderValue::from_static("max-age=31536000; includeSubDomains"));
     }
     response
 }
@@ -510,6 +513,11 @@ mod tests {
                 "strict-origin-when-cross-origin"
             );
             assert_eq!(headers["content-security-policy"], "frame-ancestors 'none'");
+            assert_eq!(
+                headers["permissions-policy"],
+                "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+            );
+            assert_eq!(headers["cross-origin-opener-policy"], "same-origin");
             if hsts {
                 assert_eq!(
                     headers["strict-transport-security"],
@@ -519,5 +527,45 @@ mod tests {
                 assert!(!headers.contains_key("strict-transport-security"));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn security_headers_preserve_stricter_route_overrides() {
+        let app = Router::new()
+            .route(
+                "/api/preview",
+                get(|| async {
+                    (
+                        [
+                            (
+                                HeaderName::from_static("referrer-policy"),
+                                HeaderValue::from_static("no-referrer"),
+                            ),
+                            (
+                                HeaderName::from_static("content-security-policy"),
+                                HeaderValue::from_static("sandbox"),
+                            ),
+                        ],
+                        "ok",
+                    )
+                }),
+            )
+            .layer(middleware::from_fn(|request, next| {
+                set_security_headers(false, request, next)
+            }));
+
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/api/preview")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let headers = response.headers();
+        assert_eq!(headers["referrer-policy"], "no-referrer");
+        assert_eq!(headers["content-security-policy"], "sandbox");
+        assert_eq!(headers["x-content-type-options"], "nosniff");
     }
 }

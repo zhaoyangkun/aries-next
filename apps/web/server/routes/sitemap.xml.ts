@@ -37,6 +37,7 @@ export default defineEventHandler(async (event) => {
   // 首页与固定页面（日志为时间线流，无详情页，仅收录列表页）
   const staticPages: Array<{ path: string; changefreq: string; priority: string }> = [
     { path: '/', changefreq: 'daily', priority: '1.0' },
+    { path: '/series', changefreq: 'weekly', priority: '0.6' },
     { path: '/archives', changefreq: 'weekly', priority: '0.5' },
     { path: '/categories', changefreq: 'weekly', priority: '0.5' },
     { path: '/tags', changefreq: 'weekly', priority: '0.5' },
@@ -55,7 +56,7 @@ export default defineEventHandler(async (event) => {
   for (const article of articles) {
     const lastmod = article.published_at ? article.published_at.slice(0, 10) : ''
     urls.push(
-      `  <url><loc>${escapeXml(`${siteUrl}/articles/${article.slug}`)}</loc>${
+      `  <url><loc>${escapeXml(`${siteUrl}/articles/${encodeURIComponent(article.slug)}`)}</loc>${
         lastmod ? `<lastmod>${lastmod}</lastmod>` : ''
       }<changefreq>daily</changefreq><priority>0.8</priority></url>`,
     )
@@ -64,8 +65,22 @@ export default defineEventHandler(async (event) => {
   // 图库详情页
   for (const gallery of galleries) {
     urls.push(
-      `  <url><loc>${escapeXml(`${siteUrl}/galleries/${gallery.slug}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+      `  <url><loc>${escapeXml(`${siteUrl}/galleries/${encodeURIComponent(gallery.slug)}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
     )
+  }
+
+  // 专栏详情页；接口不可用时整组跳过，不影响 sitemap 主体
+  try {
+    const seriesList = await $fetch<Array<{ slug: string }>>('/series', {
+      baseURL: publicApiBase(),
+    })
+    for (const item of seriesList) {
+      urls.push(
+        `  <url><loc>${escapeXml(`${siteUrl}/series/${encodeURIComponent(item.slug)}`)}</loc><changefreq>weekly</changefreq><priority>0.7</priority></url>`,
+      )
+    }
+  } catch {
+    // 专栏接口不可用时跳过详情页，不影响 sitemap 主体
   }
 
   // 分类与标签详情页；列表接口一次返回全量（含 slug），不可用时整组跳过（与下方导航同理）
@@ -76,12 +91,12 @@ export default defineEventHandler(async (event) => {
     ])
     for (const category of categories) {
       urls.push(
-        `  <url><loc>${escapeXml(`${siteUrl}/categories/${category.slug}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
+        `  <url><loc>${escapeXml(`${siteUrl}/categories/${encodeURIComponent(category.slug)}`)}</loc><changefreq>weekly</changefreq><priority>0.6</priority></url>`,
       )
     }
     for (const tag of tags) {
       urls.push(
-        `  <url><loc>${escapeXml(`${siteUrl}/tags/${tag.slug}`)}</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>`,
+        `  <url><loc>${escapeXml(`${siteUrl}/tags/${encodeURIComponent(tag.slug)}`)}</loc><changefreq>weekly</changefreq><priority>0.5</priority></url>`,
       )
     }
   } catch {
@@ -103,8 +118,9 @@ export default defineEventHandler(async (event) => {
     }
     walk(navigation)
     for (const href of pageHrefs) {
+      const normalizedHref = href.startsWith('/') ? href : `/${href}`
       urls.push(
-        `  <url><loc>${escapeXml(siteUrl + href)}</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
+        `  <url><loc>${escapeXml(siteUrl + normalizedHref)}</loc><changefreq>monthly</changefreq><priority>0.4</priority></url>`,
       )
     }
   } catch {
@@ -112,5 +128,6 @@ export default defineEventHandler(async (event) => {
   }
 
   setResponseHeader(event, 'content-type', 'application/xml; charset=utf-8')
+  setResponseHeader(event, 'cache-control', 'public, max-age=300, stale-while-revalidate=600')
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`
 })

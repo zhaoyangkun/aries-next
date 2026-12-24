@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 图库详情页：相册条目浏览与灯箱查看。 */
 import type { PublicGalleryDetail } from '~/composables/usePublicApi'
+import { buildBreadcrumbJsonLd, normalizeSiteOrigin, serializeJsonLd } from '~/utils/seo'
 
 const route = useRoute()
 const siteUrl = useSiteUrl()
@@ -35,10 +36,29 @@ useSeoMeta({
   ogTitle: () => gallery.value?.title,
   ogDescription: () => gallery.value?.description,
   ogType: 'website',
+  ogUrl: () => {
+    const origin = normalizeSiteOrigin(siteUrl.value)
+    return origin ? `${origin}/galleries/${slug.value}` : undefined
+  },
   // og:image 必须绝对地址，取第一张图
   ogImage: () => toAbsoluteUrl(gallery.value?.items[0]?.url, siteUrl.value),
+  twitterCard: 'summary_large_image',
+  twitterTitle: () => gallery.value?.title,
+  twitterDescription: () =>
+    gallery.value?.description || `图库「${gallery.value?.title ?? slug.value}」`,
+  twitterImage: () => toAbsoluteUrl(gallery.value?.items[0]?.url, siteUrl.value),
 })
 useCanonical(computed(() => `/galleries/${slug.value}`))
+useHead(
+  computed(() => {
+    const ld = buildBreadcrumbJsonLd(siteUrl.value, [
+      { name: '首页', path: '/' },
+      { name: '图库', path: '/galleries' },
+      { name: gallery.value?.title ?? slug.value, path: `/galleries/${slug.value}` },
+    ])
+    return ld ? { script: [{ type: 'application/ld+json' as const, innerHTML: serializeJsonLd(ld) }] } : {}
+  }),
+)
 </script>
 
 <template>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** 专栏详情页：按专栏顺序展示已发布文章目录。 */
+import { buildBreadcrumbJsonLd, serializeJsonLd } from '~/utils/seo'
+
 interface SeriesArticle {
   slug: string
   title: string
@@ -25,11 +27,23 @@ const { data: series, status } = await usePublicApi<SeriesDetail>(
   { watch: [slug] },
 )
 
+const siteUrl = useSiteUrl()
+
 usePageSeo({
   title: () => series.value?.title ?? '专栏',
   description: () => series.value?.description || undefined,
 })
 useCanonical(computed(() => `/series/${slug.value}`))
+useHead(
+  computed(() => {
+    const ld = buildBreadcrumbJsonLd(siteUrl.value, [
+      { name: '首页', path: '/' },
+      { name: '专栏', path: '/series' },
+      { name: series.value?.title ?? slug.value, path: `/series/${slug.value}` },
+    ])
+    return ld ? { script: [{ type: 'application/ld+json' as const, innerHTML: serializeJsonLd(ld) }] } : {}
+  }),
+)
 </script>
 
 <template>

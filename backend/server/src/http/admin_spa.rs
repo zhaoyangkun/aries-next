@@ -61,7 +61,7 @@ fn serve_index() -> Response {
     file_response(contents, "text/html; charset=utf-8", CACHE_NO_CACHE)
 }
 
-/// 静态文件响应：Content-Type + Cache-Control + nosniff，字节直出（编译期内嵌）。
+/// 静态文件响应：Content-Type + Cache-Control + nosniff + 禁止搜索引擎收录，字节直出（编译期内嵌）。
 fn file_response(
     contents: &'static [u8],
     content_type: &'static str,
@@ -72,6 +72,11 @@ fn file_response(
             (header::CONTENT_TYPE, content_type),
             (header::CACHE_CONTROL, cache_control),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (
+                header::HeaderName::from_static("x-robots-tag"),
+                "noindex, nofollow",
+            ),
+            (header::REFERRER_POLICY, "no-referrer"),
         ],
         contents,
     )

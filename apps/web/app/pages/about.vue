@@ -10,6 +10,7 @@ const { data: pageData } = await usePublicApi<PublicPageDetail>('about-page', ()
 })
 
 usePageSeo({ title: () => pageData.value?.title ?? '关于' })
+useCanonical('/about')
 </script>
 
 <template>

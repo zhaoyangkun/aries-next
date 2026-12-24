@@ -830,7 +830,7 @@ async fn get_preview_article(
         None => None,
     };
     let tags = state.content.list_tags_of_article(article.id).await?;
-    Ok(json_with_cache(
+    let mut response = json_with_cache(
         &PublicPreviewArticleResponse {
             title: article.title,
             slug: article.slug,
@@ -857,7 +857,17 @@ async fn get_preview_article(
             expires_at: link.expires_at,
         },
         CACHE_NO_STORE_PRIVATE,
-    ))
+    );
+    let headers = response.headers_mut();
+    headers.insert(
+        header::HeaderName::from_static("x-robots-tag"),
+        axum::http::HeaderValue::from_static("noindex, nofollow"),
+    );
+    headers.insert(
+        header::REFERRER_POLICY,
+        axum::http::HeaderValue::from_static("no-referrer"),
+    );
+    Ok(response)
 }
 
 /// 查询文章 Reactions 计数与当前访客已激活项。

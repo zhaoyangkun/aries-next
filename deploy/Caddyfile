@@ -21,13 +21,25 @@
     # 响应压缩：优先 zstd（速度快），不支持则回退 gzip（兼容性广）
     encode zstd gzip
 
-    # 通用安全响应头，对所有响应生效
+    # 通用安全响应头：带 ? 的头仅在后端未显式返回时补齐，避免覆盖 /admin 与 /preview 的 no-referrer
     header {
         # 禁止浏览器猜测内容类型，防止恶意文件被当脚本执行
-        X-Content-Type-Options nosniff
+        ?X-Content-Type-Options nosniff
+
+        # 禁止被第三方站点 iframe 嵌套（防点击劫持）
+        ?X-Frame-Options DENY
 
         # 跳转时站外只发域名不发完整 URL，保护用户隐私
-        Referrer-Policy strict-origin-when-cross-origin
+        ?Referrer-Policy strict-origin-when-cross-origin
+
+        # 关闭博客不需要的敏感浏览器权限 API
+        ?Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+
+        # 隔离跨源窗口引用，缓解 XS-Leaks / tab-nabbing
+        ?Cross-Origin-Opener-Policy same-origin
+
+        # 全站 HTTPS 强制（若所有子域名均已启用 HTTPS，可追加 "; includeSubDomains"）
+        ?Strict-Transport-Security "max-age=31536000"
 
         # 删除默认的 Server 响应头，隐藏服务器指纹
         -Server
