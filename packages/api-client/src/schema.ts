@@ -2266,6 +2266,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/captcha/slider": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取自托管随机滑块拼图挑战 */
+        get: operations["getSliderChallenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/captcha/slider/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 校验随机滑块拼图并换取一次性 Token */
+        post: operations["verifySliderChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/categories": {
         parameters: {
             query?: never;
@@ -4445,7 +4479,7 @@ export interface components {
          * @description 公开人机验证配置。
          */
         PublicCaptchaConfig: {
-            /** @description `none` / `turnstile` / `altcha`。 */
+            /** @description `none` / `turnstile` / `altcha` / `slider`。 */
             provider: string;
             /** @description 启用作用域（如 `["comment", "link_apply"]`）。 */
             scopes: string[];
@@ -5238,6 +5272,60 @@ export interface components {
             site_url: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        /** @description 滑块挑战响应体：绝不包含目标缺口水平坐标 `target_x`。 */
+        SliderChallengeResponse: {
+            /** @description 带随机缺口的 300×150 背景 PNG（data URL）。 */
+            background: string;
+            /** Format: int32 */
+            canvas_height: number;
+            /** Format: int32 */
+            canvas_width: number;
+            challenge_id: string;
+            /** Format: int64 */
+            expires_at: number;
+            /** @description 52×52 透明背景拼图 PNG（data URL），顶部对齐 `piece_y`。 */
+            piece: string;
+            /** Format: int32 */
+            piece_height: number;
+            /** Format: int32 */
+            piece_width: number;
+            /**
+             * Format: int32
+             * @description 拼图垂直偏移像素（逻辑画布坐标系）。
+             */
+            piece_y: number;
+        };
+        /** @description 拖动轨迹采样点（逻辑画布像素 + 相对拖动起点的毫秒数）。 */
+        SliderTrailPoint: {
+            /** Format: int32 */
+            t: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
+        /** @description 滑块校验请求体。 */
+        SliderVerifyRequest: {
+            challenge_id: string;
+            /**
+             * Format: int32
+             * @description 客户端记录的本次拖动耗时（毫秒）。
+             */
+            duration_ms: number;
+            /** @description 拖动采样轨迹，用于阻断空轨迹与瞬移提交。 */
+            trail: components["schemas"]["SliderTrailPoint"][];
+            /**
+             * Format: double
+             * @description 拼图左上角相对逻辑画布左边缘的水平偏移像素。
+             */
+            x: number;
+        };
+        /** @description 滑块校验通过后签发的一次性作用域 Token（随业务表单 `captcha_token` 字段提交）。 */
+        SliderVerifyResponse: {
+            /** Format: int64 */
+            expires_at: number;
+            token: string;
         };
         SqlLoggingRequest: {
             enabled: boolean;
@@ -13112,6 +13200,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AltchaChallengeResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getSliderChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 验证作用域：`comment` / `link_apply` / `article_unlock` / `search_ask`。 */
+                scope: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 滑块拼图挑战 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SliderChallengeResponse"];
+                };
+            };
+            /** @description 作用域非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 请求过于频繁 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifySliderChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SliderVerifyRequest"];
+            };
+        };
+        responses: {
+            /** @description 校验通过，返回一次性验证码 Token */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SliderVerifyResponse"];
+                };
+            };
+            /** @description 校验失败或挑战已过期 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 请求过于频繁 */

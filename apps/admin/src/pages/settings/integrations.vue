@@ -208,10 +208,14 @@ async function save() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">关闭</SelectItem>
+                  <SelectItem value="slider">滑块拼图（自托管随机缺口，零第三方依赖）</SelectItem>
                   <SelectItem value="altcha">Altcha（自托管 PoW，零第三方依赖）</SelectItem>
                   <SelectItem value="turnstile">Cloudflare Turnstile</SelectItem>
                 </SelectContent>
               </Select>
+              <p v-if="form.captcha_provider === 'slider'" class="text-xs text-muted-foreground">
+                后端动态生成随机缺口拼图并校验位置、耗时与轨迹，Token 绑定作用域且单次有效，无需第三方密钥。
+              </p>
             </div>
             <div v-if="form.captcha_provider === 'turnstile'" class="grid gap-4 sm:grid-cols-2">
               <div class="grid gap-2">

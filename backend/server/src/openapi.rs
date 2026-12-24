@@ -179,6 +179,8 @@ use utoipa::{Modify, OpenApi};
         // Public Site
         crate::http::public::site::get_public_site,
         crate::http::public::captcha::get_altcha_challenge,
+        crate::http::public::captcha_slider::get_slider_challenge,
+        crate::http::public::captcha_slider::verify_slider_challenge,
         // Public Articles（含搜索）
         crate::http::public::articles::list_public_articles,
         crate::http::public::articles::get_public_article,

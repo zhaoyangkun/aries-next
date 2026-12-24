@@ -75,7 +75,7 @@ export interface EmailSettingsUpdate {
 }
 
 export type AnalyticsProvider = 'ga4' | 'umami' | 'plausible'
-export type CaptchaProvider = 'none' | 'turnstile' | 'altcha'
+export type CaptchaProvider = 'none' | 'slider' | 'turnstile' | 'altcha'
 
 export interface IntegrationSettings {
   analytics_provider?: AnalyticsProvider | null

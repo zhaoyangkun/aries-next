@@ -64,15 +64,55 @@ struct AltchaPayload {
     signature: String,
 }
 
-fn sign_challenge(secret: &str, challenge: &str) -> String {
+pub(super) fn sign_with_secret(secret: &str, message: &str) -> String {
     let mut mac =
         HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts keys of any length");
-    mac.update(challenge.as_bytes());
+    mac.update(message.as_bytes());
     mac.finalize()
         .into_bytes()
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
+}
+
+fn sign_challenge(secret: &str, challenge: &str) -> String {
+    sign_with_secret(secret, challenge)
+}
+
+/// 在进程内一次性防重放表中记录并拒绝重复 Token/挑战（优先淘汰过期条目）。
+pub(super) fn consume_one_time_token(
+    key: String,
+    expires_at: i64,
+    now_unix_secs: i64,
+) -> Result<(), ApiError> {
+    let mut used = used_challenges().lock().unwrap_or_else(|e| e.into_inner());
+    insert_one_time_token(&mut used, key, expires_at, now_unix_secs)
+}
+
+fn insert_one_time_token(
+    used: &mut HashMap<String, i64>,
+    key: String,
+    expires_at: i64,
+    now_unix_secs: i64,
+) -> Result<(), ApiError> {
+    // 优先回收已过期挑战；若仍达上限，仅淘汰最早过期条目，避免清空导致活跃挑战可被重放。
+    used.retain(|_, &mut exp| exp >= now_unix_secs);
+    if used.contains_key(&key) {
+        return Err(ApiError::bad_request(
+            "CAPTCHA_REUSED",
+            "Captcha challenge already used",
+        ));
+    }
+    if used.len() >= MAX_USED_CHALLENGES
+        && let Some(oldest_key) = used
+            .iter()
+            .min_by_key(|(_, exp)| *exp)
+            .map(|(k, _)| k.clone())
+    {
+        used.remove(&oldest_key);
+    }
+    used.insert(key, expires_at);
+    Ok(())
 }
 
 fn sha256_hex(input: &str) -> String {
@@ -164,6 +204,9 @@ pub async fn verify_captcha_with_settings(
 
     match settings.captcha_provider {
         Some(CaptchaProvider::Altcha) => verify_altcha(secret, raw),
+        Some(CaptchaProvider::Slider) => {
+            super::captcha_slider::verify_slider_token(secret, scope, raw)
+        }
         Some(CaptchaProvider::Turnstile) => {
             let turnstile_secret = settings
                 .turnstile_secret_key
@@ -228,24 +271,7 @@ fn verify_altcha_with_store(
             "Captcha verification failed",
         ));
     }
-    // 优先回收已过期挑战；若仍达上限，仅淘汰最早过期条目，避免清空导致活跃挑战可被重放。
-    used.retain(|_, &mut exp| exp >= now_unix_secs);
-    if used.contains_key(&payload.challenge) {
-        return Err(ApiError::bad_request(
-            "CAPTCHA_REUSED",
-            "Captcha challenge already used",
-        ));
-    }
-    if used.len() >= MAX_USED_CHALLENGES
-        && let Some(oldest_key) = used
-            .iter()
-            .min_by_key(|(_, exp)| *exp)
-            .map(|(k, _)| k.clone())
-    {
-        used.remove(&oldest_key);
-    }
-    used.insert(payload.challenge, expires_at);
-    Ok(())
+    insert_one_time_token(used, payload.challenge, expires_at, now_unix_secs)
 }
 
 async fn verify_turnstile(

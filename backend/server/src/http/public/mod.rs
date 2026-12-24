@@ -4,6 +4,7 @@
 pub mod anti_spam;
 pub mod articles;
 pub mod captcha;
+pub mod captcha_slider;
 pub mod comments;
 pub mod extended;
 pub mod series;
@@ -52,6 +53,7 @@ pub fn router() -> Router<AppState> {
         .merge(comments::router())
         .merge(series::router())
         .merge(captcha::router())
+        .merge(captcha_slider::router())
 }
 
 /// 带 Cache-Control 的 JSON 响应；公开端点必须显式声明缓存策略。

@@ -6843,6 +6843,69 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /api/public/captcha/slider:
+    get:
+      tags:
+      - Public Site
+      summary: 获取自托管随机滑块拼图挑战
+      operationId: getSliderChallenge
+      parameters:
+      - name: scope
+        in: path
+        description: 验证作用域：`comment` / `link_apply` / `article_unlock` / `search_ask`。
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 滑块拼图挑战
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SliderChallengeResponse'
+        '400':
+          description: 作用域非法
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 请求过于频繁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/public/captcha/slider/verify:
+    post:
+      tags:
+      - Public Site
+      summary: 校验随机滑块拼图并换取一次性 Token
+      operationId: verifySliderChallenge
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SliderVerifyRequest'
+        required: true
+      responses:
+        '200':
+          description: 校验通过，返回一次性验证码 Token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SliderVerifyResponse'
+        '400':
+          description: 校验失败或挑战已过期
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 请求过于频繁
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /api/public/categories:
     get:
       tags:
@@ -10778,7 +10841,7 @@ components:
       properties:
         provider:
           type: string
-          description: '`none` / `turnstile` / `altcha`。'
+          description: '`none` / `turnstile` / `altcha` / `slider`。'
         scopes:
           type: array
           items:
@@ -12191,6 +12254,107 @@ components:
         updated_at:
           type: string
           format: date-time
+    SliderChallengeResponse:
+      type: object
+      description: 滑块挑战响应体：绝不包含目标缺口水平坐标 `target_x`。
+      required:
+      - challenge_id
+      - background
+      - piece
+      - canvas_width
+      - canvas_height
+      - piece_width
+      - piece_height
+      - piece_y
+      - expires_at
+      properties:
+        background:
+          type: string
+          description: 带随机缺口的 300×150 背景 PNG（data URL）。
+        canvas_height:
+          type: integer
+          format: int32
+          minimum: 0
+        canvas_width:
+          type: integer
+          format: int32
+          minimum: 0
+        challenge_id:
+          type: string
+        expires_at:
+          type: integer
+          format: int64
+        piece:
+          type: string
+          description: 52×52 透明背景拼图 PNG（data URL），顶部对齐 `piece_y`。
+        piece_height:
+          type: integer
+          format: int32
+          minimum: 0
+        piece_width:
+          type: integer
+          format: int32
+          minimum: 0
+        piece_y:
+          type: integer
+          format: int32
+          description: 拼图垂直偏移像素（逻辑画布坐标系）。
+          minimum: 0
+    SliderTrailPoint:
+      type: object
+      description: 拖动轨迹采样点（逻辑画布像素 + 相对拖动起点的毫秒数）。
+      required:
+      - x
+      - y
+      - t
+      properties:
+        t:
+          type: integer
+          format: int32
+          minimum: 0
+        x:
+          type: number
+          format: double
+        y:
+          type: number
+          format: double
+    SliderVerifyRequest:
+      type: object
+      description: 滑块校验请求体。
+      required:
+      - challenge_id
+      - x
+      - duration_ms
+      - trail
+      properties:
+        challenge_id:
+          type: string
+        duration_ms:
+          type: integer
+          format: int32
+          description: 客户端记录的本次拖动耗时（毫秒）。
+          minimum: 0
+        trail:
+          type: array
+          items:
+            $ref: '#/components/schemas/SliderTrailPoint'
+          description: 拖动采样轨迹，用于阻断空轨迹与瞬移提交。
+        x:
+          type: number
+          format: double
+          description: 拼图左上角相对逻辑画布左边缘的水平偏移像素。
+    SliderVerifyResponse:
+      type: object
+      description: 滑块校验通过后签发的一次性作用域 Token（随业务表单 `captcha_token` 字段提交）。
+      required:
+      - token
+      - expires_at
+      properties:
+        expires_at:
+          type: integer
+          format: int64
+        token:
+          type: string
     SqlLoggingRequest:
       type: object
       required:

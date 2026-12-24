@@ -34,7 +34,7 @@ struct PublicSocialLink {
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(title = "PublicCaptchaConfig", description = "公开人机验证配置。")]
 struct PublicCaptchaConfig {
-    /// `none` / `turnstile` / `altcha`。
+    /// `none` / `turnstile` / `altcha` / `slider`。
     provider: String,
     /// Turnstile Site Key（仅 provider = turnstile 时有值）。
     site_key: Option<String>,

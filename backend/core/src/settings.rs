@@ -117,13 +117,14 @@ impl AnalyticsProvider {
     }
 }
 
-/// 人机验证提供商：关闭 / Cloudflare Turnstile / 自托管 Altcha（PoW）。
+/// 人机验证提供商：关闭 / Cloudflare Turnstile / 自托管 Altcha（PoW）/ 自托管随机滑块拼图。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CaptchaProvider {
     None,
     Turnstile,
     Altcha,
+    Slider,
 }
 
 impl CaptchaProvider {
@@ -132,6 +133,7 @@ impl CaptchaProvider {
             Self::None => "none",
             Self::Turnstile => "turnstile",
             Self::Altcha => "altcha",
+            Self::Slider => "slider",
         }
     }
 }
@@ -248,7 +250,7 @@ impl IntegrationSettings {
     pub fn requires_captcha(&self, scope: &str) -> bool {
         matches!(
             self.captcha_provider,
-            Some(CaptchaProvider::Turnstile | CaptchaProvider::Altcha)
+            Some(CaptchaProvider::Turnstile | CaptchaProvider::Altcha | CaptchaProvider::Slider)
         ) && self.captcha_scopes.iter().any(|s| s == scope)
     }
 }
@@ -520,6 +522,16 @@ mod tests {
         assert!(scoped.requires_captcha("search_ask"));
         assert!(!scoped.requires_captcha("comment"));
         assert_eq!(scoped.validate(), Ok(()));
+
+        let slider = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Slider),
+            captcha_scopes: vec!["comment".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(CaptchaProvider::Slider.as_str(), "slider");
+        assert!(slider.requires_captcha("comment"));
+        assert!(!slider.requires_captcha("link_apply"));
+        assert_eq!(slider.validate(), Ok(()));
     }
 
     #[test]

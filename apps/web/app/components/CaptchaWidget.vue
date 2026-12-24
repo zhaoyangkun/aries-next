@@ -17,6 +17,7 @@ const config = computed(() => {
 const solving = ref(false)
 const solved = ref(false)
 const errorText = ref('')
+const sliderRef = ref<{ reset: () => void } | null>(null)
 const turnstileEl = ref<HTMLElement | null>(null)
 let turnstileWidgetId: string | null = null
 
@@ -78,10 +79,22 @@ async function solveAltcha() {
   }
 }
 
+function onSliderVerified(value: string) {
+  token.value = value
+  solved.value = true
+  errorText.value = ''
+}
+
+function onSliderCleared() {
+  token.value = ''
+  solved.value = false
+}
+
 function reset() {
   token.value = ''
   solved.value = false
   errorText.value = ''
+  sliderRef.value?.reset()
   if (import.meta.client && config.value?.provider === 'turnstile' && turnstileWidgetId !== null) {
     getTurnstile()?.reset(turnstileWidgetId)
   }
@@ -140,7 +153,14 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="config" class="my-2">
-    <div v-if="config.provider === 'altcha'" class="inline-flex items-center gap-2.5 rounded-lg border border-border/80 bg-muted/35 px-3 py-2 text-xs">
+    <SliderCaptcha
+      v-if="config.provider === 'slider'"
+      ref="sliderRef"
+      :scope="scope"
+      @verified="onSliderVerified"
+      @cleared="onSliderCleared"
+    />
+    <div v-else-if="config.provider === 'altcha'" class="inline-flex items-center gap-2.5 rounded-lg border border-border/80 bg-muted/35 px-3 py-2 text-xs">
       <button
         type="button"
         class="inline-flex items-center gap-1.5 font-medium transition-colors"
