@@ -22,8 +22,11 @@ onMounted(() => {
   onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKey))
 })
 
+// 冻结 SSR 与首帧 Hydration 的参考时间戳，避免跨午夜/跨年或时区差异导致运行天数与版权年份不一致
+const hydratedNowMs = useState<number>('layout-current-ms', () => Date.now())
 // 站点运行天数：created_at 缺失/非法时为 0，模板据此隐藏
-const runDays = computed(() => siteRunDays(site.value.created_at))
+const runDays = computed(() => siteRunDays(site.value.created_at, new Date(hydratedNowMs.value)))
+const currentYear = computed(() => getDisplayYear(new Date(hydratedNowMs.value)))
 
 // 公安备案链接：官方要求跳转到 beian.gov.cn 的 registerSystemInfo 并携带 recordcode 数字编号；
 // 文本中无数字编号时退化为备案首页
@@ -316,7 +319,7 @@ useHead(
       </div>
       <div class="site-footer-bottom">
         <div class="site-footer-copy">
-          <span>© {{ new Date().getFullYear() }} {{ site.site_name }}</span>
+          <span>© {{ currentYear }} {{ site.site_name }}</span>
           <a
             v-if="site.icp_text"
             href="https://beian.miit.gov.cn/"

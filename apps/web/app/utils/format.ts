@@ -1,43 +1,56 @@
-// 日期格式化统一手写，避免 SSR（Node）与浏览器因 ICU/Locale 差异导致 Hydration 不一致
-export function formatDate(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日`
-}
+// 固定按东八区（Asia/Shanghai，无夏令时）配合 UTC Getter 手写格式化：
+// 避免 Node SSR（容器默认 UTC）与全球不同时区/ICU 浏览器渲染结果不一致导致 Hydration 报错
+const DISPLAY_UTC_OFFSET_MS = 8 * 60 * 60 * 1000
 
-/** 短日期格式（YYYY-MM-DD）；手写格式化避免 SSR（Node）与浏览器 ICU 差异导致 Hydration 不一致。 */
-export function formatDateShort(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  return `${date.getFullYear()}-${mm}-${dd}`
-}
-
-/** 日期时间格式（YYYY-MM-DD HH:mm）；手写格式化保证 SSR 与客户端一致。 */
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  const dd = String(date.getDate()).padStart(2, '0')
-  const hh = String(date.getHours()).padStart(2, '0')
-  const min = String(date.getMinutes()).padStart(2, '0')
-  return `${date.getFullYear()}-${mm}-${dd} ${hh}:${min}`
-}
-
-// 文章卡片左侧日期块：日与年月分行展示（对齐旧版 xue 主题）；手写格式化以保证 SSR 与客户端一致
-export function formatDateParts(
-  iso: string | null | undefined,
-): { day: string, yearMonth: string } | null {
+/** 解析 ISO/RFC 3339 时间字符串并平移到东八区，供调用方统一读取 getUTC* 字段。 */
+function toDisplayDate(iso: string | null | undefined): Date | null {
   if (!iso) return null
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return null
+  return new Date(date.getTime() + DISPLAY_UTC_OFFSET_MS)
+}
+
+/** 获取指定时刻在东八区对应的年份，保证 SSR 与客户端版权年份一致。 */
+export function getDisplayYear(now: Date = new Date()): number {
+  return new Date(now.getTime() + DISPLAY_UTC_OFFSET_MS).getUTCFullYear()
+}
+
+/** 日期格式化（YYYY年M月D日），固定东八区以保证 SSR 与客户端完全一致。 */
+export function formatDate(iso: string | null | undefined): string {
+  const date = toDisplayDate(iso)
+  if (!date) return ''
+  return `${date.getUTCFullYear()}年${date.getUTCMonth() + 1}月${date.getUTCDate()}日`
+}
+
+/** 短日期格式（YYYY-MM-DD），固定东八区以保证 SSR 与客户端完全一致。 */
+export function formatDateShort(iso: string | null | undefined): string {
+  const date = toDisplayDate(iso)
+  if (!date) return ''
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(date.getUTCDate()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${mm}-${dd}`
+}
+
+/** 日期时间格式（YYYY-MM-DD HH:mm），固定东八区以保证 SSR 与客户端完全一致。 */
+export function formatDateTime(iso: string | null | undefined): string {
+  const date = toDisplayDate(iso)
+  if (!date) return ''
+  const mm = String(date.getUTCMonth() + 1).padStart(2, '0')
+  const dd = String(date.getUTCDate()).padStart(2, '0')
+  const hh = String(date.getUTCHours()).padStart(2, '0')
+  const min = String(date.getUTCMinutes()).padStart(2, '0')
+  return `${date.getUTCFullYear()}-${mm}-${dd} ${hh}:${min}`
+}
+
+/** 文章卡片左侧日期块：日与年月分行展示（对齐旧版 xue 主题），固定东八区以保证 SSR 与客户端一致。 */
+export function formatDateParts(
+  iso: string | null | undefined,
+): { day: string, yearMonth: string } | null {
+  const date = toDisplayDate(iso)
+  if (!date) return null
   return {
-    day: String(date.getDate()).padStart(2, '0'),
-    yearMonth: `${date.getFullYear()}年${String(date.getMonth() + 1).padStart(2, '0')}月`,
+    day: String(date.getUTCDate()).padStart(2, '0'),
+    yearMonth: `${date.getUTCFullYear()}年${String(date.getUTCMonth() + 1).padStart(2, '0')}月`,
   }
 }
 

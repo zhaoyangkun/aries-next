@@ -50,6 +50,7 @@ services:
     environment:
       NITRO_HOST: 0.0.0.0
       NITRO_PORT: 3000
+      TZ: Asia/Shanghai
       # SSR/Server Route 直连后端的容器内网地址（Nuxt 私有 runtimeConfig，运行期注入，不进客户端产物）；
       # 浏览器端请求固定走同源 /api（由 Caddy 转发到 server），与域名无关
       NUXT_INTERNAL_API_BASE: http://server:8088/api/public

@@ -1,15 +1,26 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatDate, formatDateParts, formatDateShort, siteRunDays, thumbSrcset, thumbUrl } from '../../app/utils/format'
+import {
+  formatDate,
+  formatDateParts,
+  formatDateShort,
+  formatDateTime,
+  getDisplayYear,
+  siteRunDays,
+  thumbSrcset,
+  thumbUrl,
+} from '../../app/utils/format'
 
-// 用不带时区的本地时间字符串构造用例，避免 UTC 解析在不同时区下日期偏移导致断言不稳定
+// 显式携带时区（Z / +08:00），验证任意运行环境 TZ 下都固定按东八区输出
 describe('formatDate', () => {
-  it('should format a valid ISO date as 年月日', () => {
-    expect(formatDate('2026-09-05T10:30:00')).toBe('2026年9月5日')
+  it('should format a valid ISO date as 年月日 in UTC+8', () => {
+    expect(formatDate('2026-09-05T02:30:00Z')).toBe('2026年9月5日')
+    expect(formatDate('2026-12-23T16:30:00Z')).toBe('2026年12月24日')
   })
 
   it('should not pad single-digit month and day', () => {
-    expect(formatDate('2026-01-02T00:00:00')).toBe('2026年1月2日')
+    expect(formatDate('2026-01-01T16:00:00Z')).toBe('2026年1月2日')
+    expect(formatDate('2026-01-02T00:00:00+08:00')).toBe('2026年1月2日')
   })
 
   it('should return empty string for null / undefined / empty input', () => {
@@ -24,9 +35,9 @@ describe('formatDate', () => {
 })
 
 describe('formatDateShort', () => {
-  it('should format a valid ISO date as YYYY-MM-DD with zero padding', () => {
-    expect(formatDateShort('2026-09-05T10:30:00')).toBe('2026-09-05')
-    expect(formatDateShort('2026-01-02T00:00:00')).toBe('2026-01-02')
+  it('should format a valid ISO date as YYYY-MM-DD with zero padding in UTC+8', () => {
+    expect(formatDateShort('2026-09-05T02:30:00Z')).toBe('2026-09-05')
+    expect(formatDateShort('2026-01-01T16:00:00Z')).toBe('2026-01-02')
   })
 
   it('should return empty string for null / undefined / empty input', () => {
@@ -40,13 +51,29 @@ describe('formatDateShort', () => {
   })
 })
 
+describe('formatDateTime', () => {
+  it('should format UTC RFC 3339 timestamps deterministically in UTC+8', () => {
+    expect(formatDateTime('2026-12-23T15:18:34.541061Z')).toBe('2026-12-23 23:18')
+    expect(formatDateTime('2026-12-23T16:05:00Z')).toBe('2026-12-24 00:05')
+    expect(formatDateTime('2026-12-24T01:02:00+08:00')).toBe('2026-12-24 01:02')
+  })
+
+  it('should return empty string for null / undefined / empty / invalid input', () => {
+    expect(formatDateTime(null)).toBe('')
+    expect(formatDateTime(undefined)).toBe('')
+    expect(formatDateTime('')).toBe('')
+    expect(formatDateTime('not-a-date')).toBe('')
+  })
+})
+
 describe('formatDateParts', () => {
-  it('should split the date into padded day and year-month parts', () => {
-    expect(formatDateParts('2026-09-05T10:30:00')).toEqual({ day: '05', yearMonth: '2026年09月' })
+  it('should split the date into padded day and year-month parts in UTC+8', () => {
+    expect(formatDateParts('2026-09-05T02:30:00Z')).toEqual({ day: '05', yearMonth: '2026年09月' })
+    expect(formatDateParts('2026-12-23T16:00:00Z')).toEqual({ day: '24', yearMonth: '2026年12月' })
   })
 
   it('should pad two-digit values without change', () => {
-    expect(formatDateParts('2026-12-25T00:00:00')).toEqual({ day: '25', yearMonth: '2026年12月' })
+    expect(formatDateParts('2026-12-24T16:00:00Z')).toEqual({ day: '25', yearMonth: '2026年12月' })
   })
 
   it('should return null for null / undefined / empty input', () => {
@@ -57,6 +84,13 @@ describe('formatDateParts', () => {
 
   it('should return null for an invalid date string', () => {
     expect(formatDateParts('not-a-date')).toBeNull()
+  })
+})
+
+describe('getDisplayYear', () => {
+  it('should compute the year in UTC+8 across New Year boundaries', () => {
+    expect(getDisplayYear(new Date('2026-12-31T15:59:59Z'))).toBe(2026)
+    expect(getDisplayYear(new Date('2026-12-31T16:00:00Z'))).toBe(2027)
   })
 })
 
