@@ -159,10 +159,10 @@ pub fn validate_upload(
     if detected != expected {
         return Err(UploadError::ContentMismatch);
     }
-    if let Some(mime) = declared_mime.filter(|value| !value.is_empty()) {
-        if !mime.eq_ignore_ascii_case(detected.mime()) {
-            return Err(UploadError::MimeMismatch);
-        }
+    if let Some(mime) = declared_mime.filter(|value| !value.is_empty())
+        && !mime.eq_ignore_ascii_case(detected.mime())
+    {
+        return Err(UploadError::MimeMismatch);
     }
     let (width, height) = probe_dimensions(bytes).map_or((None, None), |(w, h)| (Some(w), Some(h)));
     Ok(ValidatedUpload {

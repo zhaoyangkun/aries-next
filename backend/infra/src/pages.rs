@@ -64,10 +64,10 @@ const PAGE_COLUMNS: &str = "id, slug::text AS slug, title, content_markdown, con
 /// SQLx 错误到 PageError 的映射（存储故障记日志后归为 StoreUnavailable）。
 fn map_sqlx(error: sqlx::Error) -> PageError {
     // 23505 = unique_violation：slug 部分唯一索引冲突。
-    if let sqlx::Error::Database(db) = &error {
-        if db.code().as_deref() == Some("23505") {
-            return PageError::Conflict;
-        }
+    if let sqlx::Error::Database(db) = &error
+        && db.code().as_deref() == Some("23505")
+    {
+        return PageError::Conflict;
     }
     tracing::error!(error = %error, "page repository operation failed");
     PageError::StoreUnavailable

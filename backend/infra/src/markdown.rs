@@ -24,8 +24,8 @@ impl MarkdownRenderer for ComrakMarkdownRenderer {
         options.extension.math_code = true;
         // GitHub Alerts / Callout：> [!NOTE] / [!TIP] / [!IMPORTANT] / [!WARNING] / [!CAUTION]
         options.extension.alerts = true;
-        // 标题自动锚点 id（无前缀），支持小节直链与目录跳转。
-        options.extension.header_ids = Some(String::new());
+        // 标题自动锚点 id（无前缀），支持小节直链与目录跳转（comrak 1.x 中 header_ids 改名为 header_id_prefix）。
+        options.extension.header_id_prefix = Some(String::new());
         // 代码围栏保留 info string 的元数据（如 ```ts title="foo.ts"），供前端窗口标题栏展示。
         options.render.full_info_string = true;
 
@@ -310,10 +310,13 @@ mod tests {
             .render("# Title\n\n<script>alert(1)</script>\n\n[bad](javascript:alert(1))")
             .expect("markdown should render");
 
-        // header_ids 会把锚点 <a> 放在标题内部，因此断言标题文本与锚点 id 共存。
-        assert!(html.contains("<h1>"), "unexpected html: {html}");
-        assert!(html.contains("Title</h1>"), "unexpected html: {html}");
-        assert!(html.contains("id=\"title\""), "unexpected html: {html}");
+        // comrak 1.x 会将 id 挂在 <h1> 上，并将锚点 <a> 放在标题文本之后。
+        assert!(
+            html.contains("<h1 id=\"title\">Title"),
+            "unexpected html: {html}"
+        );
+        assert!(html.contains("href=\"#title\""), "unexpected html: {html}");
+        assert!(html.contains("</h1>"), "unexpected html: {html}");
         assert!(!html.contains("<script"));
         assert!(!html.contains("javascript:"));
     }

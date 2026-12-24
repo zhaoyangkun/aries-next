@@ -64,9 +64,10 @@ fn params_span(sql: &str, params: &[String]) -> tracing::Span {
 // ---------------------------------------------------------------------------
 
 /// 包装 `sqlx::query()`，在 `.bind()` 时捕获参数的 Debug 表示。
+/// 所有用户输入必须通过 `.bind()` 参数化绑定；`AssertSqlSafe` 仅用于向 sqlx 0.9 透传既有语句文本。
 pub fn logged_query<'q>(sql: &'q str) -> LoggedQuery<'q> {
     LoggedQuery {
-        inner: sqlx::query(sql),
+        inner: sqlx::query(sqlx::AssertSqlSafe(sql)),
         sql,
         params: Vec::new(),
     }
@@ -135,12 +136,13 @@ impl<'q> LoggedQuery<'q> {
 // ---------------------------------------------------------------------------
 
 /// 包装 `sqlx::query_as()`，在 `.bind()` 时捕获参数的 Debug 表示。
+/// 所有用户输入必须通过 `.bind()` 参数化绑定；`AssertSqlSafe` 仅用于向 sqlx 0.9 透传既有语句文本。
 pub fn logged_query_as<'q, O>(sql: &'q str) -> LoggedQueryAs<'q, O>
 where
     O: for<'r> sqlx::FromRow<'r, PgRow> + Send + Unpin,
 {
     LoggedQueryAs {
-        inner: sqlx::query_as::<_, O>(sql),
+        inner: sqlx::query_as::<_, O>(sqlx::AssertSqlSafe(sql)),
         sql,
         params: Vec::new(),
     }
@@ -202,12 +204,13 @@ where
 // ---------------------------------------------------------------------------
 
 /// 包装 `sqlx::query_scalar()`，在 `.bind()` 时捕获参数的 Debug 表示。
+/// 所有用户输入必须通过 `.bind()` 参数化绑定；`AssertSqlSafe` 仅用于向 sqlx 0.9 透传既有语句文本。
 pub fn logged_query_scalar<'q, O>(sql: &'q str) -> LoggedQueryScalar<'q, O>
 where
     O: for<'r> sqlx::Decode<'r, Postgres> + sqlx::Type<Postgres> + Send + Unpin,
 {
     LoggedQueryScalar {
-        inner: sqlx::query_scalar::<Postgres, O>(sql),
+        inner: sqlx::query_scalar::<Postgres, O>(sqlx::AssertSqlSafe(sql)),
         sql,
         params: Vec::new(),
     }

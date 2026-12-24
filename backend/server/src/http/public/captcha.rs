@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use aries_core::settings::{CaptchaProvider, IntegrationSettings};
 use axum::{Router, extract::State, http::HeaderMap, response::Response, routing::get};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -116,7 +116,10 @@ fn insert_one_time_token(
 }
 
 fn sha256_hex(input: &str) -> String {
-    format!("{:x}", Sha256::digest(input.as_bytes()))
+    Sha256::digest(input.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 /// 下发自托管 Altcha PoW 挑战（无需第三方服务或 Cookie）。

@@ -64,18 +64,12 @@ fn row_to_entry(
 
 /// 向 `QueryBuilder` 写入统一的 `WHERE true AND ...` 参数化过滤条件。
 /// `include_levels` 为 `false` 时跳过级别过滤，用于计算同筛选窗口下的各级别分面计数。
-fn push_filter_where<'a>(
-    qb: &mut QueryBuilder<'a, Postgres>,
-    filter: &'a LogFilter,
-    include_levels: bool,
-) {
+fn push_filter_where(qb: &mut QueryBuilder<Postgres>, filter: &LogFilter, include_levels: bool) {
     qb.push(" WHERE true");
-    if include_levels {
-        if let Some(ref levels) = filter.levels {
-            qb.push(" AND level = ANY(");
-            qb.push_bind(levels);
-            qb.push(")");
-        }
+    if include_levels && let Some(ref levels) = filter.levels {
+        qb.push(" AND level = ANY(");
+        qb.push_bind(levels);
+        qb.push(")");
     }
     if let Some(ref target) = filter.target {
         qb.push(" AND target = ");
@@ -233,10 +227,10 @@ impl LogRepository for PostgresLogRepository {
         around_id: i64,
         context: u32,
     ) -> Result<LogList, LogError> {
-        // 锚点行必须存在。
-        let anchor = sqlx::query_as::<_, LogRow>(&format!(
+        // 锚点行必须存在；LOG_ENTRY_COLUMNS 为编译期常量列名，查询参数仍走 $1 绑定。
+        let anchor = sqlx::query_as::<_, LogRow>(sqlx::AssertSqlSafe(format!(
             "SELECT {LOG_ENTRY_COLUMNS} FROM server_logs WHERE id = $1"
-        ))
+        )))
         .bind(around_id)
         .fetch_optional(&self.pool)
         .await

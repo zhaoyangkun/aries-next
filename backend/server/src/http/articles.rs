@@ -932,7 +932,10 @@ async fn create_preview_link(
     let mut raw = [0u8; 32];
     getrandom::fill(&mut raw).map_err(|_| ApiError::internal())?;
     let token = URL_SAFE_NO_PAD.encode(raw);
-    let token_hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let token_hash = Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let expires_at = time::OffsetDateTime::now_utc() + time::Duration::hours(hours);
     let link = state
         .content

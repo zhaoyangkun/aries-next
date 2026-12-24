@@ -432,9 +432,9 @@ mod tests {
         let row = outcome.row.unwrap();
         assert_eq!(row.status, "published");
         assert_eq!(row.published_at, Some(row.created_at));
-        assert!(row.rendered_html.contains("<h1>"));
-        assert!(row.rendered_html.contains("Hello</h1>"));
-        assert!(row.rendered_html.contains("id=\"hello\""));
+        assert!(row.rendered_html.contains("<h1 id=\"hello\">Hello"));
+        assert!(row.rendered_html.contains("href=\"#hello\""));
+        assert!(row.rendered_html.contains("</h1>"));
         assert_eq!(row.seo_keywords, vec!["rust", "博客"]);
         // 旧渲染 HTML 进 Archive。
         assert!(

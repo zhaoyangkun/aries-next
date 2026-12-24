@@ -1323,10 +1323,10 @@ async fn preview_create_and_list_form_a_real_admin_contract() {
         .unwrap();
     assert_eq!(preview.status(), StatusCode::OK);
     let preview_body = response_body(preview).await;
-    // header_ids 会把锚点 <a> 放在标题内部；响应为 JSON 字符串，引号已转义。
-    assert!(preview_body.contains("<h1>"));
-    assert!(preview_body.contains("Preview</h1>"));
-    assert!(preview_body.contains("id=\\\"preview\\\""));
+    // comrak 1.x 将 id 挂在 <h1> 上，锚点 <a> 位于标题文本之后；响应为 JSON 字符串，引号已转义。
+    assert!(preview_body.contains("<h1 id=\\\"preview\\\">Preview"));
+    assert!(preview_body.contains("href=\\\"#preview\\\""));
+    assert!(preview_body.contains("</h1>"));
     assert!(!preview_body.contains("script"));
 
     let create = app

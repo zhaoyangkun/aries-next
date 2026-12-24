@@ -216,10 +216,10 @@ async fn toggle_journal_like(
     if !decision.allowed() {
         return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
     }
-    let fp = format!(
-        "{:x}",
-        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
-    );
+    let fp = Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let (liked, like_count) = state.journals.toggle_like(id, &fp).await?;
     Ok(json_with_cache(
         &JournalLikeResponse { liked, like_count },

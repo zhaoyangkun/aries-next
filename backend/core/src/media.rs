@@ -416,10 +416,10 @@ pub fn extract_media_usage_refs(
     let mut rest = markdown;
     while let Some(index) = rest.find(&prefix) {
         let candidate = &rest[index..];
-        if let Some(key) = extract_key_after_prefix(candidate, base_url) {
-            if !content.contains(&key) {
-                content.push(key);
-            }
+        if let Some(key) = extract_key_after_prefix(candidate, base_url)
+            && !content.contains(&key)
+        {
+            content.push(key);
         }
         rest = &candidate[prefix.len()..];
     }

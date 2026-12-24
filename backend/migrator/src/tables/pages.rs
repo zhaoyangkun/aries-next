@@ -219,9 +219,9 @@ mod tests {
         let row = outcome.row.unwrap();
         assert_eq!(row.status, "published");
         assert_eq!(row.slug, "about");
-        assert!(row.content_html.contains("<h1>"));
-        assert!(row.content_html.contains("关于我</h1>"));
-        assert!(row.content_html.contains("id=\"关于我\""));
+        assert!(row.content_html.contains("<h1 id=\"关于我\">关于我"));
+        assert!(row.content_html.contains("href=\"#关于我\""));
+        assert!(row.content_html.contains("</h1>"));
         assert!(
             outcome
                 .archives

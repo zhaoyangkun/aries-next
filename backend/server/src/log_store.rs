@@ -93,10 +93,10 @@ fn redact_fields(fields: &mut Map<String, Value>) {
             if let Some(query) = value.as_str() {
                 *value = Value::String(redact_query(query));
             }
-        } else if let Some(text) = value.as_str() {
-            if looks_like_password_hash(text) {
-                *value = Value::String("***".to_owned());
-            }
+        } else if let Some(text) = value.as_str()
+            && looks_like_password_hash(text)
+        {
+            *value = Value::String("***".to_owned());
         }
     }
 }
@@ -379,20 +379,20 @@ where
                 if span_name.is_none() && span.name() != aries_infra::logged::SQL_PARAMS_SPAN {
                     span_name = Some(span.name().to_owned());
                 }
-                if http_context.is_none() {
-                    if let Some(context) = span.extensions().get::<SpanHttpContext>() {
-                        http_context = Some(context.clone());
-                    }
+                if http_context.is_none()
+                    && let Some(context) = span.extensions().get::<SpanHttpContext>()
+                {
+                    http_context = Some(context.clone());
                 }
-                if job_context.is_none() {
-                    if let Some(context) = span.extensions().get::<SpanJobContext>() {
-                        job_context = Some(context.clone());
-                    }
+                if job_context.is_none()
+                    && let Some(context) = span.extensions().get::<SpanJobContext>()
+                {
+                    job_context = Some(context.clone());
                 }
-                if sql_params.is_none() {
-                    if let Some(params) = span.extensions().get::<SqlParams>() {
-                        sql_params = Some(params.0.clone());
-                    }
+                if sql_params.is_none()
+                    && let Some(params) = span.extensions().get::<SqlParams>()
+                {
+                    sql_params = Some(params.0.clone());
                 }
                 if span_name.is_some()
                     && http_context.is_some()
@@ -491,10 +491,10 @@ where
         id: &tracing::span::Id,
         ctx: Context<'_, S>,
     ) {
-        if attrs.metadata().name() == QUIET_INTERNAL_SPAN {
-            if let Some(span) = ctx.span(id) {
-                span.extensions_mut().insert(InQuietInternalSpan);
-            }
+        if attrs.metadata().name() == QUIET_INTERNAL_SPAN
+            && let Some(span) = ctx.span(id)
+        {
+            span.extensions_mut().insert(InQuietInternalSpan);
         }
     }
 }

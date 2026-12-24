@@ -3678,7 +3678,7 @@ export interface components {
             /** Format: int64 */
             id: number;
             location: string;
-            media?: null | components["schemas"]["GalleryItemMediaResponse"];
+            media?: components["schemas"]["GalleryItemMediaResponse"] | null;
             /** Format: int64 */
             media_asset_id: number;
             /** Format: int32 */
@@ -4383,8 +4383,8 @@ export interface components {
             /** @description AI 导读（TL;DR）：发布时在管理端生成并随文保存；未生成时不出现该字段。 */
             ai_brief?: string | null;
             allow_comments: boolean;
-            author?: null | components["schemas"]["PublicAuthorRef"];
-            category?: null | components["schemas"]["TaxonomyRef"];
+            author?: components["schemas"]["PublicAuthorRef"] | null;
+            category?: components["schemas"]["TaxonomyRef"] | null;
             /** Format: int64 */
             comment_count: number;
             /**
@@ -4403,9 +4403,9 @@ export interface components {
             /** Format: int64 */
             id: number;
             is_pinned: boolean;
-            next?: null | components["schemas"]["NeighborRef"];
+            next?: components["schemas"]["NeighborRef"] | null;
             password_protected: boolean;
-            previous?: null | components["schemas"]["NeighborRef"];
+            previous?: components["schemas"]["NeighborRef"] | null;
             /** Format: date-time */
             published_at?: string | null;
             rendered_html?: string | null;
@@ -4814,7 +4814,7 @@ export interface components {
         /** @description 草稿临时预览响应（不含 `markdown_source`、`author_id`、访问密码哈希）。 */
         PublicPreviewArticleResponse: {
             ai_brief?: string | null;
-            category?: null | components["schemas"]["TaxonomyRef"];
+            category?: components["schemas"]["TaxonomyRef"] | null;
             cover_url?: string | null;
             /** Format: date-time */
             expires_at: string;
@@ -4858,8 +4858,8 @@ export interface components {
          * @description 站点公开信息；只含公开安全的站点配置、外观偏好、受控统计配置与社交链接，绝不返回任何内部配置或 Secret。
          */
         PublicSiteResponse: {
-            analytics?: null | components["schemas"]["PublicAnalyticsConfig"];
-            captcha?: null | components["schemas"]["PublicCaptchaConfig"];
+            analytics?: components["schemas"]["PublicAnalyticsConfig"] | null;
+            captcha?: components["schemas"]["PublicCaptchaConfig"] | null;
             /** @description 默认颜色模式偏好：`system` / `light` / `dark`。 */
             color_scheme?: string | null;
             /** @description 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。 */
@@ -5384,7 +5384,7 @@ export interface components {
             memory: components["schemas"]["MemoryMetrics"];
             network: components["schemas"]["NetworkMetrics"];
             os_version?: string | null;
-            pg?: null | components["schemas"]["PgMetrics"];
+            pg?: components["schemas"]["PgMetrics"] | null;
             /**
              * Format: int64
              * @description 系统进程总数。

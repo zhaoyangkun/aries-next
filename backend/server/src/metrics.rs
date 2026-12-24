@@ -454,12 +454,11 @@ impl MetricsCollector {
                 .last_sample_at
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            if let Some(instant) = *last {
-                if instant.elapsed() < MIN_COLLECT_INTERVAL {
-                    if let Some(snapshot) = self.latest.borrow().clone() {
-                        return snapshot;
-                    }
-                }
+            if let Some(instant) = *last
+                && instant.elapsed() < MIN_COLLECT_INTERVAL
+                && let Some(snapshot) = self.latest.borrow().clone()
+            {
+                return snapshot;
             }
         }
         self.collect_fresh().await
@@ -760,14 +759,13 @@ impl MetricsCollector {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
+            && fetched_at.elapsed() < PG_CACHE_TTL
         {
-            if fetched_at.elapsed() < PG_CACHE_TTL {
-                return Some(PgSnapshot {
-                    pool_size: self.pg_pool.size(),
-                    pool_idle: self.pg_pool.num_idle() as u32,
-                    ..*snapshot
-                });
-            }
+            return Some(PgSnapshot {
+                pool_size: self.pg_pool.size(),
+                pool_idle: self.pg_pool.num_idle() as u32,
+                ..*snapshot
+            });
         }
         type PgStatsRow = (i64, i64, i64, i64, i64, Option<f64>, Option<i64>);
         let result = sqlx::query_as::<_, PgStatsRow>(
@@ -1185,12 +1183,12 @@ pub fn spawn_history_sampler(state: crate::state::AppState) -> tokio::task::Join
         let mut tick_count: u64 = 0;
         loop {
             ticker.tick().await;
-            if tick_count % history_stride == 0 {
+            if tick_count.is_multiple_of(history_stride) {
                 // 定期刷新全量进程缓存，既让 process_count 实时准确，也保证首屏进程 CPU 不为 0。
                 let _ = state.metrics.refresh_processes_cached();
             }
             let snapshot = state.metrics.collect_fresh().await;
-            if tick_count % history_stride == 0 {
+            if tick_count.is_multiple_of(history_stride) {
                 state.metrics_history.push(sample_point(&snapshot));
             }
             tick_count = tick_count.wrapping_add(1);

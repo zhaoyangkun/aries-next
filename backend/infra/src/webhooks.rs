@@ -373,7 +373,11 @@ fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     let mut outer = Sha256::new();
     outer.update(opad);
     outer.update(inner_hash);
-    format!("{:x}", outer.finalize())
+    outer
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 #[cfg(test)]

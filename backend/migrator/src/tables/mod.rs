@@ -256,7 +256,7 @@ pub async fn fetch_id_set(
     table: &str,
 ) -> anyhow::Result<std::collections::HashSet<i64>> {
     let query = format!("SELECT CAST(id AS SIGNED) FROM `{table}`");
-    let ids: Vec<i64> = sqlx::query_scalar(&query)
+    let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .fetch_all(mysql)
         .await
         .with_context(|| format!("failed to fetch ids from {table}"))?;
@@ -270,7 +270,7 @@ pub async fn reset_sequence(pg: &PgPool, table: &str) -> anyhow::Result<()> {
         "SELECT setval(pg_get_serial_sequence('{table}', 'id'), \
          COALESCE(MAX(id), 1), MAX(id) IS NOT NULL) FROM {table}"
     );
-    sqlx::query(&query)
+    sqlx::query(sqlx::AssertSqlSafe(query))
         .execute(pg)
         .await
         .with_context(|| format!("failed to reset sequence for {table}"))?;

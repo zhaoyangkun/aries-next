@@ -230,10 +230,10 @@ fn parse_http_status(raw: &str) -> Result<HttpStatusFilter, ApiError> {
         "4xx" => Ok(HttpStatusFilter::Range(400, 499)),
         "5xx" => Ok(HttpStatusFilter::Range(500, 599)),
         _ => {
-            if let Ok(code) = normalized.parse::<u16>() {
-                if (100..=599).contains(&code) {
-                    return Ok(HttpStatusFilter::Exact(code));
-                }
+            if let Ok(code) = normalized.parse::<u16>()
+                && (100..=599).contains(&code)
+            {
+                return Ok(HttpStatusFilter::Exact(code));
             }
             Err(ApiError::bad_request(
                 "INVALID_FILTER",

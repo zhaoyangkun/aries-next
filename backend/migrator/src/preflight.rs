@@ -69,10 +69,12 @@ pub async fn run(
         ("navs", "navigation_items"),
         ("sys_setting_items", "settings"),
     ] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) FROM `{table}`"))
-            .fetch_one(mysql)
-            .await
-            .with_context(|| format!("failed to count {table}"))?;
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT COUNT(*) FROM `{table}`"
+        )))
+        .fetch_one(mysql)
+        .await
+        .with_context(|| format!("failed to count {table}"))?;
         report.stats.insert(format!("{table} → {target}"), count);
     }
 
@@ -122,7 +124,7 @@ async fn check_citext_conflicts(
             "SELECT {key_expr} AS dup_key, COUNT(*) AS c FROM `{table}` {where_clause} \
              GROUP BY dup_key HAVING c > 1 ORDER BY c DESC LIMIT {LISTING_CAP}"
         );
-        let rows: Vec<(String, i64)> = sqlx::query_as(&query)
+        let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(query))
             .fetch_all(mysql)
             .await
             .with_context(|| format!("preflight: citext conflict check failed for {table}"))?;
@@ -205,7 +207,7 @@ async fn check_orphans(mysql: &MySqlPool, report: &mut PreflightReport) -> anyho
         ),
     ];
     for (label, query, hard) in checks {
-        let ids: Vec<i64> = sqlx::query_scalar(query)
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_all(mysql)
             .await
             .with_context(|| format!("preflight: orphan check failed: {label}"))?;
@@ -243,7 +245,7 @@ async fn check_zero_dates(mysql: &MySqlPool, report: &mut PreflightReport) -> an
              CAST(created_at AS CHAR) LIKE '0000%' OR CAST(updated_at AS CHAR) LIKE '0000%' OR \
              CAST(deleted_at AS CHAR) LIKE '0000%' ORDER BY id LIMIT {LISTING_CAP}"
         );
-        let ids: Vec<i64> = sqlx::query_scalar(&query)
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_all(mysql)
             .await
             .with_context(|| format!("preflight: zero date check failed for {table}"))?;
@@ -285,7 +287,7 @@ async fn check_boolean_columns(
             "SELECT CAST(id AS SIGNED) FROM `{table}` WHERE {column} NOT IN ({allowed}) \
              ORDER BY id LIMIT {LISTING_CAP}"
         );
-        let ids: Vec<i64> = sqlx::query_scalar(&query)
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_all(mysql)
             .await
             .with_context(|| format!("preflight: boolean check failed for {table}.{column}"))?;
@@ -309,7 +311,7 @@ async fn check_article_states(
         "SELECT CAST(id AS SIGNED) FROM articles WHERE is_published = 1 AND is_recycled = 0 AND \
          (TRIM(url) = '' OR TRIM(title) = '' OR TRIM(content) = '') ORDER BY id LIMIT {LISTING_CAP}"
     );
-    let ids: Vec<i64> = sqlx::query_scalar(&query)
+    let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
         .fetch_all(mysql)
         .await
         .context("preflight: article state check failed")?;
@@ -321,10 +323,10 @@ async fn check_article_states(
         ));
     }
 
-    let negative: Vec<i64> = sqlx::query_scalar(&format!(
+    let negative: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT CAST(id AS SIGNED) FROM articles WHERE comment_count < 0 OR visit_count < 0 \
          ORDER BY id LIMIT {LISTING_CAP}"
-    ))
+    )))
     .fetch_all(mysql)
     .await
     .context("preflight: article counter check failed")?;
@@ -372,10 +374,10 @@ async fn check_comment_types(
     mysql: &MySqlPool,
     report: &mut PreflightReport,
 ) -> anyhow::Result<()> {
-    let invalid: Vec<i64> = sqlx::query_scalar(&format!(
+    let invalid: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT CAST(id AS SIGNED) FROM comments WHERE `type` NOT IN (1, 2, 3, 4) \
          ORDER BY id LIMIT {LISTING_CAP}"
-    ))
+    )))
     .fetch_all(mysql)
     .await
     .context("preflight: comment type check failed")?;
@@ -450,7 +452,7 @@ async fn check_length_violations(
         ),
     ];
     for (label, query) in checks {
-        let ids: Vec<i64> = sqlx::query_scalar(query)
+        let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(query))
             .fetch_all(mysql)
             .await
             .with_context(|| format!("preflight: length check failed: {label}"))?;
@@ -508,10 +510,10 @@ async fn check_media_urls(
     let Some(client) = options.http_client else {
         return Ok(());
     };
-    let urls: Vec<String> = sqlx::query_scalar(&format!(
+    let urls: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT url FROM pictures ORDER BY id LIMIT {}",
         options.media_precheck
-    ))
+    )))
     .fetch_all(mysql)
     .await
     .context("preflight: media url sampling failed")?;

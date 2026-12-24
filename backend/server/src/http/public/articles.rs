@@ -12,7 +12,7 @@ use axum::{
 };
 use axum_extra::extract::cookie::CookieJar;
 use cookie::{Cookie, SameSite, time::Duration as CookieDuration};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
@@ -814,7 +814,10 @@ async fn get_preview_article(
             "Preview link is invalid or expired",
         ));
     }
-    let token_hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let token_hash = Sha256::digest(token.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let Some((article, link)) = state
         .content
         .consume_preview_link(&token_hash, time::OffsetDateTime::now_utc())
@@ -893,10 +896,10 @@ async fn get_article_reactions(
         .find_published_article_by_slug(&slug)
         .await?
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
-    let fp = format!(
-        "{:x}",
-        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
-    );
+    let fp = Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let snapshot = state.content.get_article_reactions(article.id, &fp).await?;
     Ok(json_with_cache(
         &ArticleReactionsResponse {
@@ -946,10 +949,10 @@ async fn toggle_article_reaction(
         .find_published_article_by_slug(&slug)
         .await?
         .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
-    let fp = format!(
-        "{:x}",
-        Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
-    );
+    let fp = Sha256::digest(client_fingerprint_with_peer(&headers, peer.as_ref()).as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     let snapshot = state
         .content
         .toggle_article_reaction(article.id, reaction, &fp)

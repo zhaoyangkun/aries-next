@@ -162,7 +162,8 @@ pub async fn connect_postgres(config: &PostgresConfig) -> anyhow::Result<PgPool>
 /// CREATE SCHEMA IF NOT EXISTS（Schema 名事先经 validate_schema 白名单校验）。
 pub async fn ensure_schema(pool: &PgPool, schema: &str) -> anyhow::Result<()> {
     let statement = format!("CREATE SCHEMA IF NOT EXISTS \"{schema}\"");
-    sqlx::query(&statement)
+    // Schema 名已在调用前经 validate_schema 白名单校验，安全断言绕过 sqlx 0.9 静态字符串检查。
+    sqlx::query(sqlx::AssertSqlSafe(statement))
         .execute(pool)
         .await
         .with_context(|| format!("failed to create PostgreSQL schema {schema}"))?;
@@ -205,7 +206,11 @@ async fn ensure_citext_extension(pool: &PgPool) -> anyhow::Result<()> {
             "CREATE EXTENSION IF NOT EXISTS citext WITH SCHEMA \"{}\"",
             base_schema.replace('"', "\"\"")
         );
-        match sqlx::query(&statement).execute(pool).await {
+        // base_schema 来自 PostgreSQL `SHOW search_path` 并已双引号转义。
+        match sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await
+        {
             Ok(_) => return Ok(()),
             Err(error) if attempt < 5 => {
                 log::warn!("create citext extension attempt {attempt} failed: {error}; retrying");

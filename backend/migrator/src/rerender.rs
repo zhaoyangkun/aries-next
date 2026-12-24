@@ -82,7 +82,7 @@ async fn re_render_table(
         "SELECT id, {}, {} FROM {} WHERE deleted_at IS NULL ORDER BY id",
         target.markdown_column, target.html_column, target.table
     );
-    let rows: Vec<(i64, String, String)> = sqlx::query_as(&select)
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(select))
         .fetch_all(pg)
         .await
         .with_context(|| format!("failed to read {}", target.table))?;
@@ -99,7 +99,7 @@ async fn re_render_table(
         if rendered != *existing_html {
             updated += 1;
             if !dry_run {
-                sqlx::query(&update)
+                sqlx::query(sqlx::AssertSqlSafe(update.as_str()))
                     .bind(&rendered)
                     .bind(id)
                     .execute(pg)

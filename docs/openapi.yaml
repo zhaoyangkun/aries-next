@@ -9341,8 +9341,8 @@ components:
           type: string
         media:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/GalleryItemMediaResponse'
+          - type: 'null'
         media_asset_id:
           type: integer
           format: int64
@@ -10646,13 +10646,13 @@ components:
           type: boolean
         author:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/PublicAuthorRef'
             description: 公开作者信息（仅展示名与头像，绝不含邮箱/用户名）。
+          - type: 'null'
         category:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/TaxonomyRef'
+          - type: 'null'
         comment_count:
           type: integer
           format: int64
@@ -10682,14 +10682,14 @@ components:
           type: boolean
         next:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/NeighborRef'
+          - type: 'null'
         password_protected:
           type: boolean
         previous:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/NeighborRef'
+          - type: 'null'
         published_at:
           type:
           - string
@@ -11440,8 +11440,8 @@ components:
           - 'null'
         category:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/TaxonomyRef'
+          - type: 'null'
         cover_url:
           type:
           - string
@@ -11558,14 +11558,14 @@ components:
       properties:
         analytics:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/PublicAnalyticsConfig'
             description: 受控统计配置（未配置时为 null）。
+          - type: 'null'
         captcha:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/PublicCaptchaConfig'
             description: 人机验证公开配置（未启用时为 null，不含任何 Secret）。
+          - type: 'null'
         color_scheme:
           type:
           - string
@@ -12465,9 +12465,9 @@ components:
           - 'null'
         pg:
           oneOf:
-          - type: 'null'
           - $ref: '#/components/schemas/PgMetrics'
             description: PostgreSQL 侧指标（查询失败时为 null，不影响其他字段）。
+          - type: 'null'
         process_count:
           type: integer
           format: int64

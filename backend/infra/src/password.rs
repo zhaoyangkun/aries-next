@@ -1,21 +1,15 @@
 //! Password Hash 实现：Argon2id 生产路径 + Legacy bcrypt 前缀兼容验证与首次登录自动升级。
-use argon2::{
-    Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier as _, password_hash::SaltString,
-};
+use argon2::{Argon2, PasswordHash, PasswordHasher as _, PasswordVerifier as _};
 use aries_core::auth::{AuthError, PasswordHasher};
 
 #[derive(Debug, Default)]
 pub struct Argon2PasswordHasher;
 
 impl PasswordHasher for Argon2PasswordHasher {
-    /// Argon2id 哈希（参数为 OWASP 推荐档）。
+    /// Argon2id 哈希（参数为 OWASP 推荐档，由 `password-hash` 0.6 自动生成安全随机盐）。
     fn hash(&self, password: &str) -> Result<String, AuthError> {
-        let mut salt_bytes = [0_u8; 16];
-        getrandom::fill(&mut salt_bytes).map_err(|_| AuthError::StoreUnavailable)?;
-        let salt = SaltString::encode_b64(&salt_bytes).map_err(|_| AuthError::StoreUnavailable)?;
-
         Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password(password.as_bytes())
             .map(|hash| hash.to_string())
             .map_err(|_| AuthError::StoreUnavailable)
     }

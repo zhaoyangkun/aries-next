@@ -322,7 +322,7 @@ pub async fn migrate(ctx: &mut MigrateCtx) -> anyhow::Result<()> {
         }
         let query =
             format!("UPDATE site_settings SET {assignments}, updated_at = now() WHERE id = 1");
-        let mut built = sqlx::query(&query);
+        let mut built = sqlx::query(sqlx::AssertSqlSafe(query));
         for value in plan.site_text.values() {
             built = built.bind(value);
         }

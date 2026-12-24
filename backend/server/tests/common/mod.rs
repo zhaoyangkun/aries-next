@@ -93,10 +93,12 @@ pub async fn maybe_app_with_ai_and_email(
     let admin_pool = aries_infra::connect_postgres(&base_config).await?;
     let test_schema = format!("aries_test_{}", Uuid::now_v7().simple());
 
-    sqlx::query(&format!("CREATE SCHEMA \"{test_schema}\""))
-        .execute(&admin_pool)
-        .await
-        .context("failed to create isolated server test schema")?;
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "CREATE SCHEMA \"{test_schema}\""
+    )))
+    .execute(&admin_pool)
+    .await
+    .context("failed to create isolated server test schema")?;
     let test_config =
         base_config.with_search_path(format!("{test_schema},{}", base_config.schema()));
     let test_pool = aries_infra::connect_postgres(&test_config).await?;
@@ -203,9 +205,11 @@ pub async fn maybe_app_with_ai_and_email(
         })),
         Err(error) => {
             test_pool.close().await;
-            let _ = sqlx::query(&format!("DROP SCHEMA \"{test_schema}\" CASCADE"))
-                .execute(&admin_pool)
-                .await;
+            let _ = sqlx::query(sqlx::AssertSqlSafe(format!(
+                "DROP SCHEMA \"{test_schema}\" CASCADE"
+            )))
+            .execute(&admin_pool)
+            .await;
             admin_pool.close().await;
             let _ = std::fs::remove_dir_all(&media_dir);
             Err(error)
@@ -217,10 +221,13 @@ impl TestApp {
     /// 无论测试成功或失败都必须调用，回收随机 Schema 与临时媒体目录。
     pub async fn cleanup(self) -> anyhow::Result<()> {
         self.test_pool.close().await;
-        sqlx::query(&format!("DROP SCHEMA \"{}\" CASCADE", self.schema))
-            .execute(&self.admin_pool)
-            .await
-            .context("failed to remove isolated server test schema")?;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP SCHEMA \"{}\" CASCADE",
+            self.schema
+        )))
+        .execute(&self.admin_pool)
+        .await
+        .context("failed to remove isolated server test schema")?;
         self.admin_pool.close().await;
         let _ = std::fs::remove_dir_all(&self.media_dir);
         Ok(())

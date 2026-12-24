@@ -96,18 +96,20 @@ pub async fn run(
 
 /// 统计 MySQL 源表行数。
 async fn mysql_count(mysql: &MySqlPool, table: &str) -> anyhow::Result<i64> {
-    Ok(
-        sqlx::query_scalar(&format!("SELECT COUNT(*) FROM `{table}`"))
-            .fetch_one(mysql)
-            .await?,
-    )
+    Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT COUNT(*) FROM `{table}`"
+    )))
+    .fetch_one(mysql)
+    .await?)
 }
 
 /// 统计 PostgreSQL 目标表行数。
 async fn pg_count(pg: &PgPool, table: &str) -> anyhow::Result<i64> {
-    Ok(sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
-        .fetch_one(pg)
-        .await?)
+    Ok(
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+            .fetch_one(pg)
+            .await?,
+    )
 }
 
 /// 校验源与目标表的行数一致（逐个表比对并记录差异）。
@@ -156,9 +158,9 @@ async fn check_pk_ranges(
         }
         // 源侧排除整行归档的 id 后求 min/max，与目标精确对比。
         let excluded = archive_rows.get(target);
-        let source_ids: Vec<i64> = sqlx::query_scalar(&format!(
+        let source_ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT CAST(id AS SIGNED) FROM `{source}` ORDER BY id"
-        ))
+        )))
         .fetch_all(mysql)
         .await?;
         let kept: Vec<i64> = source_ids
@@ -166,10 +168,11 @@ async fn check_pk_ranges(
             .copied()
             .filter(|id| !excluded.is_some_and(|set| set.contains(id)))
             .collect();
-        let (target_min, target_max): (Option<i64>, Option<i64>) =
-            sqlx::query_as(&format!("SELECT MIN(id), MAX(id) FROM {target}"))
-                .fetch_one(pg)
-                .await?;
+        let (target_min, target_max): (Option<i64>, Option<i64>) = sqlx::query_as(
+            sqlx::AssertSqlSafe(format!("SELECT MIN(id), MAX(id) FROM {target}")),
+        )
+        .fetch_one(pg)
+        .await?;
         let (Some(&source_min), Some(&source_max), Some(target_min), Some(target_max)) =
             (kept.first(), kept.last(), target_min, target_max)
         else {
@@ -230,10 +233,10 @@ async fn check_content_hashes(
         ),
     ];
     for (source_table, source_column, target_table, target_md, target_html) in checks {
-        let source_rows: Vec<(i64, String)> = sqlx::query_as(&format!(
+        let source_rows: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT CAST(id AS SIGNED), `{source_column}` FROM `{source_table}` \
              ORDER BY id LIMIT {sample_size}"
-        ))
+        )))
         .fetch_all(mysql)
         .await
         .with_context(|| format!("validate: failed to sample {source_table}"))?;
@@ -244,9 +247,9 @@ async fn check_content_hashes(
             if archived_ids.is_some_and(|set| set.contains(&id)) {
                 continue; // 整行归档，目标本就不应有此行
             }
-            let target: Option<(String, String)> = sqlx::query_as(&format!(
+            let target: Option<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
                 "SELECT {target_md}, {target_html} FROM {target_table} WHERE id = $1"
-            ))
+            )))
             .bind(id)
             .fetch_optional(pg)
             .await?;
@@ -308,9 +311,11 @@ async fn check_associations(
 
 /// 读取源表有效 ID 集合（孤儿记录检测的基准）。
 async fn valid_ids(mysql: &MySqlPool, table: &str) -> anyhow::Result<HashSet<i64>> {
-    let ids: Vec<i64> = sqlx::query_scalar(&format!("SELECT CAST(id AS SIGNED) FROM `{table}`"))
-        .fetch_all(mysql)
-        .await?;
+    let ids: Vec<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT CAST(id AS SIGNED) FROM `{table}`"
+    )))
+    .fetch_all(mysql)
+    .await?;
     Ok(ids.into_iter().collect())
 }
 
@@ -338,10 +343,11 @@ async fn check_galleries(
 /// 校准 PostgreSQL 序列当前值，避免 identity 主键冲突。
 async fn check_sequences(pg: &PgPool, report: &mut ValidateReport) -> anyhow::Result<()> {
     for table in crate::tables::IDENTITY_TABLES {
-        let sequence: Option<String> =
-            sqlx::query_scalar(&format!("SELECT pg_get_serial_sequence('{table}', 'id')"))
-                .fetch_one(pg)
-                .await?;
+        let sequence: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT pg_get_serial_sequence('{table}', 'id')"
+        )))
+        .fetch_one(pg)
+        .await?;
         let Some(sequence) = sequence else {
             report.record(
                 format!("sequence {table}"),
@@ -351,12 +357,15 @@ async fn check_sequences(pg: &PgPool, report: &mut ValidateReport) -> anyhow::Re
             continue;
         };
         // sequence 名由数据库返回，非用户输入。
-        let last_value: i64 = sqlx::query_scalar(&format!("SELECT last_value FROM {sequence}"))
-            .fetch_one(pg)
-            .await?;
-        let max_id: Option<i64> = sqlx::query_scalar(&format!("SELECT MAX(id) FROM {table}"))
-            .fetch_one(pg)
-            .await?;
+        let last_value: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT last_value FROM {sequence}"
+        )))
+        .fetch_one(pg)
+        .await?;
+        let max_id: Option<i64> =
+            sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT MAX(id) FROM {table}")))
+                .fetch_one(pg)
+                .await?;
         let ok = max_id.is_none_or(|max_id| last_value >= max_id);
         report.record(
             format!("sequence {table}"),

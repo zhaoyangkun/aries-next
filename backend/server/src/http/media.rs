@@ -1611,37 +1611,37 @@ pub async fn serve_media_file(
         return Ok(Redirect::temporary(&asset.url).into_response());
     }
     let bytes = state.storage.get(&path).await?.ok_or_else(not_found)?;
-    if let Some(width) = aries_infra::thumbnail::parse_width(params.w.as_deref()) {
-        if aries_infra::thumbnail::is_resizable_image(&asset.mime) {
-            let original = bytes.to_vec();
-            let mime = asset.mime.clone();
-            let object_key = path.clone();
-            // 解码/缩放是 CPU 密集操作，放阻塞线程池，避免拖慢 async executor
-            let thumbnail = tokio::task::spawn_blocking(move || {
-                aries_infra::thumbnail::get_or_create(
-                    &aries_infra::thumbnail::cache_root(),
-                    &object_key,
-                    &original,
-                    &mime,
-                    width,
-                )
-            })
-            .await
-            .map_err(ApiError::internal_logged)?
-            .map_err(ApiError::internal_logged)?;
-            // Object Key 不可变且宽度固定，缩略图缓存条目同样不可变，适合长缓存。
-            return Ok((
-                [
-                    (header::CONTENT_TYPE, thumbnail.mime.to_owned()),
-                    (
-                        header::CACHE_CONTROL,
-                        "public, max-age=31536000, immutable".to_owned(),
-                    ),
-                ],
-                thumbnail.bytes,
+    if let Some(width) = aries_infra::thumbnail::parse_width(params.w.as_deref())
+        && aries_infra::thumbnail::is_resizable_image(&asset.mime)
+    {
+        let original = bytes.to_vec();
+        let mime = asset.mime.clone();
+        let object_key = path.clone();
+        // 解码/缩放是 CPU 密集操作，放阻塞线程池，避免拖慢 async executor
+        let thumbnail = tokio::task::spawn_blocking(move || {
+            aries_infra::thumbnail::get_or_create(
+                &aries_infra::thumbnail::cache_root(),
+                &object_key,
+                &original,
+                &mime,
+                width,
             )
-                .into_response());
-        }
+        })
+        .await
+        .map_err(ApiError::internal_logged)?
+        .map_err(ApiError::internal_logged)?;
+        // Object Key 不可变且宽度固定，缩略图缓存条目同样不可变，适合长缓存。
+        return Ok((
+            [
+                (header::CONTENT_TYPE, thumbnail.mime.to_owned()),
+                (
+                    header::CACHE_CONTROL,
+                    "public, max-age=31536000, immutable".to_owned(),
+                ),
+            ],
+            thumbnail.bytes,
+        )
+            .into_response());
     }
     // Object Key 不可变且内容不变，适合长缓存；
     // 对历史遗留或外部存储中可能混入的 SVG/HTML/JS/XML 等活跃内容强制下载并沙箱隔离，防存储型 XSS。
