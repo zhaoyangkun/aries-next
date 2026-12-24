@@ -26,6 +26,13 @@ const { data: article, status } = await usePublicApi<PreviewArticle>(
   { watch: [token] },
 )
 
+const {
+  coverUrl: displayCoverUrl,
+  isOwnCover,
+  isBuiltinDefault,
+  onCoverError,
+} = useArticleCover(() => article.value?.cover_url)
+
 useHead({
   title: () => (article.value ? `[预览] ${article.value.title}` : '草稿预览'),
   meta: [
@@ -65,10 +72,14 @@ useHead({
     </header>
 
     <img
-      v-if="article.cover_url"
-      :src="thumbUrl(article.cover_url, 768)"
+      v-if="displayCoverUrl"
+      :src="thumbUrl(displayCoverUrl, 768)"
       :alt="article.title"
+      :width="isBuiltinDefault ? 1200 : undefined"
+      :height="isBuiltinDefault ? 800 : undefined"
       class="mt-8 w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
+      :class="isOwnCover ? '' : 'aspect-[21/9]'"
+      @error="onCoverError"
     >
 
     <div v-if="article.ai_brief" class="article-callout article-callout--ai mt-7">

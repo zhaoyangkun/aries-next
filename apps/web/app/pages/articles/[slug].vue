@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PublicArticleDetail } from '~/composables/usePublicApi'
+import { buildArticleCoverCandidates } from '~/utils/cover'
 import { buildBreadcrumbJsonLd, normalizeSiteOrigin, serializeJsonLd } from '~/utils/seo'
 
 // 后端并行实现中的新契约字段：AI 导读（未生成时为 null）。
@@ -113,12 +114,22 @@ const hasCoverDims = computed(() =>
   !!article.value?.cover_width && !!article.value?.cover_height,
 )
 
-// 详情封面加载失败（旧站迁移的失效图床地址）时整图隐藏，正文不受影响；
-// 相关阅读缩略图逐项隐藏（key 为 cover_url，同一图库地址在多篇文章间复用）
-const { failed: coverFailed, onImageError: onCoverError } = useImageError()
+// 详情封面与相关阅读缩略图统一按「文章封面 -> 站点默认封面 -> 内置默认图」逐级兜底；
+// 相关阅读按已失败的 URL 去重跳过，同一失效地址只触发一次回退
+const {
+  coverUrl: displayCoverUrl,
+  isOwnCover,
+  isBuiltinDefault,
+  onCoverError,
+} = useArticleCover(() => article.value?.cover_url)
 const failedRelatedCovers = ref(new Set<string>())
 function onRelatedCoverError(url: string) {
+  if (!url) return
   failedRelatedCovers.value = new Set([...failedRelatedCovers.value, url])
+}
+function resolveRelatedCover(rawCover: string | null | undefined): string {
+  const candidates = buildArticleCoverCandidates(rawCover, site.value.default_cover_url)
+  return candidates.find((url) => !failedRelatedCovers.value.has(url)) ?? ''
 }
 
 useSeoMeta({
@@ -302,16 +313,16 @@ useHead(
              CLS 从「0 → 全高」缩减为「21/9 → 实际比例」的小幅校正；
              此处高度始终由 aspect-ratio 决定，object-cover 不产生裁切，仅为过渡配对保留 -->
         <img
-          v-if="article.cover_url && !coverFailed"
-          :src="thumbUrl(article.cover_url, 768)"
-          :srcset="thumbSrcset(article.cover_url, [480, 768, 1200])"
+          v-if="displayCoverUrl"
+          :src="thumbUrl(displayCoverUrl, 768)"
+          :srcset="thumbSrcset(displayCoverUrl, [480, 768, 1200])"
           sizes="(max-width: 800px) calc(100vw - 2rem), 768px"
           :alt="article.title"
-          :width="article.cover_width ?? undefined"
-          :height="article.cover_height ?? undefined"
+          :width="isOwnCover ? (article.cover_width ?? undefined) : (isBuiltinDefault ? 1200 : undefined)"
+          :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
           :style="{ viewTransitionName: `cover-${article.id}` }"
           class="mt-8 w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
-          :class="hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]'"
+          :class="isOwnCover ? (hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]') : 'aspect-[21/9]'"
           @error="onCoverError"
         >
 
@@ -414,17 +425,17 @@ useHead(
               class="group flex min-w-0 items-center gap-3.5 rounded-xl border border-border/80 bg-card/60 p-3 no-underline transition-[border-color,background-color,box-shadow] duration-200 hover:border-primary/40 hover:bg-card hover:shadow-xs"
             >
               <div
-                v-if="item.cover_url && !failedRelatedCovers.has(item.cover_url)"
+                v-if="resolveRelatedCover(item.cover_url)"
                 class="h-14 w-20 shrink-0 overflow-hidden rounded-lg ring-1 ring-border/60"
               >
                 <img
-                  :src="thumbUrl(item.cover_url, 160)"
-                  :srcset="thumbSrcset(item.cover_url, [160, 320])"
+                  :src="thumbUrl(resolveRelatedCover(item.cover_url), 160)"
+                  :srcset="thumbSrcset(resolveRelatedCover(item.cover_url), [160, 320])"
                   sizes="80px"
                   :alt="item.title"
                   loading="lazy"
                   class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
-                  @error="onRelatedCoverError(item.cover_url!)"
+                  @error="onRelatedCoverError(resolveRelatedCover(item.cover_url))"
                 >
               </div>
               <div class="min-w-0 flex-1">

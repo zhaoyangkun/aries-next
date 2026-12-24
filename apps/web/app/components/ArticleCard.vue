@@ -15,8 +15,13 @@ const props = defineProps<{
 
 const dateText = computed(() => formatDate(props.article.published_at))
 
-// 封面加载失败（迁移旧文常见）时退化为占位块，避免裸 alt 文本破坏版面
-const { failed: coverFailed, onImageError: onCoverError } = useImageError()
+// 封面未设置或加载失败（迁移旧文常见）时按「文章封面 -> 站点默认封面 -> 内置默认图」逐级回退
+const {
+  coverUrl: resolvedCoverUrl,
+  isOwnCover,
+  isBuiltinDefault,
+  onCoverError,
+} = useArticleCover(() => props.article.cover_url)
 </script>
 
 <template>
@@ -133,29 +138,29 @@ const { failed: coverFailed, onImageError: onCoverError } = useImageError()
     </div>
 
     <NuxtLink
-      v-if="article.cover_url && !coverFailed"
+      v-if="resolvedCoverUrl"
       :to="`/articles/${article.slug}`"
       class="post-thumb"
       tabindex="-1"
       :aria-label="article.title"
     >
       <!-- 列表展示面小（桌面 w-52）：本地托管图片走 ?w= 按需缩略图 + srcset 响应式，
-           外部地址用原图；view-transition-name 与详情页封面配对，实现共享元素过渡 -->
+           外部地址与内置默认图用原图；view-transition-name 与详情页封面配对，实现共享元素过渡 -->
       <img
-        :src="thumbUrl(article.cover_url, 480)"
-        :srcset="thumbSrcset(article.cover_url, [480, 768, 1200])"
+        :src="thumbUrl(resolvedCoverUrl, 480)"
+        :srcset="thumbSrcset(resolvedCoverUrl, [480, 768, 1200])"
         sizes="(max-width: 639px) 100vw, 208px"
         :alt="article.title"
-        :width="article.cover_width ?? undefined"
-        :height="article.cover_height ?? undefined"
+        :width="isOwnCover ? (article.cover_width ?? undefined) : (isBuiltinDefault ? 1200 : undefined)"
+        :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
         :style="{ viewTransitionName: `cover-${article.id}` }"
         loading="lazy"
         @error="onCoverError"
       >
     </NuxtLink>
-    <!-- 封面 404（多为旧站迁移的失效图床地址）：保留右栏占位，视觉与正常卡片对齐 -->
+    <!-- 全部候选封面（含内置默认图）均加载失败时的最终兜底，保持列表行高稳定 -->
     <div
-      v-else-if="article.cover_url"
+      v-else
       class="post-thumb post-thumb-fallback"
       aria-hidden="true"
     >
