@@ -30,11 +30,13 @@ RUN pnpm --filter @aries/admin build:embedded
 FROM rust:bookworm AS builder
 ARG TARGETARCH
 # 国内构建加速（可选）：docker build --build-arg USE_CN_MIRROR=1 ...
-# 仅切换 crates sparse 索引镜像（默认阿里云，rsproxy 偶发 504 时可替换为
-# sparse+https://mirrors.sjtug.sjtu.edu.cn/crates.io-index/）；不传或为空则保持官方源
+# 默认使用 rsproxy（与本地同步一致，避免阿里云镜像同步滞后找不到当天发布的新版本 crate）；
+# 若 rsproxy 偶发 504，可通过 --build-arg CARGO_REGISTRY_MIRROR=sparse+https://mirrors.sjtug.sjtu.edu.cn/crates.io-index/ 切换。
+# 不传或为空 USE_CN_MIRROR 时保持官方源。
 ARG USE_CN_MIRROR=""
+ARG CARGO_REGISTRY_MIRROR="sparse+https://rsproxy.cn/index/"
 RUN if [ -n "$USE_CN_MIRROR" ]; then \
-      printf '[source.crates-io]\nreplace-with = "aliyun"\n[source.aliyun]\nregistry = "sparse+https://mirrors.aliyun.com/crates.io-index/"\n' > "$CARGO_HOME/config.toml"; \
+      printf '[source.crates-io]\nreplace-with = "cn-mirror"\n[source.cn-mirror]\nregistry = "%s"\n' "$CARGO_REGISTRY_MIRROR" > "$CARGO_HOME/config.toml"; \
     fi
 WORKDIR /build
 # 仅拷贝 Rust Workspace 与 Migration，避免 apps/web/ 等改动触发 Rust 重建
