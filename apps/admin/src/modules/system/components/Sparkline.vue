@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
- * 极简时序折线面积图（纯 SVG + HTML 叠层）：
- * - 曲线与面积填充使用 `preserveAspectRatio="none"` 自适应宽度，`vector-effect="non-scaling-stroke"` 保持线宽稳定；
- * - 采样等待态、圆点端点与悬停读数均采用 HTML 叠层渲染，避免随 SVG 拉伸变形；
- * - 支持可选双序列（如网络 RX / TX 同图共享纵轴对比）与鼠标悬停精确读数。
+ * 时序折线面积图（纯 SVG + HTML 叠层）：
+ * - 三次贝塞尔平滑曲线与柔和渐变面积，避免高频采样折线的生硬锯齿；
+ * - 曲线使用 `preserveAspectRatio="none"` 自适应宽度，`vector-effect="non-scaling-stroke"` 保持线宽稳定；
+ * - 悬停端点、准星与读数胶囊均采用 HTML 叠层渲染，避免随 SVG 拉伸变形；
+ * - 支持可选双序列（如网络 RX / TX 同图共享纵轴对比）与点击点位跳转日志。
  */
 import { computed, ref, useId } from 'vue'
 
@@ -14,7 +15,7 @@ const props = withDefaults(defineProps<{
   secondaryPoints?: number[]
   /** 可选时间标签数组（与 points 下标对齐，用于悬停读数展示）。 */
   labels?: string[]
-  /** 纵轴上限：缺省取所有序列最大值（至少为 1，避免除零）。 */
+  /** 纵轴上限：缺省按序列实际峰值自适应；传入时取该值与实际峰值中的较大者。 */
   max?: number
   /** 图表高度（px）。 */
   height?: number
@@ -52,8 +53,8 @@ const emit = defineEmits<{
 
 // viewBox 宽度固定 100，横坐标表达相对比例；纵向留出上下安全边距避免描边裁切。
 const WIDTH = 100
-const PAD_X = 1
-const PAD_Y = 4
+const PAD_X = 0.5
+const PAD_Y = 6
 
 const uid = useId()
 const primaryGradientId = `spark-fill-primary-${uid}`
@@ -63,9 +64,13 @@ const hasPrimary = computed(() => props.points.length >= 2)
 const hasSecondary = computed(() => (props.secondaryPoints?.length ?? 0) >= 2)
 const hasData = computed(() => hasPrimary.value || hasSecondary.value)
 
+// 自适应峰值避免固定下限把低流量（如 0.02 req/s）压成贴底平线。
 const peak = computed(() => {
   const all = props.secondaryPoints ? [...props.points, ...props.secondaryPoints] : props.points
-  return Math.max(props.max ?? 0, ...all, 1)
+  const dataMax = Math.max(0, ...all.filter(Number.isFinite))
+  if (props.max !== undefined && props.max > 0)
+    return Math.max(props.max, dataMax)
+  return dataMax > 0 ? dataMax : 1
 })
 
 interface NormalizedPoint {
@@ -103,23 +108,38 @@ function normalizeSeries(values: number[]): NormalizedPoint[] {
 const primaryCoords = computed(() => normalizeSeries(props.points))
 const secondaryCoords = computed(() => normalizeSeries(props.secondaryPoints ?? []))
 
-function toPolyline(coords: NormalizedPoint[]): string {
-  return coords.map(p => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ')
+// 中点水平切线贝塞尔曲线：平滑相邻点过渡且不会向下过冲到基线之外。
+function toSmoothPath(coords: NormalizedPoint[]): string {
+  const first = coords[0]
+  if (!first)
+    return ''
+  if (coords.length === 1)
+    return `M ${first.x.toFixed(2)} ${first.y.toFixed(2)}`
+  const parts = [`M ${first.x.toFixed(2)} ${first.y.toFixed(2)}`]
+  for (let i = 1; i < coords.length; i++) {
+    const prev = coords[i - 1]!
+    const curr = coords[i]!
+    const midX = (prev.x + curr.x) / 2
+    parts.push(
+      `C ${midX.toFixed(2)} ${prev.y.toFixed(2)}, ${midX.toFixed(2)} ${curr.y.toFixed(2)}, ${curr.x.toFixed(2)} ${curr.y.toFixed(2)}`,
+    )
+  }
+  return parts.join(' ')
 }
 
-function toAreaPolygon(coords: NormalizedPoint[]): string {
+function toAreaPath(coords: NormalizedPoint[]): string {
   if (coords.length < 2)
     return ''
   const first = coords[0]!
   const last = coords[coords.length - 1]!
-  const bottomY = (props.height - 1).toFixed(2)
-  return `${first.x.toFixed(2)},${bottomY} ${toPolyline(coords)} ${last.x.toFixed(2)},${bottomY}`
+  const baselineY = props.height - 1
+  return `${toSmoothPath(coords)} L ${last.x.toFixed(2)} ${baselineY} L ${first.x.toFixed(2)} ${baselineY} Z`
 }
 
-const primaryLine = computed(() => toPolyline(primaryCoords.value))
-const primaryArea = computed(() => toAreaPolygon(primaryCoords.value))
-const secondaryLine = computed(() => toPolyline(secondaryCoords.value))
-const secondaryArea = computed(() => toAreaPolygon(secondaryCoords.value))
+const primaryLine = computed(() => toSmoothPath(primaryCoords.value))
+const primaryArea = computed(() => toAreaPath(primaryCoords.value))
+const secondaryLine = computed(() => toSmoothPath(secondaryCoords.value))
+const secondaryArea = computed(() => toAreaPath(secondaryCoords.value))
 
 // 最新点坐标（用于静态展示微亮端点）。
 const lastPrimary = computed(() => primaryCoords.value[primaryCoords.value.length - 1] ?? null)
@@ -183,7 +203,7 @@ function formatDisplay(value: number): string {
 
 <template>
   <div
-    class="group relative w-full select-none overflow-hidden rounded-md"
+    class="group relative w-full select-none overflow-hidden rounded-lg"
     :class="hasData ? (clickable ? 'cursor-pointer' : 'cursor-crosshair') : ''"
     :style="{ height: `${height}px` }"
     :title="clickable && hasData ? '点击曲线位置可跳转查看该时段运行日志' : undefined"
@@ -191,7 +211,7 @@ function formatDisplay(value: number): string {
     @pointerleave="handlePointerLeave"
     @click="handleClick"
   >
-    <!-- 向量画布：只负责网格基准线、渐变面积与折线，禁止在拉伸 SVG 内绘制文字。 -->
+    <!-- 向量画布：只负责网格基准线、渐变面积与平滑折线，禁止在拉伸 SVG 内绘制文字。 -->
     <svg
       :viewBox="`0 0 ${WIDTH} ${height}`"
       preserveAspectRatio="none"
@@ -201,25 +221,34 @@ function formatDisplay(value: number): string {
     >
       <defs>
         <linearGradient :id="primaryGradientId" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" :stop-color="stroke" stop-opacity="0.24" />
-          <stop offset="100%" :stop-color="stroke" stop-opacity="0.01" />
+          <stop offset="0%" :stop-color="stroke" stop-opacity="0.28" />
+          <stop offset="100%" :stop-color="stroke" stop-opacity="0.02" />
         </linearGradient>
         <linearGradient v-if="hasSecondary" :id="secondaryGradientId" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" :stop-color="secondaryStroke" stop-opacity="0.18" />
-          <stop offset="100%" :stop-color="secondaryStroke" stop-opacity="0.01" />
+          <stop offset="0%" :stop-color="secondaryStroke" stop-opacity="0.2" />
+          <stop offset="100%" :stop-color="secondaryStroke" stop-opacity="0.02" />
         </linearGradient>
       </defs>
 
-      <!-- 水平参考虚线（中位线 + 底线）。 -->
+      <!-- 顶部与中线参考虚线 + 底部基线，弱化存在感让数据曲线成为视觉焦点。 -->
       <line
-        x1="0"
+        :x1="0"
+        :y1="PAD_Y"
+        :x2="WIDTH"
+        :y2="PAD_Y"
+        class="stroke-border/60"
+        stroke-width="1"
+        stroke-dasharray="2 3"
+        vector-effect="non-scaling-stroke"
+      />
+      <line
+        :x1="0"
         :y1="height / 2"
         :x2="WIDTH"
         :y2="height / 2"
-        class="stroke-border"
-        stroke-opacity="0.65"
+        class="stroke-border/50"
         stroke-width="1"
-        stroke-dasharray="3 3"
+        stroke-dasharray="2 3"
         vector-effect="non-scaling-stroke"
       />
       <line
@@ -227,22 +256,21 @@ function formatDisplay(value: number): string {
         :y1="height - 1"
         :x2="WIDTH"
         :y2="height - 1"
-        class="stroke-border"
-        stroke-opacity="0.5"
+        class="stroke-border/70"
         stroke-width="1"
         vector-effect="non-scaling-stroke"
       />
 
       <template v-if="hasData">
         <!-- 副序列放底层，主序列放顶层保证清晰度。 -->
-        <polygon
+        <path
           v-if="hasSecondary"
-          :points="secondaryArea"
+          :d="secondaryArea"
           :fill="`url(#${secondaryGradientId})`"
         />
-        <polyline
+        <path
           v-if="hasSecondary"
-          :points="secondaryLine"
+          :d="secondaryLine"
           fill="none"
           :stroke="secondaryStroke"
           stroke-width="1.5"
@@ -251,14 +279,14 @@ function formatDisplay(value: number): string {
           vector-effect="non-scaling-stroke"
         />
 
-        <polygon
+        <path
           v-if="hasPrimary"
-          :points="primaryArea"
+          :d="primaryArea"
           :fill="`url(#${primaryGradientId})`"
         />
-        <polyline
+        <path
           v-if="hasPrimary"
-          :points="primaryLine"
+          :d="primaryLine"
           fill="none"
           :stroke="stroke"
           stroke-width="1.75"
@@ -273,12 +301,12 @@ function formatDisplay(value: number): string {
     <template v-if="hasData && hoverIndex === null">
       <span
         v-if="lastSecondary"
-        class="pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
+        class="pointer-events-none absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card"
         :style="{ left: `${lastSecondary.xPct}%`, top: `${lastSecondary.yPct}%`, backgroundColor: secondaryStroke }"
       />
       <span
         v-if="lastPrimary"
-        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
+        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card"
         :style="{ left: `${lastPrimary.xPct}%`, top: `${lastPrimary.yPct}%`, backgroundColor: stroke }"
       />
     </template>
@@ -286,21 +314,21 @@ function formatDisplay(value: number): string {
     <!-- 悬停准星与读数胶囊。 -->
     <template v-if="hasData && hoverXPct !== null">
       <span
-        class="pointer-events-none absolute inset-y-0 w-px bg-foreground/25"
+        class="pointer-events-none absolute inset-y-0 w-px bg-foreground/20"
         :style="{ left: `${hoverXPct}%` }"
       />
       <span
         v-if="hoveredSecondary"
-        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
+        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card"
         :style="{ left: `${hoveredSecondary.xPct}%`, top: `${hoveredSecondary.yPct}%`, backgroundColor: secondaryStroke }"
       />
       <span
         v-if="hoveredPrimary"
-        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background"
+        class="pointer-events-none absolute size-2 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card"
         :style="{ left: `${hoveredPrimary.xPct}%`, top: `${hoveredPrimary.yPct}%`, backgroundColor: stroke }"
       />
       <div
-        class="pointer-events-none absolute top-1 z-10 flex items-center gap-1.5 rounded bg-popover/95 px-1.5 py-0.5 text-[10px] leading-tight text-popover-foreground shadow-xs ring-1 ring-border/70 backdrop-blur-xs tabular-nums"
+        class="pointer-events-none absolute top-0 z-10 flex items-center gap-2 rounded-lg bg-popover/95 px-2 py-1 text-[11px] leading-none text-popover-foreground shadow-sm ring-1 ring-border tabular-nums backdrop-blur-xs"
         :class="hoverXPct > 55 ? 'left-1' : 'right-1'"
       >
         <span v-if="hoverLabel" class="text-muted-foreground">{{ hoverLabel }}</span>
@@ -320,7 +348,7 @@ function formatDisplay(value: number): string {
       v-if="!hasData"
       class="pointer-events-none absolute inset-0 flex items-center justify-center"
     >
-      <span class="inline-flex items-center gap-1.5 rounded-full bg-background/90 px-2.5 py-0.5 text-[11px] text-muted-foreground ring-1 ring-border/60 backdrop-blur-[2px]">
+      <span class="inline-flex items-center gap-1.5 rounded-full bg-card/90 px-2.5 py-1 text-[11px] text-muted-foreground ring-1 ring-border/60 backdrop-blur-xs">
         <span class="size-1.5 animate-pulse rounded-full bg-primary/65" />
         {{ emptyText }}
       </span>
