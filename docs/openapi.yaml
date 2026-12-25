@@ -11545,6 +11545,7 @@ components:
       - site_description
       - site_url
       - logo_url
+      - code_theme_always_dark
       - icp_text
       - police_text
       - default_cover_url
@@ -11572,6 +11573,9 @@ components:
           - string
           - 'null'
           description: Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。
+        code_theme_always_dark:
+          type: boolean
+          description: 代码块是否始终使用暗色高亮主题（不随站点亮色模式切换为浅色子主题）。
         color_scheme:
           type:
           - string

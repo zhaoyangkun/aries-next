@@ -113,6 +113,8 @@ pub struct AppearanceSettings {
     pub color_scheme: Option<ColorSchemePreference>,
     pub list_density: Option<ListDensity>,
     pub code_theme: Option<CodeHighlightTheme>,
+    /// 代码块是否始终使用暗色高亮主题（即使站点处于亮色模式），默认 false。
+    pub code_theme_always_dark: bool,
 }
 
 /// 邮件设置：`smtp_password` 为 write-only secret——
@@ -452,6 +454,11 @@ mod tests {
         assert_eq!(settings.list_density, Some(ListDensity::Compact));
         assert_eq!(settings.logo_url, None);
         assert_eq!(settings.code_theme, None);
+        assert!(!settings.code_theme_always_dark);
+
+        let settings: AppearanceSettings =
+            serde_json::from_str(r#"{"code_theme_always_dark": true}"#).unwrap();
+        assert!(settings.code_theme_always_dark);
     }
 
     #[test]

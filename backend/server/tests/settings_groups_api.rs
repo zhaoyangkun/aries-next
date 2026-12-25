@@ -218,7 +218,8 @@ async fn settings_email_secret_and_optimistic_lock() -> anyhow::Result<()> {
                         "logo_url": "https://cdn.example.com/logo.png",
                         "color_scheme": "dark",
                         "list_density": "compact",
-                        "code_theme": "vitesse"
+                        "code_theme": "vitesse",
+                        "code_theme_always_dark": true
                     }
                 }),
                 &owner_cookie,
@@ -227,6 +228,7 @@ async fn settings_email_secret_and_optimistic_lock() -> anyhow::Result<()> {
         ensure!(appearance.status == StatusCode::OK, "{}", appearance.body);
         ensure!(appearance.body["settings"]["color_scheme"] == "dark");
         ensure!(appearance.body["settings"]["code_theme"] == "vitesse");
+        ensure!(appearance.body["settings"]["code_theme_always_dark"] == true);
 
         // 审计：settings.email.updated ×3 + settings.appearance.updated。
         let (audit_count,): (i64,) =

@@ -11,6 +11,7 @@ const FALLBACK_SITE: PublicSite = {
   color_scheme: null,
   list_density: null,
   code_theme: null,
+  code_theme_always_dark: false,
   icp_text: '',
   police_text: '',
   default_cover_url: '',

@@ -20,6 +20,8 @@ const root = ref<HTMLElement | null>(null)
 // 同步读取 useSite 缓存的公开站点状态（布局已预取），避免本组件变成 async setup 影响 Suspense
 const siteState = useState<PublicSite | null>('public-site')
 const codeThemes = computed(() => resolveCodeThemes(siteState.value?.code_theme))
+// 开启「代码块始终深色」时通过根节点 class 让 CSS 固定消费暗色变量，无需重新执行 Shiki 渲染
+const codeThemeAlwaysDark = computed(() => Boolean(siteState.value?.code_theme_always_dark))
 
 // 正文图片灯箱：images 与正文渲染同步重建，点击第 N 张即以 N 为初始索引打开
 const zoomImages = ref<LightboxImage[]>([])
@@ -384,7 +386,13 @@ watch(codeThemes, (pair, prev) => {
 </script>
 
 <template>
-  <div ref="root" class="article-content" v-bind="$attrs" v-html="html ?? ''" />
+  <div
+    ref="root"
+    class="article-content"
+    :class="{ 'code-always-dark': codeThemeAlwaysDark }"
+    v-bind="$attrs"
+    v-html="html ?? ''"
+  />
   <AppImageLightbox
     v-model:open="lightboxOpen"
     v-model:index="lightboxIndex"

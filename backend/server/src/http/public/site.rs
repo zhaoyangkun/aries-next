@@ -79,6 +79,8 @@ struct PublicSiteResponse {
     list_density: Option<String>,
     /// Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。
     code_theme: Option<String>,
+    /// 代码块是否始终使用暗色高亮主题（不随站点亮色模式切换为浅色子主题）。
+    code_theme_always_dark: bool,
     icp_text: String,
     police_text: String,
     default_cover_url: String,
@@ -234,6 +236,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             color_scheme,
             list_density,
             code_theme: appearance.code_theme.map(|theme| theme.as_str().to_owned()),
+            code_theme_always_dark: appearance.code_theme_always_dark,
             icp_text: settings.icp_text,
             police_text: settings.police_text,
             default_cover_url: settings.default_cover_url,

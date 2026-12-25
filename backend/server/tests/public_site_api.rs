@@ -11,10 +11,11 @@ use axum::http::StatusCode;
 use common::TestApp;
 
 /// 期望的公开字段集合：与 `PublicSiteResponse` 一一对应，新增内部配置默认不得出现。
-const PUBLIC_SITE_KEYS: [&str; 22] = [
+const PUBLIC_SITE_KEYS: [&str; 23] = [
     "analytics",
     "captcha",
     "code_theme",
+    "code_theme_always_dark",
     "color_scheme",
     "comment_policy",
     "created_at",
@@ -86,6 +87,10 @@ async fn public_site_returns_defaults_without_auth() -> anyhow::Result<()> {
         ensure!(
             body["code_theme"].is_null(),
             "code_theme should default to null: {body}"
+        );
+        ensure!(
+            body["code_theme_always_dark"] == false,
+            "code_theme_always_dark should default to false: {body}"
         );
         // 建站时间由 Migration 预插行生成，必须是合法的时间戳字符串。
         let created_at = body["created_at"]
@@ -192,7 +197,8 @@ async fn public_site_reflects_admin_updates_but_hides_internal_fields() -> anyho
                 serde_json::json!({
                     "expected_version": 1,
                     "settings": {
-                        "code_theme": "catppuccin"
+                        "code_theme": "catppuccin",
+                        "code_theme_always_dark": true
                     }
                 }),
                 &cookie,
@@ -201,6 +207,7 @@ async fn public_site_reflects_admin_updates_but_hides_internal_fields() -> anyho
         ensure!(appearance.status == StatusCode::OK, "{}", appearance.body);
         let body = get_public_site(&app).await?;
         ensure!(body["code_theme"] == "catppuccin", "{body}");
+        ensure!(body["code_theme_always_dark"] == true, "{body}");
 
         let invalid_theme = app
             .admin_put(
@@ -314,7 +321,7 @@ async fn public_site_never_leaks_setting_group_secrets() -> anyhow::Result<()> {
                         "{key} must be string or null: {value}"
                     )
                 }
-                "rss_full_text" | "related_articles_enabled" => {
+                "rss_full_text" | "related_articles_enabled" | "code_theme_always_dark" => {
                     ensure!(value.is_boolean(), "{key} must be bool: {value}")
                 }
                 "outdated_notice_days" => ensure!(

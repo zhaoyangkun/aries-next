@@ -104,6 +104,7 @@ async fn site_scenario(app: &TestApp) -> anyhow::Result<()> {
             "analytics",
             "captcha",
             "code_theme",
+            "code_theme_always_dark",
             "color_scheme",
             "comment_policy",
             "created_at",

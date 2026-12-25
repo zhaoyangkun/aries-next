@@ -52,6 +52,7 @@ export interface AppearanceSettings {
   color_scheme: ColorSchemePreference | null
   list_density: ListDensity | null
   code_theme: CodeHighlightTheme | null
+  code_theme_always_dark: boolean
 }
 
 // 邮件设置的读取视图：smtp_password 永不回读，只回是否已设置。

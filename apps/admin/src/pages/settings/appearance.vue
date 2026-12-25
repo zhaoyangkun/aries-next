@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import {
   Select,
   SelectContent,
@@ -102,6 +103,7 @@ const siteForm = reactive({
   color_scheme: '' as '' | ColorSchemePreference,
   list_density: '' as '' | ListDensity,
   code_theme: '' as '' | CodeHighlightTheme,
+  code_theme_always_dark: false,
 })
 const selectedCodeThemePreview = computed(
   () => CODE_THEME_OPTIONS[siteForm.code_theme || 'github'],
@@ -123,6 +125,7 @@ onMounted(async () => {
     siteForm.color_scheme = record.settings.color_scheme ?? ''
     siteForm.list_density = record.settings.list_density ?? ''
     siteForm.code_theme = record.settings.code_theme ?? ''
+    siteForm.code_theme_always_dark = record.settings.code_theme_always_dark ?? false
   }
   catch (requestError) {
     toast.error(getApiError(requestError, '站点外观加载失败'))
@@ -141,6 +144,7 @@ async function saveSiteAppearance() {
       color_scheme: siteForm.color_scheme || null,
       list_density: siteForm.list_density || null,
       code_theme: siteForm.code_theme || null,
+      code_theme_always_dark: siteForm.code_theme_always_dark,
     }
     const record = await settingsGroupApi.updateAppearance(siteVersion.value, settings)
     siteVersion.value = record.version
@@ -257,17 +261,28 @@ async function saveSiteAppearance() {
                 <p class="text-xs leading-relaxed text-muted-foreground">
                   作用于文章、页面、日志和评论的代码块；亮/暗模式切换时自动使用对应子主题，保存后公开站刷新即生效。
                 </p>
+                <div class="flex items-center gap-3 pt-1">
+                  <Switch
+                    id="appearance-code-theme-always-dark"
+                    v-model="siteForm.code_theme_always_dark"
+                    :disabled="siteLoading || siteSaving"
+                  />
+                  <div class="grid gap-0.5">
+                    <label for="appearance-code-theme-always-dark" class="text-sm font-medium cursor-pointer">代码块始终深色</label>
+                    <p class="text-xs text-muted-foreground">开启后即使页面处于亮色模式，代码块也固定使用该主题的暗色配色。</p>
+                  </div>
+                </div>
               </div>
 
               <div class="grid w-full gap-2 sm:w-52" aria-label="代码高亮主题配色预览">
                 <div
-                  v-for="mode in (['light', 'dark'] as const)"
+                  v-for="mode in (siteForm.code_theme_always_dark ? ['dark'] : ['light', 'dark']) as Array<'light' | 'dark'>"
                   :key="mode"
                   class="rounded-md border border-border/60 px-3 py-2 shadow-2xs"
                   :style="{ backgroundColor: selectedCodeThemePreview[mode].bg }"
                 >
                   <div class="mb-1.5 flex items-center justify-between text-[10px] font-medium" :style="{ color: selectedCodeThemePreview[mode].secondary }">
-                    <span>{{ mode === 'light' ? '亮色预览' : '暗色预览' }}</span>
+                    <span>{{ siteForm.code_theme_always_dark ? '固定深色预览' : (mode === 'light' ? '亮色预览' : '暗色预览') }}</span>
                     <span class="font-mono opacity-80">{{ selectedCodeThemePreview.pairHint.split(' / ')[mode === 'light' ? 0 : 1] }}</span>
                   </div>
                   <div class="space-y-1">
