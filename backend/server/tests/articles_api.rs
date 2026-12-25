@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    io::{Cursor, Read},
+    sync::{Arc, Mutex},
+};
 
 use aries_core::{
     auth::{
@@ -344,12 +347,33 @@ impl ContentRepository for MockContentRepository {
         Err(ContentError::StoreUnavailable)
     }
 
-    async fn find_category(&self, _category_id: i64) -> Result<Option<Category>, ContentError> {
-        Err(ContentError::StoreUnavailable)
+    async fn find_category(&self, category_id: i64) -> Result<Option<Category>, ContentError> {
+        Ok(self
+            .categories
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|category| category.id == category_id)
+            .cloned())
     }
 
-    async fn list_tags_of_article(&self, _article_id: i64) -> Result<Vec<Tag>, ContentError> {
-        Err(ContentError::StoreUnavailable)
+    async fn list_tags_of_article(&self, article_id: i64) -> Result<Vec<Tag>, ContentError> {
+        let tag_ids = self
+            .articles
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|article| article.id == article_id)
+            .map(|article| article.tag_ids.clone())
+            .unwrap_or_default();
+        Ok(self
+            .tags
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|tag| tag_ids.contains(&tag.id))
+            .cloned()
+            .collect())
     }
 
     async fn list_public_archives(
@@ -1442,6 +1466,220 @@ async fn moderator_cannot_manage_articles() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn export_article_returns_saved_markdown_and_safe_download_headers() {
+    let app = test_app(Role::Editor);
+    let category = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/categories",
+            serde_json::json!({ "name": "技术: Rust" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(category.status(), StatusCode::CREATED);
+    let tag = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/tags",
+            serde_json::json!({ "name": "导出" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(tag.status(), StatusCode::CREATED);
+    let created = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles",
+            serde_json::json!({
+                "title": "中文 导出",
+                "summary": "含 \"引号\"",
+                "markdown_source": "# 已保存正文",
+                "category_id": 1,
+                "tag_ids": [1],
+                "access_password": "secret123"
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), StatusCode::CREATED);
+
+    let response = app
+        .oneshot(get_request("/api/admin/articles/1/export"))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/markdown; charset=utf-8"
+    );
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    let disposition = response
+        .headers()
+        .get(header::CONTENT_DISPOSITION)
+        .unwrap()
+        .to_str()
+        .unwrap();
+    assert!(disposition.contains("filename=\"article-1.md\""));
+    assert!(disposition.contains("filename*=UTF-8''"));
+    assert!(disposition.contains("%"));
+    let body = response_body(response).await;
+    assert!(body.contains("title: \"中文 导出\""));
+    assert!(body.contains("summary: \"含 \\\"引号\\\"\""));
+    assert!(body.contains("category: \"技术: Rust\""));
+    assert!(body.contains("tags: [\"导出\"]"));
+    assert!(body.ends_with("# 已保存正文\n"));
+    assert!(!body.contains("secret123"));
+    assert!(!body.contains("mock-hash"));
+}
+
+#[tokio::test]
+async fn export_articles_returns_zip_and_deduplicates_ids() {
+    let app = test_app(Role::Editor);
+    for title in ["First batch", "Second batch"] {
+        let created = app
+            .clone()
+            .oneshot(json_request(
+                "POST",
+                "/api/admin/articles",
+                serde_json::json!({ "title": title, "markdown_source": format!("# {title}") }),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(created.status(), StatusCode::CREATED);
+    }
+
+    let response = app
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": [1, 2, 1] }),
+        ))
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers().get(header::CONTENT_TYPE).unwrap(),
+        "application/zip"
+    );
+    assert_eq!(
+        response.headers().get(header::CACHE_CONTROL).unwrap(),
+        "no-store"
+    );
+    assert!(
+        response
+            .headers()
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("aries-articles-")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+    assert_eq!(archive.len(), 2);
+    for (index, (expected_name, expected_body)) in [
+        ("first-batch-1.md", "# First batch"),
+        ("second-batch-2.md", "# Second batch"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut file = archive.by_index(index).unwrap();
+        assert_eq!(file.name().unwrap(), expected_name);
+        let mut markdown = String::new();
+        file.read_to_string(&mut markdown).unwrap();
+        assert!(markdown.contains(expected_body));
+    }
+}
+
+#[tokio::test]
+async fn export_articles_rejects_invalid_batches_and_missing_articles() {
+    let app = test_app(Role::Editor);
+    let empty = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": [] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(empty.status(), StatusCode::BAD_REQUEST);
+    assert!(response_body(empty).await.contains("EMPTY_ARTICLE_EXPORT"));
+
+    let too_many = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": (1..=101).collect::<Vec<i64>>() }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(too_many.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        response_body(too_many)
+            .await
+            .contains("ARTICLE_EXPORT_LIMIT_EXCEEDED")
+    );
+
+    let missing = app
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": [999] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn export_endpoints_require_authentication_and_manage_content_permission() {
+    let unauthenticated = test_app(Role::Editor)
+        .oneshot(
+            Request::builder()
+                .uri("/api/admin/articles/1/export")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(unauthenticated.status(), StatusCode::UNAUTHORIZED);
+
+    let moderator = test_app(Role::Moderator);
+    let single = moderator
+        .clone()
+        .oneshot(get_request("/api/admin/articles/1/export"))
+        .await
+        .unwrap();
+    assert_eq!(single.status(), StatusCode::FORBIDDEN);
+    let batch = moderator
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": [1] }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(batch.status(), StatusCode::FORBIDDEN);
+
+    let missing = test_app(Role::Editor)
+        .oneshot(get_request("/api/admin/articles/999/export"))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

@@ -9,6 +9,7 @@ import {
   ChevronsDownIcon,
   ChevronsUpIcon,
   EllipsisIcon,
+  FileDownIcon,
   FileTextIcon,
   FileUpIcon,
   GripVerticalIcon,
@@ -434,6 +435,41 @@ function openEditEditor(article: AdminArticle) {
   void router.push(`/articles/${article.id}`)
 }
 
+function exportArticle(article: AdminArticle) {
+  const link = document.createElement('a')
+  link.href = articlesApi.buildExportUrl(article.id)
+  link.download = ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  toast.success(`正在导出《${article.title}》…`)
+}
+
+async function exportSelectedArticles() {
+  if (batchBusy.value || !selectedArticles.value.length) return
+  batchBusy.value = true
+  const count = selectedArticles.value.length
+  try {
+    const archive = await articlesApi.exportBatch(
+      selectedArticles.value.map((article) => article.id),
+    )
+    const url = URL.createObjectURL(archive)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `aries-articles-${Date.now()}.zip`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+    selection.value = {}
+    toast.success(`已导出 ${count} 篇文章`)
+  } catch (requestError) {
+    toast.error(getApiError(requestError, '文章导出失败，请稍后重试'))
+  } finally {
+    batchBusy.value = false
+  }
+}
+
 function requestStatusChange(article: AdminArticle, command: ArticleStatusCommand) {
   operationError.value = ''
   pendingArticle.value = article
@@ -702,6 +738,10 @@ function authorText(article: AdminArticle) {
                       <PencilIcon />
                       编辑
                     </DropdownMenuItem>
+                    <DropdownMenuItem @click="exportArticle(row)">
+                      <FileDownIcon />
+                      导出 Markdown
+                    </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem v-if="row.status === 'draft' || row.status === 'scheduled'" @click="requestStatusChange(row, 'publish')">
                       <SendIcon />
@@ -739,6 +779,9 @@ function authorText(article: AdminArticle) {
         <CardFooter class="flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t px-4 py-3">
           <div v-if="selectedArticles.length" class="mr-auto flex flex-wrap items-center gap-2">
             <p class="text-xs font-medium">已选 {{ selectedArticles.length }} 篇</p>
+            <Button variant="outline" size="sm" :disabled="batchBusy" @click="exportSelectedArticles">
+              导出所选
+            </Button>
             <Button variant="outline" size="sm" :disabled="batchBusy" @click="batchChangeStatus('publish')">
               批量发布
             </Button>

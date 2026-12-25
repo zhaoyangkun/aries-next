@@ -1386,6 +1386,11 @@ fn split_front_matter(text: &str) -> (Option<&str>, &str) {
                 .strip_prefix("\r\n")
                 .or_else(|| after.strip_prefix('\n'))
                 .unwrap_or(after);
+            // Frontmatter 与正文之间允许有一个排版空行，不应成为正文内容。
+            let body = body
+                .strip_prefix("\r\n")
+                .or_else(|| body.strip_prefix('\n'))
+                .unwrap_or(body);
             // CRLF 文档中分隔行是 "\r\n---"，元数据末尾的 '\r' 要剥掉。
             let meta = rest[..end].strip_suffix('\r').unwrap_or(&rest[..end]);
             return (Some(meta), body);
@@ -1771,6 +1776,71 @@ mod tests {
                 .any(|w| w.contains("title missing"))
         );
         assert!(parse_import_file(2, "note.txt", b"x").is_err());
+    }
+
+    #[test]
+    fn exported_markdown_round_trips_through_import_parser() {
+        use aries_core::content::{Article, ArticleStatus, Category, CategoryKind, Tag};
+        use time::OffsetDateTime;
+
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let article = Article {
+            id: 7,
+            author_id: 1,
+            category_id: Some(3),
+            status: ArticleStatus::Draft,
+            slug: "round-trip".to_owned(),
+            title: "Rust: \"导出\" \\ 测试".to_owned(),
+            summary: "第一行\n第二行".to_owned(),
+            ai_brief: None,
+            cover_url: None,
+            markdown_source: "# 正文\n\n保留 **Markdown**。".to_owned(),
+            rendered_html: String::new(),
+            seo_keywords: Vec::new(),
+            tag_ids: vec![1, 2],
+            password_protected: false,
+            allow_comments: true,
+            is_pinned: false,
+            sort_order: 0,
+            version: 1,
+            visit_count: 0,
+            comment_count: 0,
+            scheduled_at: None,
+            published_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let category = Category {
+            id: 3,
+            parent_id: None,
+            kind: CategoryKind::Article,
+            name: "技术: Rust".to_owned(),
+            slug: "tech".to_owned(),
+            description: String::new(),
+        };
+        let tags = vec![
+            Tag {
+                id: 1,
+                name: "后端".to_owned(),
+                slug: "backend".to_owned(),
+            },
+            Tag {
+                id: 2,
+                name: "说\"明\"".to_owned(),
+                slug: "quote".to_owned(),
+            },
+        ];
+
+        let exported =
+            crate::http::article_markdown::build_article_markdown(&article, Some(&category), &tags);
+        let imported = parse_import_file(0, "round-trip.md", exported.as_bytes()).unwrap();
+
+        assert_eq!(imported.title, article.title);
+        assert_eq!(imported.slug, article.slug);
+        assert_eq!(imported.summary, "第一行 第二行");
+        assert_eq!(imported.category.as_deref(), Some("技术: Rust"));
+        assert_eq!(imported.tags, vec!["后端", "说\"明\""]);
+        assert_eq!(imported.markdown_source, "# 正文\n\n保留 **Markdown**。\n");
     }
 
     #[test]

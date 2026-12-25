@@ -1,5 +1,9 @@
-//! Admin 文章管理端点：CRUD、状态流转、修订历史、排序移动与 Markdown 导入预览。
-use std::str::FromStr;
+//! Admin 文章管理端点：CRUD、状态流转、修订历史、排序移动与 Markdown 导出。
+use std::{
+    collections::HashSet,
+    io::{Cursor, Write},
+    str::FromStr,
+};
 
 use aries_core::{
     auth::{AuditEvent, Permission},
@@ -11,12 +15,13 @@ use aries_core::{
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    http::StatusCode,
+    http::{HeaderValue, StatusCode, header},
+    response::{IntoResponse, Response},
     routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 
-use crate::state::AppState;
+use crate::{http::article_markdown, state::AppState};
 
 use super::{
     auth::{CurrentUser, hash_password},
@@ -26,16 +31,19 @@ use super::{
 
 const MAX_MARKDOWN_LENGTH: usize = 1_000_000;
 const MIN_ACCESS_PASSWORD_LENGTH: usize = 6;
+const MAX_ARTICLE_EXPORT_BATCH: usize = 100;
 
-/// 注册文章管理路由：CRUD、状态流转、修订、排序移动与 Markdown 导入（挂载在 `/api/admin` 下）。
+/// 注册文章管理路由：CRUD、状态流转、修订、排序移动与 Markdown 导出（挂载在 `/api/admin` 下）。
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/articles", get(list_articles).post(create_article))
         .route("/articles/preview", post(preview_article))
+        .route("/articles/export", post(export_articles))
         .route(
             "/articles/{id}",
             get(get_article).put(update_article).delete(delete_article),
         )
+        .route("/articles/{id}/export", get(export_article))
         .route("/articles/{id}/status", axum::routing::patch(change_status))
         .route("/articles/{id}/schedule", post(schedule_article))
         .route("/articles/{id}/unschedule", post(unschedule_article))
@@ -167,6 +175,12 @@ struct UpdateArticleRequest {
 struct PreviewArticleRequest {
     /// Markdown 原文，最长 1,000,000 字符。
     markdown_source: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct ExportArticlesRequest {
+    /// 待导出的文章 ID；去重后最多 100 篇，顺序即 ZIP 条目顺序。
+    article_ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -445,6 +459,168 @@ async fn get_article(
         .await?
         .ok_or(aries_core::content::ContentError::NotFound)?;
     Ok(Json(article.into()))
+}
+
+/// 导出单篇文章为带 YAML Frontmatter 的 Markdown 附件，支持所有管理端文章状态。
+#[utoipa::path(
+    get,
+    path = "/api/admin/articles/{id}/export",
+    tag = "Admin Articles",
+    operation_id = "exportArticle",
+    summary = "导出单篇 Markdown 文章",
+    description = "返回文章已保存的 YAML Frontmatter + Markdown 原文；支持草稿、定时、已发布、回收站及密码保护文章。",
+    security(("cookieAuth" = [])),
+    params(("id" = i64, Path, description = "文章 ID")),
+    responses(
+        (status = 200, description = "Markdown 附件", content_type = "text/markdown; charset=utf-8", body = String),
+        (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "无 content:manage 权限", body = crate::openapi::ErrorResponse),
+        (status = 404, description = "文章不存在（ARTICLE_NOT_FOUND）", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn export_article(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(article_id): Path<i64>,
+) -> Result<Response, ApiError> {
+    current.require(Permission::ManageContent)?;
+    let (file_name, markdown) = load_article_export(&state, article_id).await?;
+    let fallback = format!("article-{article_id}.md");
+    attachment_response(
+        markdown,
+        "text/markdown; charset=utf-8",
+        &file_name,
+        &fallback,
+    )
+}
+
+/// 将所选文章打包为 ZIP；任一篇文章缺失时整批失败，避免产生不完整的导出结果。
+#[utoipa::path(
+    post,
+    path = "/api/admin/articles/export",
+    tag = "Admin Articles",
+    operation_id = "exportArticles",
+    summary = "批量导出 Markdown 文章",
+    description = "将最多 100 篇文章的 YAML Frontmatter + Markdown 原文打包为 ZIP；重复 ID 自动去重，任一文章不存在则整批返回 404。",
+    security(("cookieAuth" = [])),
+    request_body(content = ExportArticlesRequest, content_type = "application/json"),
+    responses(
+        (status = 200, description = "包含 Markdown 文件的 ZIP 附件", content_type = "application/zip", body = String),
+        (status = 400, description = "未选择文章或超过 100 篇上限", body = crate::openapi::ErrorResponse),
+        (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "无 content:manage 权限", body = crate::openapi::ErrorResponse),
+        (status = 404, description = "批次中存在缺失文章（ARTICLE_NOT_FOUND）", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn export_articles(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    ApiJson(request): ApiJson<ExportArticlesRequest>,
+) -> Result<Response, ApiError> {
+    current.require(Permission::ManageContent)?;
+    if request.article_ids.is_empty() {
+        return Err(ApiError::bad_request(
+            "EMPTY_ARTICLE_EXPORT",
+            "At least one article must be selected",
+        ));
+    }
+    let mut seen = HashSet::with_capacity(request.article_ids.len());
+    let article_ids: Vec<i64> = request
+        .article_ids
+        .into_iter()
+        .filter(|article_id| seen.insert(*article_id))
+        .collect();
+    if article_ids.len() > MAX_ARTICLE_EXPORT_BATCH {
+        return Err(ApiError::bad_request(
+            "ARTICLE_EXPORT_LIMIT_EXCEEDED",
+            "At most 100 articles can be exported at once",
+        ));
+    }
+
+    let mut entries = Vec::with_capacity(article_ids.len());
+    for article_id in article_ids {
+        entries.push(load_article_export(&state, article_id).await?);
+    }
+    let archive = tokio::task::spawn_blocking(|| build_markdown_zip(entries))
+        .await
+        .map_err(ApiError::internal_logged)?
+        .map_err(ApiError::internal_logged)?;
+    let stamp = time::OffsetDateTime::now_utc().unix_timestamp();
+    let file_name = format!("aries-articles-{stamp}.zip");
+    attachment_response(archive, "application/zip", &file_name, &file_name)
+}
+
+/// 读取文章及其分类、标签，生成统一 Markdown 导出内容与唯一文件名。
+async fn load_article_export(
+    state: &AppState,
+    article_id: i64,
+) -> Result<(String, String), ApiError> {
+    let article = state
+        .content
+        .find_article(article_id)
+        .await?
+        .ok_or(ContentError::NotFound)?;
+    let category = match article.category_id {
+        Some(category_id) => state.content.find_category(category_id).await?,
+        None => None,
+    };
+    let tags = state.content.list_tags_of_article(article.id).await?;
+    let file_name = article_markdown::article_markdown_filename(&article);
+    let markdown = article_markdown::build_article_markdown(&article, category.as_ref(), &tags);
+    Ok((file_name, markdown))
+}
+
+/// 在阻塞线程中压缩 Markdown；文章 ID 已包含在文件名中，可避免同名条目覆盖。
+fn build_markdown_zip(entries: Vec<(String, String)>) -> Result<Vec<u8>, zip::result::ZipError> {
+    let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (file_name, markdown) in entries {
+        writer.start_file(file_name, options)?;
+        writer.write_all(markdown.as_bytes())?;
+    }
+    Ok(writer.finish()?.into_inner())
+}
+
+/// 构造禁止缓存的附件响应；ASCII fallback 保证下载头始终有效，UTF-8 名称经 RFC 5987 编码。
+fn attachment_response(
+    body: impl IntoResponse,
+    content_type: &'static str,
+    file_name: &str,
+    fallback: &str,
+) -> Result<Response, ApiError> {
+    let disposition = format!(
+        "attachment; filename=\"{fallback}\"; filename*=UTF-8''{}",
+        encode_rfc5987(file_name)
+    );
+    let disposition = HeaderValue::from_str(&disposition).map_err(ApiError::internal_logged)?;
+    let mut response = body.into_response();
+    response
+        .headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+        .headers_mut()
+        .insert(header::CONTENT_DISPOSITION, disposition);
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// 按 RFC 5987 attr-char 白名单编码 UTF-8 文件名字节。
+fn encode_rfc5987(value: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(char::from(byte));
+        } else {
+            encoded.push('%');
+            encoded.push(char::from(HEX[usize::from(byte >> 4)]));
+            encoded.push(char::from(HEX[usize::from(byte & 0x0f)]));
+        }
+    }
+    encoded
 }
 
 /// 创建文章：服务端渲染 Markdown、归一 slug/关键词、同步标签与媒体引用，写审计。

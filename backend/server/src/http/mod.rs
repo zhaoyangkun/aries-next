@@ -6,6 +6,7 @@
 pub mod admin_spa;
 pub mod ai;
 pub mod analytics;
+mod article_markdown;
 pub mod articles;
 pub mod audit;
 pub mod auth;

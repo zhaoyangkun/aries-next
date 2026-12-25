@@ -16,7 +16,7 @@
 
 ## 2. 当前进度概览
 
-- Backend：Bootstrap、Session、密码重置 Token 流程、文章发布与修订、媒体库（Local / S3）、Markdown 导入、评论与 Dashboard、Audit Log、页面 / 日志 / 图库 / 友链 / 导航、分组设置（appearance / email / integrations / ai）、AI 编辑器助手与评论 AI 风险标记均已实现；公开端点覆盖文章、分类、标签、归档、关键词搜索、站点信息及扩展内容。
+- Backend：Bootstrap、Session、密码重置 Token 流程、文章发布与修订、媒体库（Local / S3）、Markdown 导入与导出、评论与 Dashboard、Audit Log、页面 / 日志 / 图库 / 友链 / 导航、分组设置（appearance / email / integrations / ai）、AI 编辑器助手与评论 AI 风险标记均已实现；公开端点覆盖文章、分类、标签、归档、关键词搜索、站点信息及扩展内容。
 - AI 检索（相关文章推荐 + 站内 AI 问答）：已实现，默认关闭；开启方式见 §9。
 - Admin：文章、页面、日志、图库、友链、导航、分类、标签、媒体库、评论、审计日志、各组设置页面均已接入真实 API；文章编辑保留 Dialog 形态并内置 AI 助手。
 - Public Web：已接入 `/api/public`，页面覆盖首页、文章详情（含评论与访问密码）、分类、标签、归档、搜索、日志、图库、友链、自定义页面，并提供 `sitemap.xml`、`rss.xml`、`robots.txt`。
@@ -35,6 +35,7 @@
 | 文章安全 | 访问密码、是否允许评论 | 保留；只保存 Password Hash，公开访问经 `/api/public/articles/{slug}/access` 换取短期授权 | ✅ |
 | Markdown | Vditor、Markdown Source、Rendered HTML | 保留；Admin 仍用 Vditor，Backend 用 Comrak 统一 Render 与 Sanitize，前端只提交 Source | ✅ |
 | 文件导入 | 从 Markdown 文件批量导入文章 | 保留为可预览的 Import Job（`/api/admin/articles/imports`），确认后才发布 | ✅ |
+| 文件导出 | 导出文章正文与元数据 | 文章列表支持单篇 Markdown 下载与勾选批量 ZIP；YAML Frontmatter 包含标题、Slug、摘要、分类、标签和时间，可经现有导入流程回导为草稿 | ✅ |
 | 分类 | 文章、友链、图库三种分类，文章分类支持父子层级 | 同一物理表按 `kind` 隔离三套体系，`(kind, slug)` 唯一；文章分类保留父子层级 | ✅ |
 | 标签 | CRUD、文章多标签、文章数统计 | 保留；Count 由查询得出，不手工维护 | ✅ |
 | 评论 | 嵌套回复、审核、回收站、Markdown、邮件通知 | Built-in Comment 已实现：嵌套、`pending`/`approved`/`rejected`/`spam`/`recycled` 状态机、Backend 渲染、提交限流与重复提交防护、AI 风险标记（仅标记不自动处置）；邮件通知经 `comment_notification` Background Job 异步发送（根评论通知管理员、回复通知被回复者），投递审计落 `email_deliveries` | ✅ |

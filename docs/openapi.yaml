@@ -498,6 +498,52 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/articles/export:
+    post:
+      tags:
+      - Admin Articles
+      summary: 批量导出 Markdown 文章
+      description: 将最多 100 篇文章的 YAML Frontmatter + Markdown 原文打包为 ZIP；重复 ID 自动去重，任一文章不存在则整批返回 404。
+      operationId: exportArticles
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportArticlesRequest'
+        required: true
+      responses:
+        '200':
+          description: 包含 Markdown 文件的 ZIP 附件
+          content:
+            application/zip:
+              schema:
+                type: string
+        '400':
+          description: 未选择文章或超过 100 篇上限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无 content:manage 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 批次中存在缺失文章（ARTICLE_NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/articles/imports:
     post:
       tags:
@@ -759,6 +805,48 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '409':
           description: 文章非 recycled 状态（ARTICLE_NOT_RECYCLED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/articles/{id}/export:
+    get:
+      tags:
+      - Admin Articles
+      summary: 导出单篇 Markdown 文章
+      description: 返回文章已保存的 YAML Frontmatter + Markdown 原文；支持草稿、定时、已发布、回收站及密码保护文章。
+      operationId: exportArticle
+      parameters:
+      - name: id
+        in: path
+        description: 文章 ID
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: Markdown 附件
+          content:
+            text/markdown; charset=utf-8:
+              schema:
+                type: string
+        '401':
+          description: 未认证
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: 无 content:manage 权限
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: 文章不存在（ARTICLE_NOT_FOUND）
           content:
             application/json:
               schema:
@@ -9201,6 +9289,17 @@ components:
       properties:
         error:
           $ref: '#/components/schemas/ErrorBody'
+    ExportArticlesRequest:
+      type: object
+      required:
+      - article_ids
+      properties:
+        article_ids:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: 待导出的文章 ID；去重后最多 100 篇，顺序即 ZIP 条目顺序。
     FailedJobResponse:
       type: object
       title: FailedJob

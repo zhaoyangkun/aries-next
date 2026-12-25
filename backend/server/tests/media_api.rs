@@ -2,9 +2,12 @@
 
 mod common;
 
+use std::io::Read;
+
 use anyhow::{Context, ensure};
 use axum::http::{StatusCode, header};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use http_body_util::BodyExt as _;
 
 use common::{MEDIA_PUBLIC_BASE_URL, MultipartFile, TestApp, maybe_app};
 
@@ -748,6 +751,168 @@ async fn markdown_import_preview_conflict_and_commit_strategies() -> anyhow::Res
     );
 
     app.cleanup().await
+}
+
+#[tokio::test]
+async fn markdown_export_and_reimport_round_trip_with_real_database() -> anyhow::Result<()> {
+    let Some(app) = maybe_app().await? else {
+        return Ok(());
+    };
+    let scenario = markdown_export_and_reimport_scenario(&app).await;
+    let cleanup = app.cleanup().await;
+    scenario?;
+    cleanup
+}
+
+async fn markdown_export_and_reimport_scenario(app: &TestApp) -> anyhow::Result<()> {
+    let cookie = app.bootstrap_owner().await?;
+    let category = app
+        .admin_post(
+            "/api/admin/categories",
+            serde_json::json!({ "name": "技术: Rust" }),
+            Some(&cookie),
+        )
+        .await?;
+    ensure!(category.status == StatusCode::CREATED, "{}", category.body);
+    let category_id = category.body["id"].as_i64().context("category id")?;
+    let tag = app
+        .admin_post(
+            "/api/admin/tags",
+            serde_json::json!({ "name": "导出" }),
+            Some(&cookie),
+        )
+        .await?;
+    ensure!(tag.status == StatusCode::CREATED, "{}", tag.body);
+    let tag_id = tag.body["id"].as_i64().context("tag id")?;
+
+    let draft = app
+        .admin_post(
+            "/api/admin/articles",
+            serde_json::json!({
+                "title": "中文 导出",
+                "summary": "含 \"引号\"",
+                "markdown_source": "# 正文\n\n保留 **Markdown**。",
+                "category_id": category_id,
+                "tag_ids": [tag_id],
+                "access_password": "secret123"
+            }),
+            Some(&cookie),
+        )
+        .await?;
+    ensure!(draft.status == StatusCode::CREATED, "{}", draft.body);
+    let draft_id = draft.body["id"].as_i64().context("draft id")?;
+    let published = app
+        .admin_post(
+            "/api/admin/articles",
+            serde_json::json!({
+                "title": "Published Export",
+                "slug": "published-export",
+                "markdown_source": "# Public body"
+            }),
+            Some(&cookie),
+        )
+        .await?;
+    ensure!(
+        published.status == StatusCode::CREATED,
+        "{}",
+        published.body
+    );
+    let published_id = published.body["id"].as_i64().context("published id")?;
+    let publish = app
+        .admin_patch(
+            &format!("/api/admin/articles/{published_id}/status"),
+            serde_json::json!({
+                "command": "publish",
+                "expected_version": published.body["version"]
+            }),
+            &cookie,
+        )
+        .await?;
+    ensure!(publish.status == StatusCode::OK, "{}", publish.body);
+
+    let (status, headers, body) = app
+        .admin_get_streaming(&format!("/api/admin/articles/{draft_id}/export"), &cookie)
+        .await?;
+    ensure!(status == StatusCode::OK);
+    ensure!(headers[header::CONTENT_TYPE] == "text/markdown; charset=utf-8");
+    ensure!(headers[header::CACHE_CONTROL] == "no-store");
+    ensure!(
+        headers[header::CONTENT_DISPOSITION]
+            .to_str()?
+            .contains("filename*=UTF-8''")
+    );
+    let exported = body.collect().await?.to_bytes().to_vec();
+    let exported_text = std::str::from_utf8(&exported)?;
+    ensure!(exported_text.contains("title: \"中文 导出\""));
+    ensure!(exported_text.contains("category: \"技术: Rust\""));
+    ensure!(exported_text.contains("tags: [\"导出\"]"));
+    ensure!(!exported_text.contains("secret123"));
+
+    let (status, _, archive_bytes) = app
+        .admin_post_raw(
+            "/api/admin/articles/export",
+            serde_json::json!({ "article_ids": [draft_id, published_id, draft_id] }),
+            &cookie,
+        )
+        .await?;
+    ensure!(status == StatusCode::OK);
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive_bytes))?;
+    ensure!(archive.len() == 2);
+    let mut archived_names = Vec::new();
+    for index in 0..archive.len() {
+        let mut file = archive.by_index(index)?;
+        archived_names.push(file.name()?.into_owned());
+        let mut markdown = String::new();
+        file.read_to_string(&mut markdown)?;
+        ensure!(markdown.contains("---\n"));
+    }
+    ensure!(archived_names.iter().any(|name| name.contains("中文-导出")));
+    ensure!(archived_names.contains(&format!("published-export-{published_id}.md")));
+
+    let public = app
+        .get_raw("/api/public/articles/published-export/markdown")
+        .await?;
+    ensure!(public.0 == StatusCode::OK);
+    let public_text = std::str::from_utf8(&public.2)?;
+    ensure!(public_text.contains("title: \"Published Export\""));
+    ensure!(public_text.ends_with("# Public body\n"));
+
+    let import = app
+        .admin_post_multipart(
+            "/api/admin/articles/imports",
+            vec![multipart_file("exported.md", "text/markdown", exported)],
+            &cookie,
+        )
+        .await?;
+    ensure!(import.status == StatusCode::CREATED, "{}", import.body);
+    ensure!(import.body["items"][0]["title"] == "中文 导出");
+    ensure!(import.body["items"][0]["summary"] == "含 \"引号\"");
+    ensure!(import.body["items"][0]["category"] == "技术: Rust");
+    ensure!(import.body["items"][0]["tags"][0] == "导出");
+    ensure!(import.body["items"][0]["slug_conflict"] == true);
+    let job_id = import.body["job_id"].as_i64().context("job id")?;
+    let commit = app
+        .admin_post(
+            &format!("/api/admin/imports/{job_id}/commit"),
+            serde_json::json!({ "items": [{ "index": 0, "strategy": "rename" }] }),
+            Some(&cookie),
+        )
+        .await?;
+    ensure!(commit.status == StatusCode::OK, "{}", commit.body);
+    let imported_id = commit.body["created"][0]["id"]
+        .as_i64()
+        .context("imported id")?;
+    let imported = app
+        .admin_get(&format!("/api/admin/articles/{imported_id}"), &cookie)
+        .await?;
+    ensure!(imported.status == StatusCode::OK);
+    ensure!(imported.body["status"] == "draft");
+    ensure!(
+        imported.body["markdown_source"]
+            .as_str()
+            .is_some_and(|body| body == "# 正文\n\n保留 **Markdown**。\n")
+    );
+    Ok(())
 }
 
 #[tokio::test]

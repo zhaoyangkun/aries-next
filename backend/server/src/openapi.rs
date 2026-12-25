@@ -30,6 +30,8 @@ use utoipa::{Modify, OpenApi};
         crate::http::articles::list_articles,
         crate::http::articles::create_article,
         crate::http::articles::get_article,
+        crate::http::articles::export_article,
+        crate::http::articles::export_articles,
         crate::http::articles::update_article,
         crate::http::articles::change_status,
         crate::http::articles::schedule_article,

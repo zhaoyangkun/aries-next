@@ -9,16 +9,11 @@ import type {
 import { api } from '@/shared/api/client'
 
 // Response DTO 直接派生自 @aries/api-client（由 docs/openapi.yaml 生成），避免与 Backend 漂移。
-// ai_brief 为 Backend 新增字段，api-client 尚未重新生成，先以交叉类型局部扩展，待重新生成后移除。
 export type { ArticleStatusCommand }
 export type ArticleStatus = 'draft' | 'scheduled' | 'published' | 'recycled'
 export type ArticleCategory = ArticleCategoryResponse
 export type ArticleTag = ArticleTagResponse
-export type AdminArticle = Omit<ArticleResponse, 'status'> & {
-  status: ArticleStatus
-  ai_brief?: string | null
-  scheduled_at?: string | null
-}
+export type AdminArticle = Omit<ArticleResponse, 'status'> & { status: ArticleStatus }
 export type ArticlePage = Omit<ArticlePageResponse, 'items'> & { items: AdminArticle[] }
 export type ArticleRevision = ArticleRevisionResponse
 
@@ -80,6 +75,21 @@ export const articlesApi = {
   /** 新建文章；payload 的三态语义见 CreateArticlePayload。 */
   async create(payload: CreateArticlePayload) {
     const { data } = await api.post<AdminArticle>('/api/admin/articles', payload)
+    return data
+  },
+
+  /** 构造单篇文章的 Markdown 附件下载地址。 */
+  buildExportUrl(articleId: number) {
+    return `/api/admin/articles/${articleId}/export`
+  },
+
+  /** 将所选文章导出为 ZIP Blob；服务端限制每批最多 100 篇。 */
+  async exportBatch(articleIds: number[]) {
+    const { data } = await api.post<Blob>(
+      '/api/admin/articles/export',
+      { article_ids: articleIds },
+      { responseType: 'blob' },
+    )
     return data
   },
 

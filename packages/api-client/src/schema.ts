@@ -185,6 +185,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/articles/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批量导出 Markdown 文章
+         * @description 将最多 100 篇文章的 YAML Frontmatter + Markdown 原文打包为 ZIP；重复 ID 自动去重，任一文章不存在则整批返回 404。
+         */
+        post: operations["exportArticles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/articles/imports": {
         parameters: {
             query?: never;
@@ -268,6 +288,26 @@ export interface paths {
          * @description 物理删除文章及其 Revision 与 Tag 关联；仅 `recycled` 状态允许删除，否则返回 409 `ARTICLE_NOT_RECYCLED`。
          */
         delete: operations["deleteArticle"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/articles/{id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导出单篇 Markdown 文章
+         * @description 返回文章已保存的 YAML Frontmatter + Markdown 原文；支持草稿、定时、已发布、回收站及密码保护文章。
+         */
+        get: operations["exportArticle"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3602,6 +3642,10 @@ export interface components {
         ErrorResponse: {
             error: components["schemas"]["ErrorBody"];
         };
+        ExportArticlesRequest: {
+            /** @description 待导出的文章 ID；去重后最多 100 篇，顺序即 ZIP 条目顺序。 */
+            article_ids: number[];
+        };
         /**
          * FailedJob
          * @description 最近失败的后台任务（status = failed）。
@@ -6241,6 +6285,66 @@ export interface operations {
             };
         };
     };
+    exportArticles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportArticlesRequest"];
+            };
+        };
+        responses: {
+            /** @description 包含 Markdown 文件的 ZIP 附件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            /** @description 未选择文章或超过 100 篇上限 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 content:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 批次中存在缺失文章（ARTICLE_NOT_FOUND） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     importMarkdown: {
         parameters: {
             query?: never;
@@ -6572,6 +6676,56 @@ export interface operations {
             };
             /** @description 文章非 recycled 状态（ARTICLE_NOT_RECYCLED） */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportArticle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 文章 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Markdown 附件 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown; charset=utf-8": string;
+                };
+            };
+            /** @description 未认证 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 content:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 文章不存在（ARTICLE_NOT_FOUND） */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

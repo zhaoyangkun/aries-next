@@ -16,6 +16,7 @@ use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 
+use crate::http::article_markdown::build_article_markdown;
 use crate::http::error::ApiError;
 use crate::http::extract::ApiJson;
 use crate::security::secrets_equal;
@@ -700,38 +701,7 @@ async fn get_public_article_markdown(
         None => None,
     };
     let tags = state.content.list_tags_of_article(article.id).await?;
-    let published = article
-        .published_at
-        .and_then(|dt| {
-            dt.format(&time::format_description::well_known::Rfc3339)
-                .ok()
-        })
-        .unwrap_or_default();
-    let updated = article
-        .updated_at
-        .format(&time::format_description::well_known::Rfc3339)
-        .unwrap_or_default();
-    let mut frontmatter = String::from("---\n");
-    frontmatter.push_str(&format!("title: {}\n", yaml_escape(&article.title)));
-    frontmatter.push_str(&format!("slug: {}\n", yaml_escape(&article.slug)));
-    if !article.summary.trim().is_empty() {
-        frontmatter.push_str(&format!("summary: {}\n", yaml_escape(&article.summary)));
-    }
-    if let Some(category) = category {
-        frontmatter.push_str(&format!("category: {}\n", yaml_escape(&category.name)));
-    }
-    if !tags.is_empty() {
-        let formatted_tags: Vec<String> = tags.iter().map(|tag| yaml_escape(&tag.name)).collect();
-        frontmatter.push_str(&format!("tags: [{}]\n", formatted_tags.join(", ")));
-    }
-    if !published.is_empty() {
-        frontmatter.push_str(&format!("published_at: {published}\n"));
-    }
-    if !updated.is_empty() {
-        frontmatter.push_str(&format!("updated_at: {updated}\n"));
-    }
-    frontmatter.push_str("---\n\n");
-    let body = format!("{frontmatter}{}\n", article.markdown_source.trim_end());
+    let body = build_article_markdown(&article, category.as_ref(), &tags);
     Ok((
         [
             (header::CONTENT_TYPE, "text/markdown; charset=utf-8"),
@@ -740,16 +710,6 @@ async fn get_public_article_markdown(
         body,
     )
         .into_response())
-}
-
-/// 轻量 YAML 双引号转义（保证 Frontmatter 标题/摘要含冒号或引号时仍可合法解析）。
-fn yaml_escape(value: &str) -> String {
-    let escaped = value
-        .replace('\\', "\\\\")
-        .replace('"', "\\\"")
-        .replace('\n', " ")
-        .replace('\r', "");
-    format!("\"{escaped}\"")
 }
 
 /// 草稿临时预览响应（不含 `markdown_source`、`author_id`、访问密码哈希）。

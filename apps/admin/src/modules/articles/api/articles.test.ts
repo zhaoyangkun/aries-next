@@ -84,6 +84,22 @@ describe('articlesApi', () => {
     })
   })
 
+  it('builds a single-article Markdown export URL', () => {
+    expect(articlesApi.buildExportUrl(7)).toBe('/api/admin/articles/7/export')
+  })
+
+  it('exports selected articles as a ZIP blob', async () => {
+    const archive = new Blob(['zip'])
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: archive })
+
+    await expect(articlesApi.exportBatch([2, 1])).resolves.toBe(archive)
+    expect(post).toHaveBeenCalledWith(
+      '/api/admin/articles/export',
+      { article_ids: [2, 1] },
+      { responseType: 'blob' },
+    )
+  })
+
   it('loads and updates an existing draft by id and version', async () => {
     const get = vi.spyOn(api, 'get').mockResolvedValue({ data: article })
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { ...article, version: 2 } })
