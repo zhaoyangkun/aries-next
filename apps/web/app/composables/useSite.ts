@@ -10,6 +10,7 @@ const FALLBACK_SITE: PublicSite = {
   favicon_url: null,
   color_scheme: null,
   list_density: null,
+  code_theme: null,
   icp_text: '',
   police_text: '',
   default_cover_url: '',

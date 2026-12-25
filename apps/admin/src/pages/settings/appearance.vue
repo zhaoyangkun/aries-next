@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 外观设置页：Logo/Favicon/配色方案/列表密度。 */
+/** 外观设置页：Logo/Favicon/配色方案/列表密度/Markdown 代码高亮主题。 */
 import { LoaderCircleIcon } from '@lucide/vue'
 import ContentLayout from '@/components/custom-theme/content-layout.vue'
 import CustomColor from '@/components/custom-theme/custom-color.vue'
@@ -20,6 +20,7 @@ import { useSessionStore } from '@/modules/auth/stores/session'
 import {
   settingsGroupApi,
   type AppearanceSettings,
+  type CodeHighlightTheme,
   type ColorSchemePreference,
   type ListDensity,
 } from '@/modules/settings/api/settings'
@@ -32,13 +33,79 @@ const session = useSessionStore()
 // 站点外观影响公开站，仅 settings:manage（owner）可读写；管理界面偏好对所有用户开放。
 const canManageSiteAppearance = computed(() => session.hasPermission('settings:manage'))
 
-// 站点外观表单：null 表示沿用公开站默认（跟随系统/舒适密度）。
+interface CodeThemePreview {
+  label: string
+  pairHint: string
+  light: { bg: string, accent: string, secondary: string }
+  dark: { bg: string, accent: string, secondary: string }
+}
+
+// 色板色值与各 Shiki 主题的实际 editor.background 与代表强调色一致，仅用于设置页即时预览。
+const CODE_THEME_OPTIONS: Record<CodeHighlightTheme, CodeThemePreview> = {
+  github: {
+    label: 'GitHub（经典默认）',
+    pairHint: 'github-light / github-dark',
+    light: { bg: '#ffffff', accent: '#0969da', secondary: '#116329' },
+    dark: { bg: '#24292e', accent: '#58a6ff', secondary: '#7ee787' },
+  },
+  vitesse: {
+    label: 'Vitesse（低饱和柔和）',
+    pairHint: 'vitesse-light / vitesse-dark',
+    light: { bg: '#ffffff', accent: '#1c6b48', secondary: '#b07d48' },
+    dark: { bg: '#121212', accent: '#4fc1ff', secondary: '#c98a7d' },
+  },
+  atom: {
+    label: 'Atom One',
+    pairHint: 'one-light / one-dark-pro',
+    light: { bg: '#fafafa', accent: '#a626a4', secondary: '#50a14f' },
+    dark: { bg: '#282c34', accent: '#c678dd', secondary: '#98c379' },
+  },
+  catppuccin: {
+    label: 'Catppuccin（柔和粉彩）',
+    pairHint: 'catppuccin-latte / catppuccin-mocha',
+    light: { bg: '#eff1f5', accent: '#8839ef', secondary: '#40a02b' },
+    dark: { bg: '#1e1e2e', accent: '#cba6f7', secondary: '#a6e3a1' },
+  },
+  solarized: {
+    label: 'Solarized（护眼经典）',
+    pairHint: 'solarized-light / solarized-dark',
+    light: { bg: '#fdf6e3', accent: '#268bd2', secondary: '#859900' },
+    dark: { bg: '#002b36', accent: '#2aa198', secondary: '#b58900' },
+  },
+  rose_pine: {
+    label: 'Rosé Pine（暖粉自然）',
+    pairHint: 'rose-pine-dawn / rose-pine',
+    light: { bg: '#faf4ed', accent: '#d7827e', secondary: '#286983' },
+    dark: { bg: '#191724', accent: '#ebbcba', secondary: '#9ccfd8' },
+  },
+  ayu: {
+    label: 'Ayu（明亮干净）',
+    pairHint: 'ayu-light / ayu-dark',
+    light: { bg: '#fcfcfc', accent: '#f07178', secondary: '#86b300' },
+    dark: { bg: '#10141c', accent: '#e6b450', secondary: '#c2d94c' },
+  },
+  material: {
+    label: 'Material Ocean',
+    pairHint: 'material-theme-lighter / material-theme-ocean',
+    light: { bg: '#fafafa', accent: '#39adb5', secondary: '#91b859' },
+    dark: { bg: '#0f111a', accent: '#82aaff', secondary: '#c3e88d' },
+  },
+}
+
+const codeThemeSelectOptions = (Object.keys(CODE_THEME_OPTIONS) as CodeHighlightTheme[])
+  .map(value => ({ value, label: CODE_THEME_OPTIONS[value].label }))
+
+// 站点外观表单：null 表示沿用公开站默认（跟随系统/舒适密度/默认代码高亮配对）。
 const siteForm = reactive({
   logo_url: '',
   favicon_url: '',
   color_scheme: '' as '' | ColorSchemePreference,
   list_density: '' as '' | ListDensity,
+  code_theme: '' as '' | CodeHighlightTheme,
 })
+const selectedCodeThemePreview = computed(
+  () => CODE_THEME_OPTIONS[siteForm.code_theme || 'github'],
+)
 const siteVersion = ref(0)
 const siteLoading = ref(true)
 const siteSaving = ref(false)
@@ -55,6 +122,7 @@ onMounted(async () => {
     siteForm.favicon_url = record.settings.favicon_url ?? ''
     siteForm.color_scheme = record.settings.color_scheme ?? ''
     siteForm.list_density = record.settings.list_density ?? ''
+    siteForm.code_theme = record.settings.code_theme ?? ''
   }
   catch (requestError) {
     toast.error(getApiError(requestError, '站点外观加载失败'))
@@ -72,6 +140,7 @@ async function saveSiteAppearance() {
       favicon_url: siteForm.favicon_url.trim() || null,
       color_scheme: siteForm.color_scheme || null,
       list_density: siteForm.list_density || null,
+      code_theme: siteForm.code_theme || null,
     }
     const record = await settingsGroupApi.updateAppearance(siteVersion.value, settings)
     siteVersion.value = record.version
@@ -93,7 +162,7 @@ async function saveSiteAppearance() {
         <form class="contents" novalidate @submit.prevent="saveSiteAppearance">
           <CardHeader>
             <CardTitle class="text-base">站点外观</CardTitle>
-            <CardDescription>公开站的 Logo、Favicon 与默认展示偏好，保存后立即生效。</CardDescription>
+            <CardDescription>公开站的 Logo、Favicon、列表密度与 Markdown 代码高亮主题，保存后立即生效。</CardDescription>
           </CardHeader>
           <CardContent v-if="siteLoading" class="grid max-w-2xl gap-5" role="status" aria-label="正在加载站点外观">
             <Skeleton v-for="index in 2" :key="index" class="h-10 w-full rounded-md" />
@@ -160,6 +229,52 @@ async function saveSiteAppearance() {
                     <SelectItem value="compact">紧凑</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+            </div>
+
+            <div class="grid items-start gap-4 rounded-lg border border-border/70 bg-muted/20 p-4 sm:grid-cols-[1fr_auto]">
+              <div class="space-y-2">
+                <label for="appearance-code-theme" class="text-sm font-medium leading-none">Markdown 代码高亮主题</label>
+                <Select
+                  :model-value="siteForm.code_theme || '__default__'"
+                  :disabled="siteLoading || siteSaving"
+                  @update:model-value="(val) => { siteForm.code_theme = (val === '__default__' ? '' : String(val ?? '')) as '' | CodeHighlightTheme }"
+                >
+                  <SelectTrigger id="appearance-code-theme" class="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__default__">站点默认（GitHub 配对）</SelectItem>
+                    <SelectItem
+                      v-for="option in codeThemeSelectOptions"
+                      :key="option.value"
+                      :value="option.value"
+                    >
+                      {{ option.label }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <p class="text-xs leading-relaxed text-muted-foreground">
+                  作用于文章、页面、日志和评论的代码块；亮/暗模式切换时自动使用对应子主题，保存后公开站刷新即生效。
+                </p>
+              </div>
+
+              <div class="grid w-full gap-2 sm:w-52" aria-label="代码高亮主题配色预览">
+                <div
+                  v-for="mode in (['light', 'dark'] as const)"
+                  :key="mode"
+                  class="rounded-md border border-border/60 px-3 py-2 shadow-2xs"
+                  :style="{ backgroundColor: selectedCodeThemePreview[mode].bg }"
+                >
+                  <div class="mb-1.5 flex items-center justify-between text-[10px] font-medium" :style="{ color: selectedCodeThemePreview[mode].secondary }">
+                    <span>{{ mode === 'light' ? '亮色预览' : '暗色预览' }}</span>
+                    <span class="font-mono opacity-80">{{ selectedCodeThemePreview.pairHint.split(' / ')[mode === 'light' ? 0 : 1] }}</span>
+                  </div>
+                  <div class="space-y-1">
+                    <div class="h-1.5 rounded-full" :style="{ width: '78%', backgroundColor: selectedCodeThemePreview[mode].accent, opacity: 0.85 }" />
+                    <div class="h-1.5 rounded-full" :style="{ width: '54%', backgroundColor: selectedCodeThemePreview[mode].secondary, opacity: 0.75 }" />
+                  </div>
+                </div>
               </div>
             </div>
           </CardContent>

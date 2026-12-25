@@ -1198,7 +1198,7 @@
   --code-lang-bg: rgb(255 255 255 / 0.06);
 }
 
-/* 代码块在亮/暗两套主题下自适应 Shiki 双主题变量（github-light / github-dark） */
+/* 代码块在亮/暗两套主题下自适应 Shiki 双主题变量（亮/暗主题名由外观设置 code_theme 决定） */
 .article-content pre {
   @apply my-6 overflow-x-auto rounded-xl p-4 text-sm leading-relaxed;
   border: 1px solid var(--code-border);
@@ -1222,9 +1222,37 @@
   color: var(--shiki-light);
 }
 
+.article-content pre.shiki {
+  background: var(--shiki-light-bg, var(--code-bg));
+}
+
+.dark .article-content pre.shiki {
+  background: var(--shiki-dark-bg, var(--code-bg));
+}
+
 .dark .article-content pre.shiki,
 .dark .article-content pre.shiki span {
   color: var(--shiki-dark);
+}
+
+/* 主题感知代码窗口：Shiki 主题背景/前景变量由 HighlightedContent 透传到窗口节点，
+   顶栏、边框与行号色基于主题前景色按比例调和，保证不同高亮主题下视觉统一 */
+.article-content .code-window[data-shiki-themed] {
+  --code-bg: var(--shiki-light-bg, #f8fafc);
+  --code-header-bg: color-mix(in oklab, var(--shiki-light-bg, #f8fafc) 93%, var(--shiki-light, #24292e));
+  --code-fg: var(--shiki-light, #24292e);
+  --code-border: color-mix(in oklab, var(--shiki-light, #24292e) 18%, transparent);
+  --code-divider: color-mix(in oklab, var(--shiki-light, #24292e) 13%, transparent);
+  --code-muted: color-mix(in oklab, var(--shiki-light, #24292e) 58%, transparent);
+}
+
+.dark .article-content .code-window[data-shiki-themed] {
+  --code-bg: var(--shiki-dark-bg, #16181d);
+  --code-header-bg: color-mix(in oklab, var(--shiki-dark-bg, #16181d) 92%, var(--shiki-dark, #f5f5f5));
+  --code-fg: var(--shiki-dark, #f5f5f5);
+  --code-border: color-mix(in oklab, var(--shiki-dark, #f5f5f5) 16%, transparent);
+  --code-divider: color-mix(in oklab, var(--shiki-dark, #f5f5f5) 11%, transparent);
+  --code-muted: color-mix(in oklab, var(--shiki-dark, #f5f5f5) 58%, transparent);
 }
 
 /* KaTeX 展示公式：居中、横向溢出可滚动、字号略大于正文 */
@@ -1302,7 +1330,8 @@
   @apply border-destructive/35 bg-destructive/10 text-destructive;
 }
 
-.article-content .code-window pre {
+.article-content .code-window pre,
+.article-content .code-window pre.shiki {
   @apply my-0 rounded-none border-0 bg-transparent px-0 py-3.5;
 }
 

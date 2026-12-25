@@ -77,6 +77,8 @@ struct PublicSiteResponse {
     color_scheme: Option<String>,
     /// 默认列表密度：`comfortable` / `compact`。
     list_density: Option<String>,
+    /// Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。
+    code_theme: Option<String>,
     icp_text: String,
     police_text: String,
     default_cover_url: String,
@@ -231,6 +233,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             favicon_url,
             color_scheme,
             list_density,
+            code_theme: appearance.code_theme.map(|theme| theme.as_str().to_owned()),
             icp_text: settings.icp_text,
             police_text: settings.police_text,
             default_cover_url: settings.default_cover_url,

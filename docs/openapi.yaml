@@ -11567,6 +11567,11 @@ components:
           - $ref: '#/components/schemas/PublicCaptchaConfig'
             description: 人机验证公开配置（未启用时为 null，不含任何 Secret）。
           - type: 'null'
+        code_theme:
+          type:
+          - string
+          - 'null'
+          description: Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。
         color_scheme:
           type:
           - string

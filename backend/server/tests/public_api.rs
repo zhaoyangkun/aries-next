@@ -103,6 +103,7 @@ async fn site_scenario(app: &TestApp) -> anyhow::Result<()> {
         keys == [
             "analytics",
             "captcha",
+            "code_theme",
             "color_scheme",
             "comment_policy",
             "created_at",

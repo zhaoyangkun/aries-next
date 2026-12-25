@@ -4860,6 +4860,8 @@ export interface components {
         PublicSiteResponse: {
             analytics?: components["schemas"]["PublicAnalyticsConfig"] | null;
             captcha?: components["schemas"]["PublicCaptchaConfig"] | null;
+            /** @description Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。 */
+            code_theme?: string | null;
             /** @description 默认颜色模式偏好：`system` / `light` / `dark`。 */
             color_scheme?: string | null;
             /** @description 站点评论策略：`closed` / `moderated` / `auto_approve`（展示端据此控制评论区显示与审核提示）。 */

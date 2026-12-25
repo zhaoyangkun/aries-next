@@ -72,6 +72,37 @@ pub enum ListDensity {
     Compact,
 }
 
+/// Markdown 代码块高亮主题配对（每个枚举值对应一组固定的 Shiki 亮色 + 暗色主题）。
+/// 枚举键由后端白名单约束，前端按白名单映射到具体 Shiki 主题模块，避免任意模块路径加载。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CodeHighlightTheme {
+    Github,
+    Vitesse,
+    Atom,
+    Catppuccin,
+    Solarized,
+    RosePine,
+    Ayu,
+    Material,
+}
+
+impl CodeHighlightTheme {
+    /// 返回主题配对的小写字符串标识，与前端映射表键一致。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Github => "github",
+            Self::Vitesse => "vitesse",
+            Self::Atom => "atom",
+            Self::Catppuccin => "catppuccin",
+            Self::Solarized => "solarized",
+            Self::RosePine => "rose_pine",
+            Self::Ayu => "ayu",
+            Self::Material => "material",
+        }
+    }
+}
+
 /// 外观设置：只存结构化字段，禁止任意 Script/head_content 注入（Phase 06 §6）。
 /// `#[serde(default)]` 允许 jsonb 中缺省字段，便于增量演进。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +112,7 @@ pub struct AppearanceSettings {
     pub favicon_url: Option<String>,
     pub color_scheme: Option<ColorSchemePreference>,
     pub list_density: Option<ListDensity>,
+    pub code_theme: Option<CodeHighlightTheme>,
 }
 
 /// 邮件设置：`smtp_password` 为 write-only secret——
@@ -419,6 +451,36 @@ mod tests {
         assert_eq!(settings.color_scheme, Some(ColorSchemePreference::Dark));
         assert_eq!(settings.list_density, Some(ListDensity::Compact));
         assert_eq!(settings.logo_url, None);
+        assert_eq!(settings.code_theme, None);
+    }
+
+    #[test]
+    fn code_highlight_theme_whitelists_pairs() {
+        let settings: AppearanceSettings =
+            serde_json::from_str(r#"{"code_theme": "rose_pine"}"#).unwrap();
+        assert_eq!(settings.code_theme, Some(CodeHighlightTheme::RosePine));
+        assert_eq!(
+            settings.code_theme.map(CodeHighlightTheme::as_str),
+            Some("rose_pine")
+        );
+
+        for theme in [
+            CodeHighlightTheme::Github,
+            CodeHighlightTheme::Vitesse,
+            CodeHighlightTheme::Atom,
+            CodeHighlightTheme::Catppuccin,
+            CodeHighlightTheme::Solarized,
+            CodeHighlightTheme::RosePine,
+            CodeHighlightTheme::Ayu,
+            CodeHighlightTheme::Material,
+        ] {
+            let json = serde_json::to_string(&theme).unwrap();
+            let decoded: CodeHighlightTheme = serde_json::from_str(&json).unwrap();
+            assert_eq!(decoded, theme);
+            assert_eq!(format!("\"{}\"", theme.as_str()), json);
+        }
+
+        assert!(serde_json::from_str::<CodeHighlightTheme>(r#""custom-css""#).is_err());
     }
 
     #[test]

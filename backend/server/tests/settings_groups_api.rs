@@ -191,6 +191,23 @@ async fn settings_email_secret_and_optimistic_lock() -> anyhow::Result<()> {
         );
         ensure!(invalid.body["error"]["code"] == "INVALID_SETTING_PAYLOAD");
 
+        let invalid_theme = app
+            .admin_put(
+                "/api/admin/settings/appearance",
+                serde_json::json!({
+                    "expected_version": 1,
+                    "settings": { "code_theme": "custom-css" }
+                }),
+                &owner_cookie,
+            )
+            .await?;
+        ensure!(
+            invalid_theme.status == StatusCode::BAD_REQUEST,
+            "{}",
+            invalid_theme.body
+        );
+        ensure!(invalid_theme.body["error"]["code"] == "INVALID_SETTING_PAYLOAD");
+
         // appearance 正常读写。
         let appearance = app
             .admin_put(
@@ -200,7 +217,8 @@ async fn settings_email_secret_and_optimistic_lock() -> anyhow::Result<()> {
                     "settings": {
                         "logo_url": "https://cdn.example.com/logo.png",
                         "color_scheme": "dark",
-                        "list_density": "compact"
+                        "list_density": "compact",
+                        "code_theme": "vitesse"
                     }
                 }),
                 &owner_cookie,
@@ -208,6 +226,7 @@ async fn settings_email_secret_and_optimistic_lock() -> anyhow::Result<()> {
             .await?;
         ensure!(appearance.status == StatusCode::OK, "{}", appearance.body);
         ensure!(appearance.body["settings"]["color_scheme"] == "dark");
+        ensure!(appearance.body["settings"]["code_theme"] == "vitesse");
 
         // 审计：settings.email.updated ×3 + settings.appearance.updated。
         let (audit_count,): (i64,) =

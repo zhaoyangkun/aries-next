@@ -1,11 +1,14 @@
 <script setup lang="ts">
 // 正文容器：SSR 输出后端已消毒的 HTML，客户端挂载后对代码块做增强：
-// Shiki 亮/暗双主题语法高亮（CSS 变量即时切换）+ 窗口栏（圆点/标题/语言名）+ 纯 CSS 行号 +
-// 行高亮 / diff 标记 + 一键复制（复制不含指令注释的原始源码）。
+// Shiki 亮/暗双主题语法高亮（CSS 变量即时切换，主题对取自站点外观设置 code_theme）+
+// 窗口栏（圆点/标题/语言名）+ 纯 CSS 行号 + 行高亮 / diff 标记 + 一键复制（复制不含指令注释的原始源码）。
 // 高亮放客户端的原因：ammonia 消毒会剥离内联样式，服务端内联颜色无法存活到浏览器。
 // 数学公式（KaTeX）与 Mermaid 图表同样只在客户端渲染。
 import type { LightboxImage } from '~/components/AppImageLightbox.vue'
+import type { PublicSite } from '~/composables/usePublicApi'
 import { highlightCodeBlock } from '~/utils/shiki'
+import type { CodeThemePair } from '~/utils/codeTheme'
+import { resolveCodeThemes } from '~/utils/codeTheme'
 
 // 多根节点（正文 div + 灯箱），调用方传入的 class（如 comment-content）需手动落到正文 div 上
 defineOptions({ inheritAttrs: false })
@@ -13,6 +16,10 @@ defineOptions({ inheritAttrs: false })
 // html 可空：加密文章未解锁时后端不返回正文
 const props = defineProps<{ html: string | null }>()
 const root = ref<HTMLElement | null>(null)
+
+// 同步读取 useSite 缓存的公开站点状态（布局已预取），避免本组件变成 async setup 影响 Suspense
+const siteState = useState<PublicSite | null>('public-site')
+const codeThemes = computed(() => resolveCodeThemes(siteState.value?.code_theme))
 
 // 正文图片灯箱：images 与正文渲染同步重建，点击第 N 张即以 N 为初始索引打开
 const zoomImages = ref<LightboxImage[]>([])
@@ -54,35 +61,74 @@ async function copyCode(rawText: string, button: HTMLButtonElement) {
   }, 1500)
 }
 
-async function enhancePre(pre: HTMLElement) {
-  pre.setAttribute('data-code-enhanced', '')
-  const code = pre.querySelector('code')
-  const rawText = code?.textContent ?? ''
-  const rawLang = code?.className.match(/language-([\w+-]+)/)?.[1] ?? ''
-  const meta = code?.getAttribute('data-meta') ?? ''
+interface CodeBlockSource {
+  rawText: string
+  rawLang: string
+  meta: string
+}
 
-  let renderedPre: HTMLElement = pre
-  let copyText = rawText
-  let displayLabel = rawLang
+// 以代码窗口 DOM 节点为键保存原始源码（保留 `[!code]` 指令），供切换高亮主题时重渲染；
+// 在 enhance / 主题切换时清理已脱离文档的节点，避免跨路由保留旧 DOM。
+const enhancedBlocks = new Map<HTMLElement, CodeBlockSource>()
+let themeRenderSeq = 0
 
+const SHIKI_WINDOW_VARS = ['--shiki-light', '--shiki-dark', '--shiki-light-bg', '--shiki-dark-bg'] as const
+
+// 把 Shiki 生成的主题变量透传到外层 .code-window，供窗口背景/顶栏/边框与代码区配色协调
+function syncWindowThemeVars(wrap: HTMLElement, pre: HTMLElement, themed: boolean) {
+  for (const name of SHIKI_WINDOW_VARS) {
+    const value = themed ? pre.style.getPropertyValue(name) : ''
+    if (value) wrap.style.setProperty(name, value)
+    else wrap.style.removeProperty(name)
+  }
+  wrap.toggleAttribute('data-shiki-themed', themed)
+}
+
+async function renderShikiPre(
+  source: CodeBlockSource,
+  pair: CodeThemePair,
+): Promise<{ pre: HTMLElement | null, cleanCode: string, displayLabel: string }> {
+  const { rawText, rawLang, meta } = source
   try {
-    const result = await highlightCodeBlock(rawText, rawLang, meta)
-    copyText = result.cleanCode
-    displayLabel = result.title
-      ? (result.language ? `${result.title} · ${result.language}` : result.title)
-      : result.language
-
+    const result = await highlightCodeBlock(rawText, rawLang, meta, pair)
     const holder = document.createElement('div')
     holder.innerHTML = result.html
     const nextPre = holder.querySelector('pre')
     if (nextPre instanceof HTMLElement) {
       nextPre.setAttribute('data-code-enhanced', '')
-      renderedPre = nextPre
+      const displayLabel = result.title
+        ? (result.language ? `${result.title} · ${result.language}` : result.title)
+        : result.language
+      return { pre: nextPre, cleanCode: result.cleanCode, displayLabel }
     }
   }
   catch {
-    // 高亮失败时保留原始 pre，仍包上窗口栏与复制按钮
+    // 高亮失败时返回 null，由调用方保留原始 pre 并继续包窗口栏与复制按钮
   }
+  return { pre: null, cleanCode: rawText, displayLabel: rawLang }
+}
+
+async function enhancePre(pre: HTMLElement) {
+  pre.setAttribute('data-code-enhanced', '')
+  const code = pre.querySelector('code')
+  const source: CodeBlockSource = {
+    rawText: code?.textContent ?? '',
+    rawLang: code?.className.match(/language-([\w+-]+)/)?.[1] ?? '',
+    meta: code?.getAttribute('data-meta') ?? '',
+  }
+
+  let pairAtStart = codeThemes.value
+  let rendered = await renderShikiPre(source, pairAtStart)
+  // 首次高亮异步加载期间主题已变化时，用最新主题再渲染一次，避免新旧主题混排
+  const currentPair = codeThemes.value
+  if (pairAtStart.light !== currentPair.light || pairAtStart.dark !== currentPair.dark) {
+    pairAtStart = currentPair
+    rendered = await renderShikiPre(source, pairAtStart)
+  }
+
+  const renderedPre = rendered.pre ?? pre
+  const copyText = rendered.cleanCode
+  const displayLabel = rendered.displayLabel
 
   const wrap = document.createElement('div')
   wrap.className = 'code-window'
@@ -113,9 +159,28 @@ async function enhancePre(pre: HTMLElement) {
 
   // 路由切换可能在高亮异步完成前卸载原 DOM 节点，挂载前确认仍在文档中
   if (!pre.isConnected) return
+  syncWindowThemeVars(wrap, renderedPre, rendered.pre !== null)
   pre.parentNode?.insertBefore(wrap, pre)
   wrap.append(header, renderedPre)
   if (renderedPre !== pre) pre.remove()
+  enhancedBlocks.set(wrap, source)
+}
+
+// 站点 code_theme 改变时仅替换代码区 <pre>，保留窗口栏、复制按钮事件与原始行高亮/diff 结构
+async function rehighlightCodeBlocks(pair: CodeThemePair) {
+  const seq = ++themeRenderSeq
+  for (const wrap of enhancedBlocks.keys()) {
+    if (!wrap.isConnected) enhancedBlocks.delete(wrap)
+  }
+  await Promise.all(Array.from(enhancedBlocks.entries()).map(async ([wrap, source]) => {
+    if (!wrap.isConnected) return
+    const rendered = await renderShikiPre(source, pair)
+    if (seq !== themeRenderSeq || !wrap.isConnected || !rendered.pre) return
+    const oldPre = wrap.querySelector('pre')
+    if (!oldPre) return
+    wrap.replaceChild(rendered.pre, oldPre)
+    syncWindowThemeVars(wrap, rendered.pre, true)
+  }))
 }
 
 // ---------- 数学公式（KaTeX） ----------
@@ -310,6 +375,11 @@ onBeforeUnmount(() => unsubscribeMermaidTheme(rerenderMermaidForTheme))
 watch(() => props.html, async () => {
   await nextTick()
   await enhance()
+})
+
+watch(codeThemes, (pair, prev) => {
+  if (pair.light === prev.light && pair.dark === prev.dark) return
+  void rehighlightCodeBlocks(pair)
 })
 </script>
 

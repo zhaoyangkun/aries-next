@@ -82,7 +82,7 @@ describe('settingsGroupApi', () => {
       group: 'appearance',
       version: 2,
       updated_at: '2026-08-05T12:00:00Z',
-      settings: { logo_url: '/logo.png', favicon_url: null, color_scheme: 'dark', list_density: 'compact' },
+      settings: { logo_url: '/logo.png', favicon_url: null, color_scheme: 'dark', list_density: 'compact', code_theme: 'vitesse' },
     }
     const get = vi.spyOn(api, 'get').mockResolvedValue({ data: appearance })
     const put = vi.spyOn(api, 'put').mockResolvedValue({ data: { ...appearance, version: 3 } })

@@ -43,6 +43,7 @@ export type SettingGroupName = 'appearance' | 'email' | 'integrations' | 'ai' | 
 
 export type ColorSchemePreference = 'system' | 'light' | 'dark'
 export type ListDensity = 'comfortable' | 'compact'
+export type CodeHighlightTheme = 'github' | 'vitesse' | 'atom' | 'catppuccin' | 'solarized' | 'rose_pine' | 'ayu' | 'material'
 
 // 与 backend/core/src/settings.rs 的结构化字段一一对应；Optional 字段允许 jsonb 缺省。
 export interface AppearanceSettings {
@@ -50,6 +51,7 @@ export interface AppearanceSettings {
   favicon_url: string | null
   color_scheme: ColorSchemePreference | null
   list_density: ListDensity | null
+  code_theme: CodeHighlightTheme | null
 }
 
 // 邮件设置的读取视图：smtp_password 永不回读，只回是否已设置。

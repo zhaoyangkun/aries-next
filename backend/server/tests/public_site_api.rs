@@ -11,9 +11,10 @@ use axum::http::StatusCode;
 use common::TestApp;
 
 /// 期望的公开字段集合：与 `PublicSiteResponse` 一一对应，新增内部配置默认不得出现。
-const PUBLIC_SITE_KEYS: [&str; 21] = [
+const PUBLIC_SITE_KEYS: [&str; 22] = [
     "analytics",
     "captcha",
+    "code_theme",
     "color_scheme",
     "comment_policy",
     "created_at",
@@ -81,6 +82,10 @@ async fn public_site_returns_defaults_without_auth() -> anyhow::Result<()> {
         ensure!(
             body["social_links"].as_array().is_some_and(Vec::is_empty),
             "social_links should default to empty array: {body}"
+        );
+        ensure!(
+            body["code_theme"].is_null(),
+            "code_theme should default to null: {body}"
         );
         // 建站时间由 Migration 预插行生成，必须是合法的时间戳字符串。
         let created_at = body["created_at"]
@@ -179,6 +184,41 @@ async fn public_site_reflects_admin_updates_but_hides_internal_fields() -> anyho
         ensure!(links[0]["url"] == "https://github.com/example", "{body}");
         ensure!(links[0]["icon"] == "github", "{body}");
         ensure!(links[1]["icon"].is_null(), "{body}");
+
+        // appearance 代码高亮主题写入后投影到公开端点，非法主题键拒绝为 400。
+        let appearance = app
+            .admin_put(
+                "/api/admin/settings/appearance",
+                serde_json::json!({
+                    "expected_version": 1,
+                    "settings": {
+                        "code_theme": "catppuccin"
+                    }
+                }),
+                &cookie,
+            )
+            .await?;
+        ensure!(appearance.status == StatusCode::OK, "{}", appearance.body);
+        let body = get_public_site(&app).await?;
+        ensure!(body["code_theme"] == "catppuccin", "{body}");
+
+        let invalid_theme = app
+            .admin_put(
+                "/api/admin/settings/appearance",
+                serde_json::json!({
+                    "expected_version": 2,
+                    "settings": {
+                        "code_theme": "custom-script-theme"
+                    }
+                }),
+                &cookie,
+            )
+            .await?;
+        ensure!(
+            invalid_theme.status == StatusCode::BAD_REQUEST,
+            "{}",
+            invalid_theme.body
+        );
         Ok(())
     }
     .await;
@@ -264,7 +304,11 @@ async fn public_site_never_leaks_setting_group_secrets() -> anyhow::Result<()> {
                     value.is_null() || value.is_object(),
                     "{key} must be object or null: {value}"
                 ),
-                "favicon_url" | "color_scheme" | "list_density" | "site_verification_token" => {
+                "favicon_url"
+                | "color_scheme"
+                | "list_density"
+                | "code_theme"
+                | "site_verification_token" => {
                     ensure!(
                         value.is_null() || value.is_string(),
                         "{key} must be string or null: {value}"

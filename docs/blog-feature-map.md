@@ -21,7 +21,7 @@
 - Admin：文章、页面、日志、图库、友链、导航、分类、标签、媒体库、评论、审计日志、各组设置页面均已接入真实 API；文章编辑保留 Dialog 形态并内置 AI 助手。
 - Public Web：已接入 `/api/public`，页面覆盖首页、文章详情（含评论与访问密码）、分类、标签、归档、搜索、日志、图库、友链、自定义页面，并提供 `sitemap.xml`、`rss.xml`、`robots.txt`。
 - 尚未实现：多用户管理、Twikoo Adapter、旧图床 Provider 重写、Legacy 301 精确映射表（切换彩排时按迁移数据填充）、Semantic Search / RAG 的配额与评估项（Phase 08）。
-- 已完成现代化升级（P0 + P1）：`appearance`/`integrations` 字段已接通公开站（含 GA4 / Umami / Plausible 受控统计与可插拔 Altcha/Turnstile 人机验证）；JSON-LD `Person` 作者与 Twitter Card；RSS 2.0（全文开关、XSL、分类/标签独立源）+ Atom + JSON Feed + `/llms.txt` + `/llms-full.txt` + `/articles/{slug}.md`；Markdown GitHub Alerts、标题锚点与外链安全属性；封面宽高元数据、过时提示与版权声明卡；定时发布与草稿临时预览链接；文章 Reactions、日志点赞与评论、专栏（Series）；友链自助申请、探活与朋友圈 RSS 聚合；隐私友好阅读趋势/来源/搜索热词分析看板；出站 Webhook 通知（generic HMAC / Telegram / 飞书 / Discord / Bark）。
+- 已完成现代化升级（P0 + P1）：`appearance`/`integrations` 字段已接通公开站（含 GA4 / Umami / Plausible 受控统计与可插拔 Altcha/Turnstile 人机验证）；JSON-LD `Person` 作者与 Twitter Card；RSS 2.0（全文开关、XSL、分类/标签独立源）+ Atom + JSON Feed + `/llms.txt` + `/llms-full.txt` + `/articles/{slug}.md`；Markdown GitHub Alerts、标题锚点与外链安全属性；代码块 Shiki 亮/暗双主题高亮，主题配对可在 Admin「设置 → 外观」通过 `appearance.code_theme` 配置；封面宽高元数据、过时提示与版权声明卡；定时发布与草稿临时预览链接；文章 Reactions、日志点赞与评论、专栏（Series）；友链自助申请、探活与朋友圈 RSS 聚合；隐私友好阅读趋势/来源/搜索热词分析看板；出站 Webhook 通知（generic HMAC / Telegram / 飞书 / Discord / Bark）。
 
 ## 3. 旧博客功能清单
 
