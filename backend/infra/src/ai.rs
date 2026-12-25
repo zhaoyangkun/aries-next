@@ -634,6 +634,138 @@ impl AiProvider for DispatchingAiProvider {
     }
 }
 
+// ============================================================
+// AI 请求审计的 PostgreSQL 实现
+// ============================================================
+
+use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
+use aries_core::ai::{
+    AiRequest, AiRequestListQuery, AiRequestPage, AiRequestRepository, NewAiRequest,
+};
+use sqlx::{FromRow, PgPool};
+use time::OffsetDateTime;
+
+#[derive(Clone)]
+pub struct PostgresAiRequestRepository {
+    pool: PgPool,
+}
+
+impl PostgresAiRequestRepository {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
+
+/// 数据库行映射，字段名与 Migration DDL 一一对应。
+#[derive(Debug, FromRow)]
+struct AiRequestRow {
+    id: i64,
+    feature: String,
+    operator_user_id: Option<i64>,
+    model: String,
+    status: String,
+    prompt_tokens: Option<i32>,
+    completion_tokens: Option<i32>,
+    latency_ms: i32,
+    error_category: Option<String>,
+    created_at: OffsetDateTime,
+}
+
+impl TryFrom<AiRequestRow> for AiRequest {
+    type Error = AiError;
+
+    fn try_from(row: AiRequestRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: row.id,
+            feature: row.feature.parse().map_err(|_| AiError::Validation)?,
+            operator_user_id: row.operator_user_id,
+            model: row.model,
+            status: row.status.parse().map_err(|_| AiError::Validation)?,
+            prompt_tokens: row.prompt_tokens,
+            completion_tokens: row.completion_tokens,
+            latency_ms: row.latency_ms,
+            error_category: row.error_category,
+            created_at: row.created_at,
+        })
+    }
+}
+
+const AI_REQUEST_COLUMNS: &str = "id, feature, operator_user_id, model, status, \
+    prompt_tokens, completion_tokens, latency_ms, error_category, created_at";
+
+fn map_sqlx(error: sqlx::Error) -> AiError {
+    tracing::error!(error = %error, "ai request repository operation failed");
+    AiError::StoreUnavailable
+}
+
+#[async_trait]
+impl AiRequestRepository for PostgresAiRequestRepository {
+    async fn record(&self, request: NewAiRequest) -> Result<(), AiError> {
+        logged_query(
+            "INSERT INTO ai_requests \
+             (feature, operator_user_id, model, status, prompt_tokens, completion_tokens, \
+              latency_ms, error_category) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(request.feature.as_str())
+        .bind(request.operator_user_id)
+        .bind(&request.model)
+        .bind(request.status.as_str())
+        .bind(request.prompt_tokens)
+        .bind(request.completion_tokens)
+        .bind(request.latency_ms)
+        .bind(&request.error_category)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(())
+    }
+
+    async fn list(&self, query: AiRequestListQuery) -> Result<AiRequestPage, AiError> {
+        let offset = (query.page.saturating_sub(1)) * query.page_size;
+        let limit = i64::from(query.page_size);
+
+        let mut conditions = vec!["true".to_string()];
+        let mut bind_index = 1u32;
+        if query.feature.is_some() {
+            conditions.push(format!("feature = ${bind_index}"));
+            bind_index += 1;
+        }
+        let where_clause = conditions.join(" AND ");
+
+        let count_sql = format!("SELECT COUNT(*) FROM ai_requests WHERE {where_clause}");
+        let mut count_query = logged_query_scalar::<i64>(&count_sql);
+        if let Some(feature) = query.feature {
+            count_query = count_query.bind(feature.as_str());
+        }
+        let total = count_query.fetch_one(&self.pool).await.map_err(map_sqlx)?;
+
+        let data_sql = format!(
+            "SELECT {AI_REQUEST_COLUMNS} FROM ai_requests WHERE {where_clause} \
+             ORDER BY created_at DESC, id DESC LIMIT ${bind_index} OFFSET ${}",
+            bind_index + 1
+        );
+        let mut data_query = logged_query_as::<AiRequestRow>(&data_sql);
+        if let Some(feature) = query.feature {
+            data_query = data_query.bind(feature.as_str());
+        }
+        data_query = data_query.bind(limit).bind(i64::from(offset));
+
+        let rows = data_query.fetch_all(&self.pool).await.map_err(map_sqlx)?;
+        let items: Vec<AiRequest> = rows
+            .into_iter()
+            .map(TryInto::try_into)
+            .collect::<Result<_, _>>()?;
+
+        Ok(AiRequestPage {
+            items,
+            total,
+            page: query.page,
+            page_size: query.page_size,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use aries_core::ai::{AiMessage, AiSettings};
@@ -829,137 +961,5 @@ mod tests {
         let vectors = parse_embedding_response(&extreme, 1).unwrap();
         assert_eq!(vectors[0][0], 1e-40_f32);
         assert_eq!(vectors[0][1], 3.4e38_f32);
-    }
-}
-
-// ============================================================
-// AI 请求审计的 PostgreSQL 实现
-// ============================================================
-
-use crate::logged::{logged_query, logged_query_as, logged_query_scalar};
-use aries_core::ai::{
-    AiRequest, AiRequestListQuery, AiRequestPage, AiRequestRepository, NewAiRequest,
-};
-use sqlx::{FromRow, PgPool};
-use time::OffsetDateTime;
-
-#[derive(Clone)]
-pub struct PostgresAiRequestRepository {
-    pool: PgPool,
-}
-
-impl PostgresAiRequestRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-}
-
-/// 数据库行映射，字段名与 Migration DDL 一一对应。
-#[derive(Debug, FromRow)]
-struct AiRequestRow {
-    id: i64,
-    feature: String,
-    operator_user_id: Option<i64>,
-    model: String,
-    status: String,
-    prompt_tokens: Option<i32>,
-    completion_tokens: Option<i32>,
-    latency_ms: i32,
-    error_category: Option<String>,
-    created_at: OffsetDateTime,
-}
-
-impl TryFrom<AiRequestRow> for AiRequest {
-    type Error = AiError;
-
-    fn try_from(row: AiRequestRow) -> Result<Self, Self::Error> {
-        Ok(Self {
-            id: row.id,
-            feature: row.feature.parse().map_err(|_| AiError::Validation)?,
-            operator_user_id: row.operator_user_id,
-            model: row.model,
-            status: row.status.parse().map_err(|_| AiError::Validation)?,
-            prompt_tokens: row.prompt_tokens,
-            completion_tokens: row.completion_tokens,
-            latency_ms: row.latency_ms,
-            error_category: row.error_category,
-            created_at: row.created_at,
-        })
-    }
-}
-
-const AI_REQUEST_COLUMNS: &str = "id, feature, operator_user_id, model, status, \
-    prompt_tokens, completion_tokens, latency_ms, error_category, created_at";
-
-fn map_sqlx(error: sqlx::Error) -> AiError {
-    tracing::error!(error = %error, "ai request repository operation failed");
-    AiError::StoreUnavailable
-}
-
-#[async_trait]
-impl AiRequestRepository for PostgresAiRequestRepository {
-    async fn record(&self, request: NewAiRequest) -> Result<(), AiError> {
-        logged_query(
-            "INSERT INTO ai_requests \
-             (feature, operator_user_id, model, status, prompt_tokens, completion_tokens, \
-              latency_ms, error_category) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-        )
-        .bind(request.feature.as_str())
-        .bind(request.operator_user_id)
-        .bind(&request.model)
-        .bind(request.status.as_str())
-        .bind(request.prompt_tokens)
-        .bind(request.completion_tokens)
-        .bind(request.latency_ms)
-        .bind(&request.error_category)
-        .execute(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
-        Ok(())
-    }
-
-    async fn list(&self, query: AiRequestListQuery) -> Result<AiRequestPage, AiError> {
-        let offset = (query.page.saturating_sub(1)) * query.page_size;
-        let limit = i64::from(query.page_size);
-
-        let mut conditions = vec!["true".to_string()];
-        let mut bind_index = 1u32;
-        if query.feature.is_some() {
-            conditions.push(format!("feature = ${bind_index}"));
-            bind_index += 1;
-        }
-        let where_clause = conditions.join(" AND ");
-
-        let count_sql = format!("SELECT COUNT(*) FROM ai_requests WHERE {where_clause}");
-        let mut count_query = logged_query_scalar::<i64>(&count_sql);
-        if let Some(feature) = query.feature {
-            count_query = count_query.bind(feature.as_str());
-        }
-        let total = count_query.fetch_one(&self.pool).await.map_err(map_sqlx)?;
-
-        let data_sql = format!(
-            "SELECT {AI_REQUEST_COLUMNS} FROM ai_requests WHERE {where_clause} \
-             ORDER BY created_at DESC, id DESC LIMIT ${bind_index} OFFSET ${}",
-            bind_index + 1
-        );
-        let mut data_query = logged_query_as::<AiRequestRow>(&data_sql);
-        if let Some(feature) = query.feature {
-            data_query = data_query.bind(feature.as_str());
-        }
-        data_query = data_query.bind(limit).bind(i64::from(offset));
-
-        let rows = data_query.fetch_all(&self.pool).await.map_err(map_sqlx)?;
-        let items: Vec<AiRequest> = rows
-            .into_iter()
-            .map(TryInto::try_into)
-            .collect::<Result<_, _>>()?;
-
-        Ok(AiRequestPage {
-            items,
-            total,
-            page: query.page,
-            page_size: query.page_size,
-        })
     }
 }
