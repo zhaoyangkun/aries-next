@@ -445,14 +445,12 @@ function exportArticle(article: AdminArticle) {
   toast.success(`正在导出《${article.title}》…`)
 }
 
-async function exportSelectedArticles() {
-  if (batchBusy.value || !selectedArticles.value.length) return
+async function exportArticleBatch(batch: AdminArticle[]) {
+  if (batchBusy.value || !batch.length) return
   batchBusy.value = true
-  const count = selectedArticles.value.length
+  const count = batch.length
   try {
-    const archive = await articlesApi.exportBatch(
-      selectedArticles.value.map((article) => article.id),
-    )
+    const archive = await articlesApi.exportBatch(batch.map((article) => article.id))
     const url = URL.createObjectURL(archive)
     const link = document.createElement('a')
     link.href = url
@@ -552,6 +550,25 @@ function authorText(article: AdminArticle) {
         <FileUpIcon />
         导入
       </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger as-child>
+          <Button variant="outline" :disabled="batchBusy || !articles.length">
+            <FileDownIcon />
+            批量导出
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="w-44">
+          <DropdownMenuItem
+            :disabled="!selectedArticles.length"
+            @click="exportArticleBatch(selectedArticles)"
+          >
+            导出已选（{{ selectedArticles.length }}）
+          </DropdownMenuItem>
+          <DropdownMenuItem @click="exportArticleBatch(articles)">
+            导出当前页（{{ articles.length }}）
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button @click="openNewEditor">
         <PlusIcon />
         写文章
@@ -779,7 +796,7 @@ function authorText(article: AdminArticle) {
         <CardFooter class="flex-wrap items-center justify-end gap-x-4 gap-y-2 border-t px-4 py-3">
           <div v-if="selectedArticles.length" class="mr-auto flex flex-wrap items-center gap-2">
             <p class="text-xs font-medium">已选 {{ selectedArticles.length }} 篇</p>
-            <Button variant="outline" size="sm" :disabled="batchBusy" @click="exportSelectedArticles">
+            <Button variant="outline" size="sm" :disabled="batchBusy" @click="exportArticleBatch(selectedArticles)">
               导出所选
             </Button>
             <Button variant="outline" size="sm" :disabled="batchBusy" @click="batchChangeStatus('publish')">
