@@ -225,6 +225,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/articles/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 执行文章发布预检 */
+        post: operations["preflightArticle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/articles/preview": {
         parameters: {
             query?: never;
@@ -307,6 +324,23 @@ export interface paths {
         get: operations["exportArticle"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/articles/{id}/internal-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 生成 AI 内链建议 */
+        post: operations["createInternalLinkSuggestions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -448,6 +482,23 @@ export interface paths {
         patch: operations["changeStatus"];
         trace?: never;
     };
+    "/api/admin/articles/{id}/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询文章建议 */
+        get: operations["listArticleSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/articles/{id}/unschedule": {
         parameters: {
             query?: never;
@@ -580,6 +631,58 @@ export interface paths {
          * @description 返回当前 Session 对应的 User 视图与 Session 过期时间；无有效 Session Cookie 时返回 401。
          */
         get: operations["getSession"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出整站备份 */
+        get: operations["listSiteBackups"];
+        put?: never;
+        /** 创建整站备份 */
+        post: operations["createSiteBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除整站备份 */
+        delete: operations["deleteSiteBackup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载整站备份 */
+        get: operations["downloadSiteBackup"];
         put?: never;
         post?: never;
         delete?: never;
@@ -854,6 +957,40 @@ export interface paths {
         patch: operations["changeCommentStatus"];
         trace?: never;
     };
+    "/api/admin/content-audits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 创建内容巡检任务 */
+        post: operations["createContentAudit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/content-audits/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询内容巡检结果 */
+        get: operations["listContentAuditSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/dashboard": {
         parameters: {
             query?: never;
@@ -1096,6 +1233,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/homepage-sections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出首页区块 */
+        get: operations["listHomepageSections"];
+        put?: never;
+        /** 创建首页区块 */
+        post: operations["createHomepageSection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/homepage-sections/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 重排首页区块 */
+        put: operations["reorderHomepageSections"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/homepage-sections/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新首页区块 */
+        put: operations["updateHomepageSection"];
+        post?: never;
+        /** 删除首页区块 */
+        delete: operations["deleteHomepageSection"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/imports/{id}": {
         parameters: {
             query?: never;
@@ -1130,6 +1320,58 @@ export interface paths {
          * @description 按逐篇策略落库；冲突项未指定策略时一律 skip，绝不静默覆盖已有文章。Job 只允许 Commit 一次。
          */
         post: operations["commitImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询后台任务 */
+        get: operations["listBackgroundJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询后台任务详情 */
+        get: operations["getBackgroundJob"];
+        put?: never;
+        post?: never;
+        /** 忽略失败任务 */
+        delete: operations["dismissBackgroundJob"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/jobs/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重试失败任务 */
+        post: operations["retryBackgroundJob"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1731,6 +1973,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全局搜索后台内容 */
+        get: operations["searchAdminContent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/series": {
         parameters: {
             query?: never;
@@ -1847,6 +2106,74 @@ export interface paths {
          */
         put: operations["updateSiteSettings"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分页查询订阅者 */
+        get: operations["listSubscribers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/subscriptions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除订阅者 */
+        delete: operations["deleteSubscriber"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/suggestions/{id}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 接受内容建议 */
+        post: operations["acceptContentSuggestion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/suggestions/{id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 忽略内容建议 */
+        post: operations["dismissContentSuggestion"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2123,6 +2450,23 @@ export interface paths {
          * @description Published 文章按 year/month 倒序分页，页内按年月分组、组内按发布时间倒序；分页大小取站点设置 `page_size_archive`，月份 count 为完整月份文章数。`page > 1` 且当前页无文章时返回 404 `PAGE_OUT_OF_RANGE`。
          */
         get: operations["listPublicArchives"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/article-redirects/{slug}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 解析文章历史 Slug */
+        get: operations["getPublicArticleRedirect"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2520,6 +2864,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/homepage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取首页策划区块 */
+        get: operations["getPublicHomepage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/journals": {
         parameters: {
             query?: never;
@@ -2842,6 +3203,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/public/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 请求邮件订阅 */
+        post: operations["requestSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/subscriptions/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认邮件订阅 */
+        post: operations["confirmSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/public/subscriptions/unsubscribe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 退订邮件通知 */
+        post: operations["unsubscribe"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/public/tags": {
         parameters: {
             query?: never;
@@ -2899,6 +3311,20 @@ export interface components {
             approve_parent?: boolean;
             /** @description Markdown 源文本，长度 1–2000 字符。 */
             content_markdown: string;
+        };
+        AdminSearchItemResponse: {
+            excerpt: string;
+            /** Format: int64 */
+            id: number;
+            resource_type: string;
+            status: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+        };
+        AdminSearchResponse: {
+            items: components["schemas"]["AdminSearchItemResponse"][];
         };
         /**
          * AiModelsResponse
@@ -3046,11 +3472,23 @@ export interface components {
              */
             total: number;
         };
+        ArticlePreflightResponse: {
+            /** Format: date-time */
+            checked_at: string;
+            issues: components["schemas"]["PreflightIssueResponse"][];
+            status: string;
+        };
         ArticleReactionsResponse: {
             counts: {
                 [key: string]: number;
             };
             selected: string[];
+        };
+        ArticleRedirectResponse: {
+            /** @description 当前已发布文章 Slug。 */
+            slug: string;
+            /** @description Public Web 的新文章路径。 */
+            target_path: string;
         };
         ArticleResponse: {
             /** @description AI 导读（TL;DR）；更新时字段缺省表示不改动，显式 null 清除。 */
@@ -3062,6 +3500,7 @@ export interface components {
              * @description 作者用户 ID。
              */
             author_id: number;
+            canonical_url?: string | null;
             /**
              * Format: int64
              * @description 所属分类 ID。
@@ -3083,6 +3522,7 @@ export interface components {
             is_pinned: boolean;
             /** @description Markdown 原文。 */
             markdown_source: string;
+            noindex: boolean;
             /** @description 是否设置了访问密码（任何响应都不回显密码或哈希）。 */
             password_protected: boolean;
             /**
@@ -3097,8 +3537,10 @@ export interface components {
              * @description 定时发布时间；非 `scheduled` 状态为 `null`。
              */
             scheduled_at?: string | null;
+            seo_description?: string | null;
             /** @description SEO 关键字列表。 */
             seo_keywords: string[];
+            seo_title?: string | null;
             /** @description URL 别名。 */
             slug: string;
             /**
@@ -3209,6 +3651,26 @@ export interface components {
             page_size: number;
             /** Format: int64 */
             total: number;
+        };
+        BackupResponse: {
+            /** Format: date-time */
+            completed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            error?: string | null;
+            file_name: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            media_count: number;
+            sha256: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** Format: date-time */
+            started_at: string;
+            status: string;
+            /** Format: int32 */
+            table_count: number;
         };
         BatchCommentActionResponse: {
             /**
@@ -3451,6 +3913,40 @@ export interface components {
             /** @description `skip`（跳过）或 `rename`（自动改名落库）。 */
             strategy: string;
         };
+        ConfirmSubscriptionRequest: {
+            token: string;
+        };
+        ContentAuditRequest: {
+            /**
+             * Format: int64
+             * @description 仅扫描指定文章；缺省扫描全部已发布文章。
+             */
+            article_id?: number | null;
+            /** @description 显式启用 AI 语义巡检；默认只运行确定性规则。 */
+            include_ai?: boolean;
+        };
+        ContentSuggestionResponse: {
+            /** Format: int64 */
+            article_id: number;
+            article_title: string;
+            content_hash: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            message: string;
+            reason: string;
+            severity: string;
+            source_excerpt: string;
+            status: string;
+            suggested_anchor: string;
+            /** Format: int64 */
+            target_article_id?: number | null;
+            target_slug?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
         /**
          * CpuMetrics
          * @description CPU 使用率（0–100）与型号信息。
@@ -3487,6 +3983,8 @@ export interface components {
             ai_brief?: string | null;
             /** @description 是否允许评论，默认 `true`。 */
             allow_comments?: boolean;
+            /** @description 自定义 Canonical HTTP(S) 绝对 URL；空串转为 `null`。 */
+            canonical_url?: string | null;
             /**
              * Format: int64
              * @description 所属分类 ID。
@@ -3498,8 +3996,14 @@ export interface components {
             is_pinned?: boolean;
             /** @description Markdown 原文，最长 1,000,000 字符。 */
             markdown_source?: string;
+            /** @description 是否禁止搜索引擎索引。 */
+            noindex?: boolean;
+            /** @description 独立 SEO 描述；空串转为 `null`，公开页回退到摘要。 */
+            seo_description?: string | null;
             /** @description SEO 关键字（Trim、排序、去重，最多 20 个，单个最长 50 字符）。 */
             seo_keywords?: string[];
+            /** @description 独立 SEO 标题；空串转为 `null`，公开页回退到文章标题。 */
+            seo_title?: string | null;
             /** @description URL 别名；缺省回退为标题。 */
             slug?: string | null;
             /** @description 摘要，最长 500 字符。 */
@@ -3832,6 +4336,39 @@ export interface components {
             /** Format: int64 */
             network_tx_bytes_per_sec: number;
         };
+        HomepageOrderRequest: {
+            section_ids: number[];
+        };
+        HomepageSectionRequest: {
+            article_ids?: number[];
+            /** Format: int64 */
+            category_id?: number | null;
+            enabled?: boolean;
+            /** Format: int32 */
+            item_count?: number;
+            kind: string;
+            subtitle?: string;
+            title?: string;
+        };
+        HomepageSectionResponse: {
+            article_ids: number[];
+            /** Format: int64 */
+            category_id?: number | null;
+            /** Format: date-time */
+            created_at: string;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            /** Format: int32 */
+            item_count: number;
+            kind: string;
+            /** Format: int32 */
+            position: number;
+            subtitle: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
         ImportJobResponse: {
             items: components["schemas"]["ImportPreview"][];
             /** Format: int64 */
@@ -3859,6 +4396,37 @@ export interface components {
             tags: string[];
             title: string;
             warnings: string[];
+        };
+        JobPageResponse: {
+            items: components["schemas"]["JobResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        JobResponse: {
+            /** Format: int32 */
+            attempts: number;
+            /** Format: date-time */
+            completed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            error_message?: string | null;
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            /** Format: int32 */
+            max_attempts: number;
+            /** Format: int32 */
+            progress: number;
+            result?: unknown;
+            /** Format: date-time */
+            run_at: string;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
         };
         JournalLikeResponse: {
             /** Format: int64 */
@@ -4333,6 +4901,19 @@ export interface components {
             /** @description true 置顶，false 取消置顶。 */
             is_pinned: boolean;
         };
+        PreflightArticleRequest: components["schemas"]["CreateArticleRequest"] & {
+            /**
+             * Format: int64
+             * @description 既有文章 ID；新建文章为 `null`，用于 Slug 占用排除自身。
+             */
+            article_id?: number | null;
+        };
+        PreflightIssueResponse: {
+            code: string;
+            field: string;
+            message: string;
+            severity: string;
+        };
         PreviewArticleRequest: {
             /** @description Markdown 原文，最长 1,000,000 字符。 */
             markdown_source: string;
@@ -4428,6 +5009,7 @@ export interface components {
             ai_brief?: string | null;
             allow_comments: boolean;
             author?: components["schemas"]["PublicAuthorRef"] | null;
+            canonical_url?: string | null;
             category?: components["schemas"]["TaxonomyRef"] | null;
             /** Format: int64 */
             comment_count: number;
@@ -4448,12 +5030,15 @@ export interface components {
             id: number;
             is_pinned: boolean;
             next?: components["schemas"]["NeighborRef"] | null;
+            noindex: boolean;
             password_protected: boolean;
             previous?: components["schemas"]["NeighborRef"] | null;
             /** Format: date-time */
             published_at?: string | null;
             rendered_html?: string | null;
+            seo_description?: string | null;
             seo_keywords: string[];
+            seo_title?: string | null;
             /** @description 所属专栏上下文列表（无专栏时为空数组）。 */
             series: components["schemas"]["ArticleSeriesContextRef"][];
             slug: string;
@@ -4703,6 +5288,14 @@ export interface components {
             /** @description 图库标题。 */
             title: string;
         };
+        PublicHomepageSectionResponse: {
+            articles: components["schemas"]["PublicArticleListItem"][];
+            /** Format: int64 */
+            id: number;
+            kind: string;
+            subtitle: string;
+            title: string;
+        };
         PublicJournalPageResponse: {
             /** @description 当前页条目。 */
             items: components["schemas"]["PublicJournalResponse"][];
@@ -4945,6 +5538,8 @@ export interface components {
             site_verification_token?: string | null;
             /** @description 社交链接（footer 展示）；未配置或读取失败时为空数组，不影响站点信息可用性。 */
             social_links: components["schemas"]["PublicSocialLink"][];
+            /** @description 邮件订阅与 SMTP 均已就绪时为 true。 */
+            subscription_enabled: boolean;
         };
         /**
          * PublicSocialLink
@@ -5047,6 +5642,7 @@ export interface components {
             ai_brief?: string | null;
             /** @description 当时是否允许评论。 */
             allow_comments: boolean;
+            canonical_url?: string | null;
             /**
              * Format: int64
              * @description 当时分类 ID。
@@ -5063,6 +5659,7 @@ export interface components {
             is_pinned: boolean;
             /** @description 当时 Markdown 原文。 */
             markdown_source: string;
+            noindex: boolean;
             /**
              * Format: int64
              * @description 操作者用户 ID。
@@ -5075,8 +5672,10 @@ export interface components {
              * @description 版本号，从 1 开始递增。
              */
             revision_no: number;
+            seo_description?: string | null;
             /** @description 当时 SEO 关键字列表。 */
             seo_keywords: string[];
+            seo_title?: string | null;
             /** @description 当时 URL 别名。 */
             slug: string;
             /** @description 当时摘要。 */
@@ -5380,6 +5979,47 @@ export interface components {
         SqlLoggingRequest: {
             enabled: boolean;
         };
+        SubscribeRequest: {
+            captcha_token?: string | null;
+            email: string;
+        };
+        SubscriberPageResponse: {
+            /** Format: int64 */
+            active: number;
+            items: components["schemas"]["SubscriberResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
+        SubscriberResponse: {
+            /** Format: date-time */
+            confirmed_at?: string | null;
+            /** Format: date-time */
+            created_at: string;
+            email: string;
+            /** Format: int64 */
+            id: number;
+            status: string;
+            /** Format: date-time */
+            unsubscribed_at?: string | null;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        SubscriptionMessageResponse: {
+            message: string;
+        };
+        SuggestionPageResponse: {
+            items: components["schemas"]["ContentSuggestionResponse"][];
+            /** Format: int32 */
+            page: number;
+            /** Format: int32 */
+            page_size: number;
+            /** Format: int64 */
+            total: number;
+        };
         /**
          * AiArticleContextRequest
          * @description 文章上下文入参：标题 + 正文 Markdown，合计 1–60000 字符。
@@ -5546,6 +6186,11 @@ export interface components {
              */
             expected_version: number;
         };
+        UnsubscribeRequest: {
+            /** Format: int64 */
+            id: number;
+            token: string;
+        };
         UpdateArticleRequest: {
             /**
              * @description 文章访问密码（明文，服务端以 Argon2id 哈希后存储，任何响应都不回显）。
@@ -5556,6 +6201,8 @@ export interface components {
             ai_brief?: string | null;
             /** @description 是否允许评论，默认 `true`。 */
             allow_comments?: boolean;
+            /** @description 自定义 Canonical HTTP(S) 绝对 URL；空串转为 `null`。 */
+            canonical_url?: string | null;
             /**
              * Format: int64
              * @description 所属分类 ID。
@@ -5572,8 +6219,14 @@ export interface components {
             is_pinned?: boolean;
             /** @description Markdown 原文，最长 1,000,000 字符。 */
             markdown_source?: string;
+            /** @description 是否禁止搜索引擎索引；缺省保持原值，兼容旧客户端。 */
+            noindex?: boolean | null;
+            /** @description 独立 SEO 描述；空串转为 `null`，公开页回退到摘要。 */
+            seo_description?: string | null;
             /** @description SEO 关键字（Trim、排序、去重，最多 20 个，单个最长 50 字符）。 */
             seo_keywords?: string[];
+            /** @description 独立 SEO 标题；空串转为 `null`，公开页回退到文章标题。 */
+            seo_title?: string | null;
             /** @description URL 别名；缺省时保持现有值。 */
             slug?: string | null;
             /** @description 摘要，最长 500 字符。 */
@@ -6397,6 +7050,48 @@ export interface operations {
             };
         };
     };
+    preflightArticle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreflightArticleRequest"];
+            };
+        };
+        responses: {
+            /** @description 预检结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticlePreflightResponse"];
+                };
+            };
+            /** @description 请求内容非法 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 content:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     previewArticle: {
         parameters: {
             query?: never;
@@ -6726,6 +7421,35 @@ export interface operations {
             };
             /** @description 文章不存在（ARTICLE_NOT_FOUND） */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createInternalLinkSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7130,6 +7854,31 @@ export interface operations {
             };
         };
     };
+    listArticleSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+                page: number;
+                page_size: number;
+                kind: string | null;
+                status: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionPageResponse"];
+                };
+            };
+        };
+    };
     unscheduleArticle: {
         parameters: {
             query?: never;
@@ -7437,6 +8186,116 @@ export interface operations {
             };
             /** @description 未认证或 Session 已失效 */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listSiteBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupResponse"][];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupResponse"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteSiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadSiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": unknown;
+                };
+            };
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8336,6 +9195,53 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createContentAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentAuditRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+        };
+    };
+    listContentAuditSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: number;
+                page_size: number;
+                kind: string | null;
+                status: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionPageResponse"];
                 };
             };
         };
@@ -9344,6 +10250,137 @@ export interface operations {
             };
         };
     };
+    listHomepageSections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomepageSectionResponse"][];
+                };
+            };
+        };
+    };
+    createHomepageSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomepageSectionRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomepageSectionResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reorderHomepageSections: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomepageOrderRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateHomepageSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HomepageSectionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HomepageSectionResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteHomepageSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getImport: {
         parameters: {
             query?: never;
@@ -9464,6 +10501,96 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    listBackgroundJobs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: number;
+                page_size: number;
+                kind: string | null;
+                status: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务分页 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPageResponse"];
+                };
+            };
+        };
+    };
+    getBackgroundJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务详情 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobResponse"];
+                };
+            };
+        };
+    };
+    dismissBackgroundJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已删除 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    retryBackgroundJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 任务 ID */
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已重新入队 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -11919,6 +13046,49 @@ export interface operations {
             };
         };
     };
+    searchAdminContent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 搜索关键词，Trim 后 1–100 字符。 */
+                q: string;
+                /** @description 最大结果数，默认 20、最大 50。 */
+                limit: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 搜索结果 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminSearchResponse"];
+                };
+            };
+            /** @description 关键词为空或超长 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 无 content:manage 权限 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listAdminSeries: {
         parameters: {
             query?: never;
@@ -12133,7 +13303,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 分组名：appearance / email / integrations / ai / social */
+                /** @description 分组名：appearance / email / integrations / ai / social / subscription */
                 group: string;
             };
             cookie?: never;
@@ -12183,7 +13353,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 分组名：appearance / email / integrations / ai / social */
+                /** @description 分组名：appearance / email / integrations / ai / social / subscription */
                 group: string;
             };
             cookie?: never;
@@ -12337,6 +13507,106 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listSubscribers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page: number;
+                page_size: number;
+                status: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriberPageResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteSubscriber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acceptContentSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentSuggestionResponse"];
+                };
+            };
+        };
+    };
+    dismissContentSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContentSuggestionResponse"];
                 };
             };
         };
@@ -13005,6 +14275,38 @@ export interface operations {
                 };
             };
             /** @description 分页越界（PAGE_OUT_OF_RANGE） */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPublicArticleRedirect: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 历史文章 Slug */
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 重定向目标 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ArticleRedirectResponse"];
+                };
+            };
+            /** @description 历史链接不存在或目标未发布 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -13828,6 +15130,25 @@ export interface operations {
             };
         };
     };
+    getPublicHomepage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicHomepageSectionResponse"][];
+                };
+            };
+        };
+    };
     listPublicJournals: {
         parameters: {
             query?: never;
@@ -14373,6 +15694,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicSiteResponse"];
+                };
+            };
+        };
+    };
+    requestSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscribeRequest"];
+            };
+        };
+        responses: {
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionMessageResponse"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    confirmSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmSubscriptionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionMessageResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unsubscribe: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UnsubscribeRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionMessageResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

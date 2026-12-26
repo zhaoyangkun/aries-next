@@ -895,6 +895,10 @@ impl CommentRepository for PostgresCommentRepository {
                 max_attempts: row.5,
                 run_at: row.6,
                 last_error: row.7,
+                result: None,
+                progress: 0,
+                completed_at: Some(row.9),
+                created_by: None,
                 created_at: row.8,
                 updated_at: row.9,
             })

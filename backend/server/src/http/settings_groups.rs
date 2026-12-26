@@ -1,4 +1,4 @@
-//! Admin 设置分组管理：appearance / email / integrations / ai / social 五组的读取与更新。
+//! Admin 设置分组管理：appearance / email / integrations / ai / social / subscription 六组的读取与更新。
 //! email / ai 组为部分合并语义：Patch 全部字段可选，省略或显式 null 的字段保持不变，
 //! 只更新提交的字段；appearance / integrations / social 组为全量覆盖。
 //! Secret 字段（smtp_password / api_key）为 write-only：GET 只回 `*_set: bool`；
@@ -176,6 +176,10 @@ struct AiFeatureTogglesSchema {
     comment_moderation: bool,
     /// 相关文章推荐与对话式搜索。
     smart_search: bool,
+    /// AI 内链建议。
+    editor_internal_links: bool,
+    /// AI 内容巡检。
+    content_audit: bool,
 }
 
 /// `aries_core::ai::CommentModerationAction` 的 Schema 镜像。
@@ -331,6 +335,11 @@ fn settings_view(record: &SettingGroupRecord) -> Result<serde_json::Value, ApiEr
             let parsed: SocialSettings = parse_payload(record.payload.clone())?;
             serde_json::to_value(parsed).map_err(|_| SettingError::Validation.into())
         }
+        SettingGroup::Subscription => {
+            let parsed: aries_core::subscriptions::SubscriptionSettings =
+                parse_payload(record.payload.clone())?;
+            serde_json::to_value(parsed).map_err(|_| SettingError::Validation.into())
+        }
     }
 }
 
@@ -353,7 +362,7 @@ fn to_response(record: SettingGroupRecord) -> Result<SettingGroupResponse, ApiEr
     summary = "读取分组设置",
     description = "读取分组设置，需要 `settings:manage` 权限。email 组的 `smtp_password`、ai 组的 `api_key` 为 write-only，响应只携带 `*_set` 表示是否已设置。",
     security(("cookieAuth" = [])),
-    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social")),
+    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription")),
     responses(
         (status = 200, description = "分组设置与乐观锁版本", body = SettingGroupResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
@@ -381,7 +390,7 @@ async fn get_setting_group(
     summary = "更新分组设置",
     description = "更新分组设置，需要 `settings:manage` 权限。乐观锁：`expected_version` 与当前版本不匹配返回 409 `SETTING_VERSION_CONFLICT`，成功后 `version` 递增。appearance / integrations / social 组为全量覆盖；email / ai 组为部分合并（PATCH 语义）：字段省略或 `null` 保持不变。email 组 `smtp_password`、ai 组 `api_key` 三态：省略或 `null` 保持不变、空字符串清除、非空字符串更新。",
     security(("cookieAuth" = [])),
-    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social")),
+    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription")),
     request_body(content = SettingUpdateRequest, content_type = "application/json", description = "分组设置更新体"),
     responses(
         (status = 200, description = "返回更新后的分组设置", body = SettingGroupResponse),
@@ -516,6 +525,11 @@ async fn update_setting_group(
             // 全量覆盖语义（同 appearance）：提交体即新状态，写入前校验。
             let parsed: SocialSettings = parse_payload(request.settings)?;
             parsed.validate()?;
+            serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
+        }
+        SettingGroup::Subscription => {
+            let parsed: aries_core::subscriptions::SubscriptionSettings =
+                parse_payload(request.settings)?;
             serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
         }
     };

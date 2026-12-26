@@ -9,9 +9,11 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 
 import CommandChangeTheme from './command-change-theme.vue'
+import CommandSearchResults from './command-search-results.vue'
 import CommandToPage from './command-to-page.vue'
 
 const open = shallowRef(false)
+const keyword = ref('')
 // 首次打开前不挂载命令面板 Dialog 与列表项，减少所有后台页面的初始组件树开销。
 const hasOpened = shallowRef(false)
 
@@ -57,7 +59,7 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
     </Button>
 
     <CommandDialog v-if="hasOpened" v-model:open="open">
-      <CommandInput placeholder="输入命令或搜索菜单…" />
+      <CommandInput placeholder="搜索菜单、文章、页面、媒体…" @update:model-value="keyword = String($event)" />
       <CommandList>
         <CommandEmpty>
           <Empty class="py-8">
@@ -65,7 +67,7 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
               <EmptyMedia variant="icon">
                 <SearchXIcon :stroke-width="1.75" />
               </EmptyMedia>
-              <EmptyTitle>未找到匹配菜单</EmptyTitle>
+              <EmptyTitle>未找到匹配结果</EmptyTitle>
               <EmptyDescription>
                 试试其他关键词或检查拼写。
               </EmptyDescription>
@@ -73,6 +75,7 @@ const firstKey = computed(() => navigator?.userAgent.includes('Mac OS') ? '⌘' 
           </Empty>
         </CommandEmpty>
 
+        <CommandSearchResults :keyword="keyword" @select="closePanel" />
         <CommandToPage @select="closePanel" />
         <CommandSeparator />
         <CommandChangeTheme @select="closePanel" />

@@ -7,15 +7,19 @@ use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
 };
 
+pub mod admin_search;
 pub mod ai;
 pub mod analytics;
 pub mod auth;
+pub mod backups;
 pub mod chunks;
 pub mod comments;
 pub mod content;
+pub mod content_suggestions;
 pub mod email;
 pub mod feed_parser;
 pub mod galleries;
+pub mod homepage;
 pub mod jobs;
 pub mod journals;
 pub mod like;
@@ -32,21 +36,26 @@ pub mod series;
 pub mod settings;
 pub mod site_settings;
 pub mod storage;
+pub mod subscriptions;
 pub mod thumbnail;
 pub mod upload;
 pub mod webhooks;
 pub mod where_clause;
 
+pub use admin_search::PostgresAdminSearchRepository;
 pub use ai::{
     AnthropicProvider, DispatchingAiProvider, OpenAiCompatibleProvider, PostgresAiRequestRepository,
 };
 pub use analytics::PostgresAnalyticsRepository;
 pub use auth::PostgresAuthRepository;
+pub use backups::PostgresBackupRepository;
 pub use chunks::PostgresChunkRepository;
 pub use comments::PostgresCommentRepository;
 pub use content::PostgresContentRepository;
+pub use content_suggestions::PostgresContentSuggestionRepository;
 pub use email::{LettreEmailSender, PostgresEmailDeliveryRepository};
 pub use galleries::PostgresGalleryRepository;
+pub use homepage::PostgresHomepageRepository;
 pub use jobs::PostgresJobRepository;
 pub use journals::PostgresJournalRepository;
 pub use like::{escape_like, like_pattern};
@@ -60,6 +69,7 @@ pub use password::Argon2PasswordHasher;
 pub use series::PostgresSeriesRepository;
 pub use settings::PostgresSettingRepository;
 pub use site_settings::PostgresSiteSettingsRepository;
+pub use subscriptions::PostgresSubscriptionRepository;
 pub use webhooks::PostgresWebhookRepository;
 
 pub struct PostgresConfig {

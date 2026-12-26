@@ -18,6 +18,7 @@ pub enum SettingGroup {
     Integrations,
     Ai,
     Social,
+    Subscription,
 }
 
 impl SettingGroup {
@@ -29,6 +30,7 @@ impl SettingGroup {
             Self::Integrations => "integrations",
             Self::Ai => "ai",
             Self::Social => "social",
+            Self::Subscription => "subscription",
         }
     }
 }
@@ -50,6 +52,7 @@ impl FromStr for SettingGroup {
             "integrations" => Ok(Self::Integrations),
             "ai" => Ok(Self::Ai),
             "social" => Ok(Self::Social),
+            "subscription" => Ok(Self::Subscription),
             _ => Err(SettingError::InvalidGroup),
         }
     }
@@ -172,9 +175,14 @@ impl CaptchaProvider {
     }
 }
 
-/// 人机验证作用域白名单：公开评论、友链申请、密码文章解锁、站内 AI 问答。
-pub const CAPTCHA_ALLOWED_SCOPES: &[&str] =
-    &["comment", "link_apply", "article_unlock", "search_ask"];
+/// 人机验证作用域白名单：公开评论、友链申请、密码文章解锁、站内 AI 问答与邮件订阅。
+pub const CAPTCHA_ALLOWED_SCOPES: &[&str] = &[
+    "comment",
+    "link_apply",
+    "article_unlock",
+    "search_ask",
+    "subscription",
+];
 
 /// 第三方集成设置：受控 Integration Slot，仅结构化字段（禁止任意脚本片段注入）。
 /// `turnstile_secret_key` 为 write-only Secret，GET 永不回传明文。

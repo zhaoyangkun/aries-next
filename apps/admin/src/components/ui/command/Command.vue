@@ -70,6 +70,7 @@ watch(() => filterState.search, () => {
 })
 
 provideCommandContext({
+  filterItems,
   allItems,
   allGroups,
   filterState,

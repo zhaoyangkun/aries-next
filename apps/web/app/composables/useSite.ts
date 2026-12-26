@@ -25,6 +25,7 @@ const FALLBACK_SITE: PublicSite = {
   outdated_notice_days: 365,
   license_text: 'CC BY-NC-SA 4.0',
   license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+  subscription_enabled: false,
   // 后端暂不可用时没有建站时间，空串让 footer「已运行 X 天」按缺失处理（隐藏）
   created_at: '',
 }

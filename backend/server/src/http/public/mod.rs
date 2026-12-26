@@ -7,8 +7,10 @@ pub mod captcha;
 pub mod captcha_slider;
 pub mod comments;
 pub mod extended;
+pub mod homepage;
 pub mod series;
 pub mod site;
+pub mod subscriptions;
 pub mod taxonomy;
 
 use std::net::{IpAddr, SocketAddr};
@@ -52,8 +54,10 @@ pub fn router() -> Router<AppState> {
         .merge(extended::router())
         .merge(comments::router())
         .merge(series::router())
+        .merge(homepage::router())
         .merge(captcha::router())
         .merge(captcha_slider::router())
+        .merge(subscriptions::router())
 }
 
 /// 带 Cache-Control 的 JSON 响应；公开端点必须显式声明缓存策略。

@@ -794,8 +794,15 @@ fn test_app_with_hasher(
         .unwrap();
     build_app(AppState {
         database: database.clone(),
+        backups: Arc::new(aries_infra::PostgresBackupRepository::new(database.clone())),
+        admin_search: Arc::new(aries_infra::PostgresAdminSearchRepository::new(
+            database.clone(),
+        )),
         auth: repository,
         content: Arc::new(UnusedContentRepository),
+        suggestions: Arc::new(aries_infra::PostgresContentSuggestionRepository::new(
+            database.clone(),
+        )),
         markdown: Arc::new(PassthroughMarkdownRenderer),
         passwords: hasher,
         media: Arc::new(UnusedMediaRepository),
@@ -811,12 +818,18 @@ fn test_app_with_hasher(
         galleries: Arc::new(aries_infra::PostgresGalleryRepository::new(
             database.clone(),
         )),
+        homepage: Arc::new(aries_infra::PostgresHomepageRepository::new(
+            database.clone(),
+        )),
         links: Arc::new(aries_infra::PostgresLinkRepository::new(database.clone())),
         logs: Arc::new(aries_infra::PostgresLogRepository::new(database.clone())),
         navigation: Arc::new(aries_infra::PostgresNavigationRepository::new(
             database.clone(),
         )),
         settings: Arc::new(aries_infra::PostgresSettingRepository::new(
+            database.clone(),
+        )),
+        subscriptions: Arc::new(aries_infra::PostgresSubscriptionRepository::new(
             database.clone(),
         )),
         chunks: Arc::new(aries_infra::PostgresChunkRepository::new(database.clone())),
@@ -846,6 +859,8 @@ fn test_app_with_hasher(
             slow_request_ms: 0,
             log_error_spike_threshold: 0,
             openapi_docs_enabled: false,
+            backup_dir: std::env::temp_dir().join("aries-test-backups"),
+            backup_retention: 5,
         }),
         rate_limiter: RateLimiter::default(),
         log_handle: Arc::new(aries_server::logging::LogHandle::noop()),

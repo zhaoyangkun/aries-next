@@ -32,6 +32,10 @@ struct JobRow {
     max_attempts: i32,
     run_at: OffsetDateTime,
     last_error: Option<String>,
+    result: Option<serde_json::Value>,
+    progress: i16,
+    completed_at: Option<OffsetDateTime>,
+    created_by: Option<i64>,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -50,6 +54,10 @@ impl TryFrom<JobRow> for BackgroundJob {
             max_attempts: row.max_attempts,
             run_at: row.run_at,
             last_error: row.last_error,
+            result: row.result,
+            progress: row.progress,
+            completed_at: row.completed_at,
+            created_by: row.created_by,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
@@ -57,20 +65,21 @@ impl TryFrom<JobRow> for BackgroundJob {
 }
 
 const JOB_COLUMNS: &str = "id, kind, payload, status, attempts, max_attempts, run_at, \
-    last_error, created_at, updated_at";
+    last_error, result, progress, completed_at, created_by, created_at, updated_at";
 
 #[async_trait]
 impl JobRepository for PostgresJobRepository {
     /// 入队新任务（status 取列默认值 pending，payload 为 JSON）。
     async fn enqueue(&self, job: NewBackgroundJob) -> Result<BackgroundJob, JobError> {
         let query = format!(
-            "INSERT INTO background_jobs (kind, payload, max_attempts) \
-             VALUES ($1, $2, $3) RETURNING {JOB_COLUMNS}"
+            "INSERT INTO background_jobs (kind, payload, max_attempts, created_by) \
+             VALUES ($1, $2, $3, $4) RETURNING {JOB_COLUMNS}"
         );
         let row = logged_query_as::<JobRow>(&query)
             .bind(job.kind.as_str())
             .bind(job.payload)
             .bind(job.max_attempts)
+            .bind(job.created_by)
             .fetch_one(&self.pool)
             .await
             .map_err(map_sqlx)?;
@@ -92,7 +101,8 @@ impl JobRepository for PostgresJobRepository {
     async fn claim_next(&self) -> Result<Option<BackgroundJob>, JobError> {
         // FOR UPDATE SKIP LOCKED：并发 Worker 各自领取不同任务，不互相阻塞也不重复执行。
         let query = format!(
-            "UPDATE background_jobs SET status = 'running', updated_at = now() \
+            "UPDATE background_jobs SET status = 'running', progress = 0, result = NULL, \
+             completed_at = NULL, updated_at = now() \
              WHERE id = (SELECT id FROM background_jobs \
                  WHERE status = 'pending' AND run_at <= now() \
                  ORDER BY run_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) \
@@ -108,7 +118,8 @@ impl JobRepository for PostgresJobRepository {
     /// 标记完成；仅限 pending/running 行，异常状态返回 NotFound。
     async fn complete(&self, job_id: i64) -> Result<(), JobError> {
         let result = logged_query(
-            "UPDATE background_jobs SET status = 'done', last_error = NULL, updated_at = now() \
+            "UPDATE background_jobs SET status = 'done', last_error = NULL, progress = 100, \
+             completed_at = now(), updated_at = now() \
              WHERE id = $1 AND status IN ('pending', 'running')",
         )
         .bind(job_id)
@@ -116,6 +127,28 @@ impl JobRepository for PostgresJobRepository {
         .await
         .map_err(map_sqlx)?;
         if result.rows_affected() == 0 {
+            return Err(JobError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// 完成时同时保存可展示的结果摘要。
+    async fn complete_with_result(
+        &self,
+        job_id: i64,
+        result: serde_json::Value,
+    ) -> Result<(), JobError> {
+        let updated = logged_query(
+            "UPDATE background_jobs SET status = 'done', last_error = NULL, progress = 100, \
+             result = $2, completed_at = now(), updated_at = now() \
+             WHERE id = $1 AND status IN ('pending', 'running')",
+        )
+        .bind(job_id)
+        .bind(result)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        if updated.rows_affected() == 0 {
             return Err(JobError::NotFound);
         }
         Ok(())
@@ -129,6 +162,7 @@ impl JobRepository for PostgresJobRepository {
              status = CASE WHEN attempts + 1 >= max_attempts THEN 'failed' ELSE 'pending' END, \
              run_at = CASE WHEN attempts + 1 >= max_attempts THEN run_at \
                  ELSE now() + interval '30 seconds' END, \
+             completed_at = CASE WHEN attempts + 1 >= max_attempts THEN now() ELSE NULL END, \
              updated_at = now() \
              WHERE id = $1 AND status IN ('pending', 'running') RETURNING {JOB_COLUMNS}"
         );
@@ -190,8 +224,8 @@ impl JobRepository for PostgresJobRepository {
     async fn retry_failed(&self, job_id: i64) -> Result<BackgroundJob, JobError> {
         let query = format!(
             "UPDATE background_jobs \
-             SET status = 'pending', attempts = 0, last_error = NULL, \
-                 run_at = now(), updated_at = now() \
+             SET status = 'pending', attempts = 0, last_error = NULL, result = NULL, \
+                 progress = 0, completed_at = NULL, run_at = now(), updated_at = now() \
              WHERE id = $1 AND status = 'failed' \
              RETURNING {JOB_COLUMNS}"
         );
@@ -299,6 +333,7 @@ mod tests {
                 kind: JobKind::CommentNotification,
                 payload: serde_json::json!({}),
                 max_attempts: 1,
+                created_by: None,
             })
             .await?;
 
@@ -384,6 +419,7 @@ mod tests {
                 kind: JobKind::MetadataProbe,
                 payload: serde_json::json!({}),
                 max_attempts: 2,
+                created_by: None,
             })
             .await?;
 

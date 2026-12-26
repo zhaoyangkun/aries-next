@@ -188,6 +188,18 @@ fn map_sqlx(error: sqlx::Error) -> EmailDeliveryError {
 
 #[async_trait]
 impl EmailDeliveryRepository for PostgresEmailDeliveryRepository {
+    /// 按 ID 查询投递状态，供 Worker 在重试前避免重复发送。
+    async fn find(&self, delivery_id: i64) -> Result<Option<EmailDelivery>, EmailDeliveryError> {
+        let query = format!("SELECT {DELIVERY_COLUMNS} FROM email_deliveries WHERE id = $1");
+        logged_query_as::<DeliveryRow>(&query)
+            .bind(delivery_id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+            .map(TryInto::try_into)
+            .transpose()
+    }
+
     /// 登记投递记录（status 取列默认值 pending）。
     async fn create(
         &self,

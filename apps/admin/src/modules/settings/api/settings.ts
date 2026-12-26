@@ -39,7 +39,7 @@ export const siteSettingsApi = {
   },
 }
 
-export type SettingGroupName = 'appearance' | 'email' | 'integrations' | 'ai' | 'social'
+export type SettingGroupName = 'appearance' | 'email' | 'integrations' | 'ai' | 'social' | 'subscription'
 
 export type ColorSchemePreference = 'system' | 'light' | 'dark'
 export type ListDensity = 'comfortable' | 'compact'
@@ -121,6 +121,11 @@ export interface SocialSettings {
   links: SocialLink[]
 }
 
+export interface SubscriptionSettings {
+  enabled: boolean
+  notify_on_publish: boolean
+}
+
 // AI Provider 协议：anthropic 时 base_url 可省略（Backend 默认 https://api.anthropic.com）。
 export type AiProtocol = 'openai' | 'anthropic'
 
@@ -130,6 +135,8 @@ export interface AiFeatureToggles {
   editor_assist: boolean
   comment_moderation: boolean
   smart_search: boolean
+  editor_internal_links: boolean
+  content_audit: boolean
 }
 
 // AI 评论审核命中高置信垃圾后的处置策略
@@ -278,6 +285,20 @@ export const settingsGroupApi = {
     const { data } = await api.put<SettingGroupResponse<SocialSettings>>('/api/admin/settings/social', {
       expected_version: expectedVersion,
       settings,
+    })
+    return data
+  },
+
+  /** 读取邮件订阅设置。 */
+  async getSubscriptions() {
+    const { data } = await api.get<SettingGroupResponse<SubscriptionSettings>>('/api/admin/settings/subscription')
+    return data
+  },
+
+  /** 更新邮件订阅设置，携带 expected_version 乐观锁。 */
+  async updateSubscriptions(expectedVersion: number, settings: SubscriptionSettings) {
+    const { data } = await api.put<SettingGroupResponse<SubscriptionSettings>>('/api/admin/settings/subscription', {
+      expected_version: expectedVersion, settings,
     })
     return data
   },

@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use common::TestApp;
 
 /// 期望的公开字段集合：与 `PublicSiteResponse` 一一对应，新增内部配置默认不得出现。
-const PUBLIC_SITE_KEYS: [&str; 23] = [
+const PUBLIC_SITE_KEYS: [&str; 24] = [
     "analytics",
     "captcha",
     "code_theme",
@@ -35,6 +35,7 @@ const PUBLIC_SITE_KEYS: [&str; 23] = [
     "site_url",
     "site_verification_token",
     "social_links",
+    "subscription_enabled",
 ];
 
 async fn get_public_site(app: &TestApp) -> anyhow::Result<serde_json::Value> {
@@ -321,7 +322,10 @@ async fn public_site_never_leaks_setting_group_secrets() -> anyhow::Result<()> {
                         "{key} must be string or null: {value}"
                     )
                 }
-                "rss_full_text" | "related_articles_enabled" | "code_theme_always_dark" => {
+                "rss_full_text"
+                | "related_articles_enabled"
+                | "code_theme_always_dark"
+                | "subscription_enabled" => {
                     ensure!(value.is_boolean(), "{key} must be bool: {value}")
                 }
                 "outdated_notice_days" => ensure!(

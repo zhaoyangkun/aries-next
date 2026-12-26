@@ -13,7 +13,7 @@ Aries Next 是博客系统 Aries 的新一代重写实现，采用 Modular Monol
 - Admin：Vue 3、TypeScript、Vite 8、vue-router 5（文件路由）+ vite-plugin-vue-layouts、Pinia 4、Tailwind CSS 4、shadcn-vue（基于 shadcn-vue-admin 模板重建）、Reka UI、`@lucide/vue` 图标
 - Public Web：Nuxt 4（4.5.1）、Vue 3、SSR、Tailwind CSS 4
 - Migration：Rust 工具，MySQL 只读源 + PostgreSQL 目标
-- AI：Provider Adapter、SSE 流式输出（编辑器助手改写/摘要/元数据/标签推荐/导读、评论 AI 审核，见 `backend/server/src/http/ai.rs`）；Embedding / RAG（相关文章 + 对话式搜索）已实现，默认关闭，后台开启 `smart_search` 并配置 Embedding 端点后启用（见 `docs/blog-feature-map.md` §9）
+- AI：Provider Adapter、SSE 流式输出（编辑器助手改写/摘要/元数据/标签推荐/导读、评论 AI 审核，见 `backend/server/src/http/ai.rs`）；AI 内链与内容巡检使用独立开关、结构化建议与人工保存（见 `backend/server/src/ai_maintenance.rs`）；Embedding / RAG（相关文章 + 对话式搜索）已实现，默认关闭，后台开启 `smart_search` 并配置 Embedding 端点后启用（见 `docs/blog-feature-map.md` §9）
 
 项目优先级：数据安全、可回滚迁移、SEO、可测试性、长期可维护性。不提前拆分 Microservice。
 
@@ -49,7 +49,7 @@ admin/web ---> OpenAPI Contract ---> server
 - `aries-infra` 实现 core 定义的 Contract（`PostgresAuthRepository`、`PostgresContentRepository`、`Argon2PasswordHasher`、`ComrakMarkdownRenderer`）。
 - HTTP Request DTO、Response DTO、Domain Object 和 Database Entity 必须分离；不直接返回 Database Entity。
 
-`backend/server/src/http/` 下已实现的管理端路由模块：`auth`、`articles`、`taxonomy`、`profile`、`media`（媒体库与 Markdown 导入）、`site_settings`、`comments`、`dashboard`、`audit`、`pages`、`journals`、`galleries`（含条目与图库分类）、`links`（含友链分类）、`navigation`、`settings_groups`（appearance / email / integrations / ai 分组设置）、`ai`、`logs`（运行日志查询、SQL 日志开关、运行时级别覆盖与 SSE 实时 tail）；`public/` 下为匿名端点（文章列表/详情/解锁/浏览计数与评论、分类、标签、归档、搜索、站点信息，以及 `public/extended.rs` 的页面、日志、图库、友链、导航）。`/api/media/files/*path` 提供匿名媒体文件服务；`backend/server/src/worker.rs` 承载后台任务轮询（`media_cleanup` / `metadata_probe` / `comment_notification`（lettre SMTP 发送，投递审计落 `email_deliveries`）；历史遗留的 `import_markdown` 直接标 Done），单任务 panic 被 catch_unwind 隔离为失败、不杀死轮询循环；另每天物理清理一次 `admin_sessions` 中已过期或已撤销的 Session（`AuthRepository::delete_expired_sessions`）。
+`backend/server/src/http/` 下已实现的管理端路由模块：`auth`、`articles`、`taxonomy`、`profile`、`media`（媒体库与 Markdown 导入）、`site_settings`、`comments`、`dashboard`、`audit`、`pages`、`journals`、`galleries`（含条目与图库分类）、`links`（含友链分类）、`navigation`、`homepage`（首页区块）、`jobs`（任务中心）、`content_maintenance`（AI 内链与内容巡检）、`subscriptions`（订阅者管理）、`backups`（Owner 整站备份）、`settings_groups`（appearance / email / integrations / ai / social / subscription 分组设置）、`ai`、`logs`（运行日志查询、SQL 日志开关、运行时级别覆盖与 SSE 实时 tail）；`public/` 下为匿名端点（文章列表/详情/解锁/浏览计数与评论、分类、标签、归档、搜索、历史 Slug 解析、首页区块、站点信息、邮件订阅/确认/退订，以及 `public/extended.rs` 的页面、日志、图库、友链、导航）。`/api/media/files/*path` 提供匿名媒体文件服务；`backend/server/src/worker.rs` 承载后台任务轮询（`media_cleanup` / `metadata_probe` / `comment_notification`（lettre SMTP 发送，投递审计落 `email_deliveries`）；历史遗留的 `import_markdown` 直接标 Done），单任务 panic 被 catch_unwind 隔离为失败、不杀死轮询循环；另每天物理清理一次 `admin_sessions` 中已过期或已撤销的 Session（`AuthRepository::delete_expired_sessions`）。
 
 ## 环境要求与本地启动
 
@@ -71,7 +71,7 @@ pnpm dev:web     # http://127.0.0.1:3000
 
 Backend 监听 `SERVER_ADDR`（默认 `0.0.0.0:8088`），未注册根路径 `/`，访问返回 404。健康检查：`/api/health/live`、`/api/health/ready`。
 
-关键环境变量（完整默认值见 `.env.example`）：`APP_ENV`、`SERVER_ADDR`、`DATABASE_HOST/PORT/USERNAME/PASSWORD/NAME/SCHEMA`（全部未设置时回退读取 `DATABASE_URL`）、`DATABASE_SLOW_QUERY_MS`（SQL 慢查询阈值，毫秒，默认 500，0 关闭；超时以 WARN 记入运行日志）、`BOOTSTRAP_SECRET`（必填，≥ 24 字符，用于一次性创建首个 Owner）、`ADMIN_ORIGINS`（逗号分隔的精确 Origin 白名单）、`SESSION_TTL_HOURS`（1–720）、`SESSION_COOKIE_SECURE`（production 默认 true）、`MEDIA_PROVIDER`（local 或 s3）、`MEDIA_LOCAL_DIR`、`MEDIA_PUBLIC_BASE_URL`、`S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/REGION/PUBLIC_BASE_URL`、`MIGRATION_MYSQL_URL`、`MIGRATION_POSTGRES_URL`、`RUST_LOG`、`LOG_DIR`（日志文件目录，默认 `./logs`）、`LOG_RETENTION_DAYS`（日志保留天数，默认 14）、`LOG_SQL`（SQL 语句日志开关，仅启动初始值：未设置时非 production 默认 true、production 默认 false，运行期可在 Admin「系统 → 运行日志」页切换，无需重启）、`LOG_SLOW_REQUEST_MS`（慢请求阈值，毫秒，默认 1000，0 关闭）、`LOG_ERROR_SPIKE_THRESHOLD`（ERROR 尖峰阈值：最近 5 分钟 ERROR 数，默认 10，0 关闭）。
+关键环境变量（完整默认值见 `.env.example`）：`APP_ENV`、`SERVER_ADDR`、`DATABASE_HOST/PORT/USERNAME/PASSWORD/NAME/SCHEMA`（全部未设置时回退读取 `DATABASE_URL`）、`DATABASE_SLOW_QUERY_MS`（SQL 慢查询阈值，毫秒，默认 500，0 关闭；超时以 WARN 记入运行日志）、`BOOTSTRAP_SECRET`（必填，≥ 24 字符，用于一次性创建首个 Owner）、`ADMIN_ORIGINS`（逗号分隔的精确 Origin 白名单）、`SESSION_TTL_HOURS`（1–720）、`SESSION_COOKIE_SECURE`（production 默认 true）、`MEDIA_PROVIDER`（local 或 s3）、`MEDIA_LOCAL_DIR`、`MEDIA_PUBLIC_BASE_URL`、`S3_ENDPOINT/BUCKET/ACCESS_KEY/SECRET_KEY/REGION/PUBLIC_BASE_URL`、`MIGRATION_MYSQL_URL`、`MIGRATION_POSTGRES_URL`、`RUST_LOG`、`LOG_DIR`（日志文件目录，默认 `./logs`）、`LOG_RETENTION_DAYS`（日志保留天数，默认 14）、`LOG_SQL`（SQL 语句日志开关，仅启动初始值：未设置时非 production 默认 true、production 默认 false，运行期可在 Admin「系统 → 运行日志」页切换，无需重启）、`LOG_SLOW_REQUEST_MS`（慢请求阈值，毫秒，默认 1000，0 关闭）、`LOG_ERROR_SPIKE_THRESHOLD`（ERROR 尖峰阈值：最近 5 分钟 ERROR 数，默认 10，0 关闭）、`BACKUP_DIR`（Admin 整站备份目录，默认 `./data/backups`）、`BACKUP_RETENTION`（本地保留份数，默认 5，1–20）。
 
 ## 构建与验证命令
 

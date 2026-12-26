@@ -1,6 +1,6 @@
 import { api, type ApiErrorResponse } from '@/shared/api/client'
 
-export type AiFeature = 'editor_rewrite' | 'editor_summary' | 'editor_metadata' | 'editor_tags' | 'editor_brief' | 'comment_moderation'
+export type AiFeature = 'editor_rewrite' | 'editor_summary' | 'editor_metadata' | 'editor_tags' | 'editor_brief' | 'comment_moderation' | 'editor_internal_links' | 'content_audit' | 'search_ask'
 export type AiRequestStatus = 'success' | 'failed' | 'cancelled'
 
 export interface AiUsageItem {

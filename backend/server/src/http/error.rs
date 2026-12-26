@@ -4,9 +4,12 @@
 
 use aries_core::ai::AiError;
 use aries_core::auth::AuthError;
+use aries_core::backups::BackupError;
 use aries_core::comments::CommentError;
 use aries_core::content::ContentError;
+use aries_core::content_suggestions::SuggestionError;
 use aries_core::galleries::GalleryError;
+use aries_core::homepage::HomepageError;
 use aries_core::jobs::JobError;
 use aries_core::journals::JournalError;
 use aries_core::links::LinkError;
@@ -15,6 +18,7 @@ use aries_core::media::MediaError;
 use aries_core::navigation::NavigationError;
 use aries_core::pages::PageError;
 use aries_core::settings::SettingError;
+use aries_core::subscriptions::SubscriptionError;
 use axum::{
     Json,
     http::StatusCode,
@@ -224,6 +228,68 @@ impl ApiError {
 }
 
 /// 内容域错误映射：校验失败 → 400，冲突/未回收 → 409，不存在 → 404，存储/渲染故障 → 500（记日志）。
+impl From<SuggestionError> for ApiError {
+    fn from(error: SuggestionError) -> Self {
+        match error {
+            SuggestionError::NotFound => Self::not_found(
+                "SUGGESTION_NOT_FOUND",
+                "Content suggestion was not found or already handled",
+            ),
+            SuggestionError::StoreUnavailable => Self::internal_logged(&error),
+        }
+    }
+}
+
+impl From<BackupError> for ApiError {
+    fn from(error: BackupError) -> Self {
+        match error {
+            BackupError::AlreadyRunning => Self::conflict(
+                "BACKUP_ALREADY_RUNNING",
+                "Another backup is already running",
+            ),
+            BackupError::NotFound => {
+                Self::not_found("BACKUP_NOT_FOUND", "Backup was not found or is not ready")
+            }
+            BackupError::StoreUnavailable => Self::internal_logged(&error),
+        }
+    }
+}
+
+impl From<SubscriptionError> for ApiError {
+    fn from(error: SubscriptionError) -> Self {
+        match error {
+            SubscriptionError::InvalidConfirmation => Self::bad_request(
+                "INVALID_SUBSCRIPTION_TOKEN",
+                "Confirmation token is invalid or expired",
+            ),
+            SubscriptionError::NotFound => {
+                Self::not_found("SUBSCRIBER_NOT_FOUND", "Subscriber was not found")
+            }
+            SubscriptionError::StoreUnavailable => Self::internal_logged(&error),
+        }
+    }
+}
+
+impl From<HomepageError> for ApiError {
+    fn from(error: HomepageError) -> Self {
+        match error {
+            HomepageError::Validation => Self::bad_request(
+                "INVALID_HOMEPAGE_SECTION",
+                "Homepage section payload is invalid",
+            ),
+            HomepageError::NotFound => Self::not_found(
+                "HOMEPAGE_SECTION_NOT_FOUND",
+                "Homepage section was not found",
+            ),
+            HomepageError::Conflict => Self::conflict(
+                "HOMEPAGE_SECTION_CONFLICT",
+                "Homepage section conflicts with existing content",
+            ),
+            HomepageError::StoreUnavailable => Self::internal_logged(&error),
+        }
+    }
+}
+
 impl From<ContentError> for ApiError {
     fn from(error: ContentError) -> Self {
         match error {

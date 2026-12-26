@@ -123,7 +123,8 @@ async fn site_scenario(app: &TestApp) -> anyhow::Result<()> {
             "site_name",
             "site_url",
             "site_verification_token",
-            "social_links"
+            "social_links",
+            "subscription_enabled"
         ],
         "unexpected public site fields: {keys:?}"
     );

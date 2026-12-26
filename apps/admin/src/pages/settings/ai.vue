@@ -38,6 +38,8 @@ const form = reactive({
   comment_moderation: false,
   comment_moderation_action: 'mark_spam' as CommentModerationAction,
   smart_search: false,
+  editor_internal_links: false,
+  content_audit: false,
   embedding_base_url: '',
   embedding_model: '',
 })
@@ -69,6 +71,9 @@ const featureMeta: Record<AiFeature, string> = {
   editor_tags: '编辑器 · 标签推荐',
   editor_brief: '编辑器 · AI 导读',
   comment_moderation: '评论自动审核',
+  editor_internal_links: '内容维护 · AI 内链',
+  content_audit: '内容维护 · AI 巡检',
+  search_ask: '公开站 · AI 问答',
 }
 
 const statusMeta: Record<AiRequestStatus, { label: string, variant: 'success' | 'secondary' | 'destructive' | 'outline' }> = {
@@ -101,6 +106,8 @@ onMounted(async () => {
     form.comment_moderation = record.settings.features.comment_moderation
     form.comment_moderation_action = record.settings.comment_moderation_action ?? 'mark_spam'
     form.smart_search = record.settings.features.smart_search
+    form.editor_internal_links = record.settings.features.editor_internal_links
+    form.content_audit = record.settings.features.content_audit
     form.embedding_base_url = record.settings.embedding_base_url ?? ''
     form.embedding_model = record.settings.embedding_model ?? ''
   }
@@ -131,6 +138,8 @@ async function save() {
         editor_assist: form.editor_assist,
         comment_moderation: form.comment_moderation,
         smart_search: form.smart_search,
+        editor_internal_links: form.editor_internal_links,
+        content_audit: form.content_audit,
       },
       comment_moderation_action: form.comment_moderation_action,
       // 省略/null 保持不变：留空提交 null，不清除服务端已保存的值。
@@ -369,6 +378,14 @@ function tokenText(item: AiUsageItem) {
                   <span class="block text-xs font-normal text-muted-foreground">开启后启用相关文章推荐与站内 AI 问答；需配置 Embedding 端点，推荐本地 Ollama（免费）</span>
                 </label>
                 <Switch id="ai-smart-search" v-model="form.smart_search" :disabled="loading || saving" />
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <label for="ai-internal-links" class="cursor-pointer text-sm">AI 内链建议<span class="block text-xs font-normal text-muted-foreground">为文章推荐候选已发布内容，人工审阅后才可应用</span></label>
+                <Switch id="ai-internal-links" v-model="form.editor_internal_links" :disabled="loading || saving" />
+              </div>
+              <div class="flex items-center justify-between gap-3">
+                <label for="ai-content-audit" class="cursor-pointer text-sm">AI 语义巡检<span class="block text-xs font-normal text-muted-foreground">在内容健康页显式开启后运行，记录 Token 用量</span></label>
+                <Switch id="ai-content-audit" v-model="form.content_audit" :disabled="loading || saving" />
               </div>
             </fieldset>
 
