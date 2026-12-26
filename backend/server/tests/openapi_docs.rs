@@ -98,7 +98,9 @@ fn exported_yaml_matches_committed_generated_file() {
         env!("CARGO_MANIFEST_DIR"),
         "/../../docs/openapi.yaml"
     ))
-    .expect("read committed docs/openapi.yaml");
+    .expect("read committed docs/openapi.yaml")
+    // Git 的 autocrlf 会把文本工作区转为 CRLF；契约语义比较统一使用生成器的 LF。
+    .replace("\r\n", "\n");
     assert_eq!(
         generated, committed,
         "docs/openapi.yaml 与代码注解脱节：请在仓库根目录运行 `pnpm sync:api` 并提交"

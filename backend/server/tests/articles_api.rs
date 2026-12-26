@@ -1159,6 +1159,33 @@ impl aries_core::comments::CommentRepository for StubCommentRepository {
 /// 若沿用指向 `127.0.0.1:1` 的 lazy `PgPool` 会在连接池等待上超时返回 408。
 struct StubWebhookRepository;
 
+// 发布会读取订阅设置；默认空配置让纯 Mock 用例无需连接 PostgreSQL。
+struct StubSettingRepository;
+
+#[async_trait]
+impl aries_core::settings::SettingRepository for StubSettingRepository {
+    async fn get_group(
+        &self,
+        group: aries_core::settings::SettingGroup,
+    ) -> Result<aries_core::settings::SettingGroupRecord, aries_core::settings::SettingError> {
+        Ok(aries_core::settings::SettingGroupRecord {
+            group,
+            payload: serde_json::json!({}),
+            version: 1,
+            updated_by: None,
+            updated_at: OffsetDateTime::now_utc(),
+        })
+    }
+
+    async fn update_group(
+        &self,
+        _group: aries_core::settings::SettingGroup,
+        _update: aries_core::settings::SettingGroupUpdate,
+    ) -> Result<aries_core::settings::SettingGroupRecord, aries_core::settings::SettingError> {
+        Err(aries_core::settings::SettingError::StoreUnavailable)
+    }
+}
+
 #[async_trait]
 impl aries_core::webhooks::WebhookRepository for StubWebhookRepository {
     async fn list(
@@ -1277,9 +1304,7 @@ fn test_app(role: Role) -> Router {
         navigation: Arc::new(aries_infra::PostgresNavigationRepository::new(
             database.clone(),
         )),
-        settings: Arc::new(aries_infra::PostgresSettingRepository::new(
-            database.clone(),
-        )),
+        settings: Arc::new(StubSettingRepository),
         subscriptions: Arc::new(aries_infra::PostgresSubscriptionRepository::new(
             database.clone(),
         )),
