@@ -8,13 +8,18 @@ const route = useRoute()
 const slug = computed(() => String(route.params.slug))
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 
-// 未知标签 Slug 时后端返回 404，由 usePublicApi 转为 error.vue
-const { data, status } = await usePublicApi<PublicArticlePage>(
-  'tag-articles',
-  () => `/tags/${slug.value}/articles`,
-  { query: { page }, watch: [slug, page] },
-)
-const { tags, resolveTags } = await useTags()
+// 未知标签 Slug 时后端返回 404，由 usePublicApi 转为 error.vue；文章与标签表并行获取
+const [
+  { data, status },
+  { tags, resolveTags },
+] = await Promise.all([
+  usePublicApi<PublicArticlePage>(
+    'tag-articles',
+    () => `/tags/${slug.value}/articles`,
+    { query: { page }, watch: [slug, page] },
+  ),
+  useTags(),
+])
 const tag = computed(() => tags.value.find((t) => t.slug === slug.value))
 
 const siteUrl = useSiteUrl()

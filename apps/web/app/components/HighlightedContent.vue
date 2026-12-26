@@ -27,6 +27,11 @@ const codeThemeAlwaysDark = computed(() => Boolean(siteState.value?.code_theme_a
 const zoomImages = ref<LightboxImage[]>([])
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
+// 灯箱代码只在首次点击图片后加载，后续保留实例以播放关闭过渡
+const lightboxLoaded = ref(false)
+watch(lightboxOpen, (open) => {
+  if (open) lightboxLoaded.value = true
+})
 
 type Mermaid = (typeof import('mermaid'))['default']
 
@@ -393,7 +398,8 @@ watch(codeThemes, (pair, prev) => {
     v-bind="$attrs"
     v-html="html ?? ''"
   />
-  <AppImageLightbox
+  <LazyAppImageLightbox
+    v-if="lightboxLoaded"
     v-model:open="lightboxOpen"
     v-model:index="lightboxIndex"
     :images="zoomImages"

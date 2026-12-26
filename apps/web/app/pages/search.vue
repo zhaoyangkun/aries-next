@@ -29,14 +29,20 @@ const hasKeyword = computed(() => q.value.length > 0)
 // 高亮用关键词列表（空格分词、去重）
 const keywords = computed(() => parseKeywords(q.value))
 
-const { data, status } = await usePublicApi<PublicArticlePage>(
-  'search-results',
-  '/search',
-  { query: { q, page }, watch: [q, page], enabled: hasKeyword },
-)
-// 分类与标签表供结果卡片查名，保持与首页卡片视觉一致
-const { data: categories } = await usePublicApi<PublicCategory[]>('category-list', '/categories')
-const { resolveTags } = await useTags()
+const [
+  { data, status },
+  { data: categories },
+  { resolveTags },
+] = await Promise.all([
+  usePublicApi<PublicArticlePage>(
+    'search-results',
+    '/search',
+    { query: { q, page }, watch: [q, page], enabled: hasKeyword },
+  ),
+  // 分类与标签表供结果卡片查名，保持与首页卡片视觉一致
+  usePublicApi<PublicCategory[]>('category-list', '/categories'),
+  useTags(),
+])
 const categoryMap = computed(() => {
   const map = new Map<number, PublicTaxonomyRef>()
   for (const c of categories.value ?? []) map.set(c.id, c)

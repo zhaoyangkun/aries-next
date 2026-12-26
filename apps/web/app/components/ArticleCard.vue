@@ -155,6 +155,7 @@ const {
         :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
         :style="{ viewTransitionName: `cover-${article.id}` }"
         loading="lazy"
+        decoding="async"
         @error="onCoverError"
       >
     </NuxtLink>

@@ -8,15 +8,21 @@ const route = useRoute()
 const slug = computed(() => String(route.params.slug))
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 
-// 未知分类 Slug 时后端返回 404，由 usePublicApi 转为 error.vue
-const { data, status } = await usePublicApi<PublicArticlePage>(
-  'category-articles',
-  () => `/categories/${slug.value}/articles`,
-  { query: { page }, watch: [slug, page] },
-)
-// 分类名称/描述用于标题与 SEO；标签表供卡片标签 chips 查名
-const { data: categories } = await usePublicApi<PublicCategory[]>('category-list', '/categories')
-const { resolveTags } = await useTags()
+// 未知分类 Slug 时后端返回 404，由 usePublicApi 转为 error.vue；独立数据并行获取以缩短 SSR 等待
+const [
+  { data, status },
+  { data: categories },
+  { resolveTags },
+] = await Promise.all([
+  usePublicApi<PublicArticlePage>(
+    'category-articles',
+    () => `/categories/${slug.value}/articles`,
+    { query: { page }, watch: [slug, page] },
+  ),
+  // 分类名称/描述用于标题与 SEO；标签表供卡片标签 chips 查名
+  usePublicApi<PublicCategory[]>('category-list', '/categories'),
+  useTags(),
+])
 const category = computed(() => (categories.value ?? []).find((c) => c.slug === slug.value))
 
 const siteUrl = useSiteUrl()

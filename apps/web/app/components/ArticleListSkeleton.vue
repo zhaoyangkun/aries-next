@@ -14,7 +14,7 @@ withDefaults(
     <div
       v-for="index in count"
       :key="index"
-      class="flex flex-col gap-4 py-8 sm:flex-row sm:gap-8"
+      class="-mx-3 flex flex-col gap-4 rounded-2xl px-3 py-8 sm:-mx-4 sm:flex-row sm:gap-8 sm:px-4"
       aria-hidden="true"
     >
       <div class="min-w-0 flex-1 space-y-3">
