@@ -420,7 +420,7 @@ watch(() => props.index, (nextIndex) => {
   if (props.open) preloadNeighbors(nextIndex)
 })
 
-// 灯箱打开时锁定页面滚动、移入焦点并在关闭后归还焦点
+// 灯箱打开时锁定页面滚动、移入焦点并在关闭后归还焦点；immediate 覆盖懒加载后首次即为打开状态的场景
 watch(() => props.open, async (open) => {
   if (!import.meta.client) return
   document.body.style.overflow = open ? 'hidden' : ''
@@ -435,7 +435,7 @@ watch(() => props.open, async (open) => {
     lastActiveElement?.focus()
     lastActiveElement = null
   }
-})
+}, { immediate: true })
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeyDown)

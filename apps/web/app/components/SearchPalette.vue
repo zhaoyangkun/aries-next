@@ -78,7 +78,7 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-// 打开时锁 body 滚动并自动聚焦输入框
+// 打开时锁 body 滚动并自动聚焦输入框；懒加载首次挂载时 open 已为 true，因此立即执行一次
 watch(open, async (value) => {
   if (!import.meta.client) return
   document.body.style.overflow = value ? 'hidden' : ''
@@ -86,7 +86,7 @@ watch(open, async (value) => {
     await nextTick()
     inputRef.value?.focus()
   }
-})
+}, { immediate: true })
 
 onBeforeUnmount(() => {
   if (!import.meta.client) return

@@ -21,7 +21,7 @@ const siteUrl = useSiteUrl()
 
 const slug = computed(() => String(route.params.slug))
 
-const { data: article, status } = await usePublicApi<ArticleDetailWithAi>(
+const articleRequest = usePublicApi<ArticleDetailWithAi>(
   'article-detail',
   () => `/articles/${slug.value}`,
   {
@@ -34,7 +34,7 @@ const { data: article, status } = await usePublicApi<ArticleDetailWithAi>(
 // 相关阅读：仅在站点已开启 AI 检索且配置 Embedding 时请求，避免默认关闭时每次进详情页触发 404 控制台报错；
 // ignoreError 兜底运行期开关变更或上游瞬时故障，不让整页落入 404
 const relatedEnabled = computed(() => Boolean(site.value.related_articles_enabled))
-const { data: related } = await usePublicApi<RelatedArticleItem[]>(
+const relatedRequest = usePublicApi<RelatedArticleItem[]>(
   'article-related',
   () => `/articles/${slug.value}/related`,
   {
@@ -44,6 +44,10 @@ const { data: related } = await usePublicApi<RelatedArticleItem[]>(
     ignoreError: true,
   },
 )
+const [
+  { data: article, status },
+  { data: related },
+] = await Promise.all([articleRequest, relatedRequest])
 const relatedArticles = computed(() => related.value ?? [])
 
 const locked = computed(
@@ -327,7 +331,9 @@ useHead(
           :width="isOwnCover ? (article.cover_width ?? undefined) : (isBuiltinDefault ? 1200 : undefined)"
           :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
           :style="{ viewTransitionName: `cover-${article.id}` }"
-          class="mt-8 w-full rounded-xl object-cover shadow-xs ring-1 ring-border/70"
+          fetchpriority="high"
+          decoding="async"
+          class="mt-8 w-full rounded-2xl object-cover shadow-xs ring-1 ring-border/70"
           :class="isOwnCover ? (hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]') : 'aspect-[21/9]'"
           @error="onCoverError"
         >

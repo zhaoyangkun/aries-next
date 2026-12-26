@@ -2,10 +2,14 @@
 // 站点设置驱动导航名称、页脚 ICP 备案与全局 Title 模板
 import type { PublicNavigationNode } from '~/composables/usePublicApi'
 
-const site = await useSite()
-const navigation = await useNavigation()
+const [site, navigation] = await Promise.all([useSite(), useNavigation()])
 const { toggleTheme } = useTheme(() => site.value.color_scheme)
-const { show: showSearchPalette } = useSearchPalette()
+const { open: searchPaletteOpen, show: showSearchPalette } = useSearchPalette()
+// 首次打开才下载组件；之后保留实例以完成关闭过渡并保留搜索状态
+const searchPaletteLoaded = ref(false)
+watch(searchPaletteOpen, (open) => {
+  if (open) searchPaletteLoaded.value = true
+})
 
 // 移动端全屏导航抽屉的开关（AppNavDrawer 自管焦点/滚动锁/路由关闭）
 const navOpen = ref(false)
@@ -256,7 +260,7 @@ useHead(
     <main class="site-main"><slot /></main>
     <!-- 右下角浮动工具栏 + 全局搜索弹层 + 移动端导航抽屉（状态经 useSearchPalette/useTocDrawer 共享） -->
     <AppToolbar />
-    <SearchPalette />
+    <LazySearchPalette v-if="searchPaletteLoaded" />
     <AppNavDrawer
       v-model:open="navOpen"
       :items="navItems"

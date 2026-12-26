@@ -1,74 +1,9 @@
 @import "tailwindcss";
 @import "@aries/design-tokens/theme.css";
-/* 全量中文 WebFont：fontsource v5 自带按 unicode-range 切分的 woff2 分片，
-   浏览器按页面实际用字按需下载；本地 Lato 与 Noto Sans SC latin 子集（下方 @font-face）
-   声明在前，拉丁字符优先命中本地文件，中文落到 fontsource 分片 */
-@import "@fontsource/noto-sans-sc/400.css";
-@import "@fontsource/noto-sans-sc/500.css";
-@import "@fontsource/noto-sans-sc/700.css";
 
-/* 字体文件来自旧版 xue 主题（同一作者项目），woff2 放 public/fonts 下静态服务。
-   noto-sans-sc 为 latin 子集，中文字形由上方 @fontsource 全量分片覆盖 */
-@font-face {
-  font-family: "Lato";
-  font-style: normal;
-  font-weight: 300;
-  font-display: swap;
-  src: url("/fonts/Lato-Light.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Lato";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/Lato-Regular.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Lato";
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/Lato-Italic.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Lato";
-  font-style: normal;
-  /* 覆盖 600–700：避免拉丁字符在 font-semibold 下由浏览器合成模糊伪粗体 */
-  font-weight: 600 700;
-  font-display: swap;
-  src: url("/fonts/Lato-Bold.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Noto Sans SC";
-  font-style: normal;
-  font-weight: 300;
-  font-display: swap;
-  src: url("/fonts/noto-sans-sc-v11-latin-300.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Noto Sans SC";
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: url("/fonts/noto-sans-sc-v11-latin-regular.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Noto Sans SC";
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: url("/fonts/noto-sans-sc-v11-latin-500.woff2") format("woff2");
-}
-@font-face {
-  font-family: "Noto Sans SC";
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: url("/fonts/noto-sans-sc-v11-latin-700.woff2") format("woff2");
-}
-
+/* 系统字体兼顾中文屏显效果与零网络下载；Noto Sans SC 仅在服务端生成 OG 图片时使用。 */
 @theme inline {
-  --font-sans: "Lato", "Noto Sans SC", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-title: var(--title);
@@ -98,7 +33,7 @@
    亮/暗两套对齐旧版 xue 主题：主色红 #f1404b，暗色底 #292a2d、暗色文字 #a9a9b3 */
 :root {
   --radius: 0.5rem;
-  --background: #ffffff;
+  --background: #fcfcfd;
   --foreground: #363636;
   --title: #252c41;
   --card: #ffffff;
@@ -487,16 +422,18 @@
 }
 
 .home-hero-content {
-  @apply relative z-10 px-6 text-center text-white;
+  @apply relative z-10 max-w-4xl px-6 text-center text-white;
 }
 
 .home-hero-title {
-  @apply m-0 text-5xl font-bold tracking-tight drop-shadow-md sm:text-6xl lg:text-7xl;
+  @apply m-0 text-[2.75rem] leading-[1.15] font-bold tracking-[-0.02em] sm:text-6xl lg:text-7xl;
   color: #ffffff;
+  text-shadow: 0 2px 24px rgb(0 0 0 / 0.24);
 }
 
 .home-hero-slogan {
   @apply mx-auto mt-5 max-w-2xl text-base leading-relaxed tracking-wide text-white/85 sm:text-lg;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 0.2);
 }
 
 /* 下滑箭头：磨砂玻璃圆形 cue + 纯 CSS 轻跳动 */
@@ -615,9 +552,19 @@
   @apply block h-full rounded-full bg-primary/60;
 }
 
-/* 编辑排版风文章条目：无卡片包裹，靠留白与分隔线分层 */
+/* 编辑排版风文章条目：保留分隔线列表，悬停时以轻微底色与圆角增强反馈 */
 .post-item {
-  @apply flex flex-col gap-4 py-8 sm:flex-row sm:gap-8;
+  @apply -mx-3 flex flex-col gap-4 rounded-2xl px-3 py-8 transition-[background-color,box-shadow] duration-200 sm:-mx-4 sm:flex-row sm:gap-8 sm:px-4;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .post-item:hover {
+    background: color-mix(in oklab, var(--muted) 52%, transparent);
+  }
+
+  .post-item:hover .post-title a {
+    color: var(--primary);
+  }
 }
 
 .post-item-body {
@@ -699,7 +646,12 @@
 
 /* 封面缩略图：条目右侧，圆角 + 细描边防白底图融边，hover 缓慢放大 */
 .post-thumb {
-  @apply block min-w-0 overflow-hidden rounded-xl ring-1 ring-border/70 sm:order-last sm:w-52 sm:shrink-0;
+  @apply block min-w-0 overflow-hidden rounded-2xl ring-1 ring-border/70 transition-shadow duration-200 sm:order-last sm:w-52 sm:shrink-0;
+  box-shadow: 0 2px 10px rgb(15 23 42 / 0.05);
+}
+
+.dark .post-thumb {
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.18);
 }
 
 .post-thumb img {

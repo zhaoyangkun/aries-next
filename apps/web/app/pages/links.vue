@@ -21,12 +21,17 @@ interface LinkFeedPage {
 }
 
 const activeTab = ref<'links' | 'feed'>('links')
-const { data: links, status } = await usePublicApi<PublicLink[]>('link-list', '/links')
-const { data: feed, status: feedStatus } = await usePublicApi<LinkFeedPage>(
-  'link-feed',
-  '/links/feed',
-  { query: { page: 1, page_size: 20 }, ignoreError: true },
-)
+const [
+  { data: links, status },
+  { data: feed, status: feedStatus },
+] = await Promise.all([
+  usePublicApi<PublicLink[]>('link-list', '/links'),
+  usePublicApi<LinkFeedPage>(
+    'link-feed',
+    '/links/feed',
+    { query: { page: 1, page_size: 20 }, ignoreError: true },
+  ),
+])
 
 const failedIcons = ref(new Set<string>())
 function onIconError(url: string) {

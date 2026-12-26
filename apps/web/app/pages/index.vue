@@ -13,13 +13,19 @@ const siteUrl = useSiteUrl()
 
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 
-const { data, status } = await usePublicApi<PublicArticlePage>('article-feed', '/articles', {
-  query: { page },
-  watch: [page],
-})
-// 列表项只带 category_id / tag_ids，需要分类表与标签表做 id → 名称/Slug 的映射
-const { data: categories } = await usePublicApi<PublicCategory[]>('category-list', '/categories')
-const { resolveTags } = await useTags()
+// 三个独立请求并行执行，减少 SSR 首屏等待；分类表与标签表用于 id → 名称/Slug 映射
+const [
+  { data, status },
+  { data: categories },
+  { resolveTags },
+] = await Promise.all([
+  usePublicApi<PublicArticlePage>('article-feed', '/articles', {
+    query: { page },
+    watch: [page],
+  }),
+  usePublicApi<PublicCategory[]>('category-list', '/categories'),
+  useTags(),
+])
 
 const categoryMap = computed(() => {
   const map = new Map<number, PublicTaxonomyRef>()
