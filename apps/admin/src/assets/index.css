@@ -519,8 +519,9 @@
   }
 }
 
+/* 不使用 both：动画结束后保留 opacity 会形成层叠上下文，导致全局顶栏遮住 Vditor 全屏工具栏。 */
 .aries-route-fade {
-  animation: aries-route-fade 160ms ease-out both;
+  animation: aries-route-fade 160ms ease-out;
 }
 
 .aries-kpi-rise {

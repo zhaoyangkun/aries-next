@@ -14,6 +14,7 @@ import {
   ImagePlusIcon,
   LoaderCircleIcon,
   LockIcon,
+  Minimize2Icon,
   PlusIcon,
   RotateCcwIcon,
   SaveIcon,
@@ -148,7 +149,9 @@ const pendingRoutePath = ref<string | null>(null)
 let allowLeaveOnce = false
 
 const vditorEl = ref<HTMLElement | null>(null)
+const editorFullscreen = ref(false)
 let vditorInstance: Vditor | null = null
+let fullscreenObserver: MutationObserver | null = null
 let loadGeneration = 0
 let applyingServerState = false
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
@@ -304,6 +307,11 @@ function handleOnline() {
 }
 
 function handleGlobalKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && editorFullscreen.value && !event.defaultPrevented) {
+    event.preventDefault()
+    exitEditorFullscreen()
+    return
+  }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
     event.preventDefault()
     void saveArticle(false)
@@ -348,6 +356,14 @@ function mountVditor(VditorCtor: typeof Vditor, initialValue: string) {
       handler: (files: File[]) => handleVditorUpload(files) as Promise<string> | Promise<null>,
     },
   })
+  if (vditorEl.value) {
+    const element = vditorEl.value
+    fullscreenObserver?.disconnect()
+    fullscreenObserver = new MutationObserver(() => {
+      editorFullscreen.value = element.classList.contains('vditor--fullscreen')
+    })
+    fullscreenObserver.observe(element, { attributes: true, attributeFilter: ['class'] })
+  }
 }
 
 async function createVditor() {
@@ -365,7 +381,26 @@ async function openExistingEditor(articleId: number, generation: number) {
   mountVditor(VditorCtor, backupPrompt.value?.payload.markdown_source ?? content.value)
 }
 
+function exitEditorFullscreen() {
+  const element = vditorEl.value
+  if (!element?.classList.contains('vditor--fullscreen')) return
+  const trigger = element.querySelector<HTMLButtonElement>('button[data-type="fullscreen"]')
+  // 优先走 Vditor 自己的切换路径，同步恢复工具栏状态、图标与 body 滚动。
+  trigger?.click()
+  if (element.classList.contains('vditor--fullscreen')) {
+    element.classList.remove('vditor--fullscreen')
+    element.style.zIndex = ''
+    document.body.style.overflow = ''
+  }
+  editorFullscreen.value = false
+  trigger?.focus({ preventScroll: true })
+}
+
 function destroyVditor() {
+  exitEditorFullscreen()
+  fullscreenObserver?.disconnect()
+  fullscreenObserver = null
+  editorFullscreen.value = false
   if (!vditorInstance) return
   try {
     vditorInstance.destroy()
@@ -1495,5 +1530,20 @@ function formatRevisionTime(value: string) {
       :article="loadedArticle"
       @updated="(updated) => { loadedArticle = updated }"
     />
+    <Teleport to="body">
+      <Button
+        v-if="editorFullscreen"
+        type="button"
+        variant="secondary"
+        size="sm"
+        class="fixed right-4 bottom-4 z-[100] gap-2 shadow-lg"
+        aria-label="退出 Markdown 编辑器全屏模式（Esc）"
+        @click="exitEditorFullscreen"
+      >
+        <Minimize2Icon />
+        退出全屏
+        <Kbd>Esc</Kbd>
+      </Button>
+    </Teleport>
   </div>
 </template>
