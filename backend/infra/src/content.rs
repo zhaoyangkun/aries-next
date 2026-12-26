@@ -107,6 +107,10 @@ struct ArticleRow {
     markdown_source: String,
     rendered_html: String,
     seo_keywords: Vec<String>,
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    canonical_url: Option<String>,
+    noindex: bool,
     tag_ids: Vec<i64>,
     password_protected: bool,
     allow_comments: bool,
@@ -139,6 +143,10 @@ impl TryFrom<ArticleRow> for Article {
             markdown_source: row.markdown_source,
             rendered_html: row.rendered_html,
             seo_keywords: row.seo_keywords,
+            seo_title: row.seo_title,
+            seo_description: row.seo_description,
+            canonical_url: row.canonical_url,
+            noindex: row.noindex,
             tag_ids: row.tag_ids,
             password_protected: row.password_protected,
             allow_comments: row.allow_comments,
@@ -157,6 +165,7 @@ impl TryFrom<ArticleRow> for Article {
 
 const ARTICLE_COLUMNS: &str = "id, author_id, category_id, status, slug::text AS slug, title, \
     summary, ai_brief, cover_url, markdown_source, rendered_html, seo_keywords, \
+    seo_title, seo_description, canonical_url, noindex, \
     COALESCE((SELECT array_agg(tag_id ORDER BY tag_id) FROM article_tags \
         WHERE article_id = articles.id), ARRAY[]::bigint[]) AS tag_ids, \
     access_password_hash IS NOT NULL AS password_protected, allow_comments, is_pinned, sort_order, \
@@ -245,11 +254,13 @@ impl ContentRepository for PostgresContentRepository {
 
         // INSERT、标签同步与回读必须在同一事务内完成，任一步失败整体回滚。
         let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
+        ensure_slug_not_redirected(&mut transaction, &article.slug, None).await?;
         validate_category(&mut transaction, article.category_id).await?;
         let query = format!(
             "INSERT INTO articles (author_id, category_id, slug, title, summary, ai_brief, cover_url, \
              markdown_source, rendered_html, seo_keywords, access_password_hash, allow_comments, \
-             is_pinned) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+             is_pinned, seo_title, seo_description, canonical_url, noindex) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
              RETURNING {ARTICLE_COLUMNS}"
         );
         let row = logged_query_as::<ArticleRow>(&query)
@@ -266,6 +277,10 @@ impl ContentRepository for PostgresContentRepository {
             .bind(article.access_password_hash)
             .bind(article.allow_comments)
             .bind(article.is_pinned)
+            .bind(article.seo_title)
+            .bind(article.seo_description)
+            .bind(article.canonical_url)
+            .bind(article.noindex)
             .fetch_one(&mut *transaction)
             .await
             .map_err(map_sqlx)?;
@@ -318,6 +333,69 @@ impl ContentRepository for PostgresContentRepository {
             .await
             .map_err(map_sqlx)?;
         row.map(TryInto::try_into).transpose()
+    }
+
+    /// 当前文章与历史重定向共同占用 Slug 命名空间。
+    async fn is_slug_available(
+        &self,
+        slug: &str,
+        article_id: Option<i64>,
+    ) -> Result<bool, ContentError> {
+        let article_exists = logged_query_scalar::<bool>(
+            "SELECT EXISTS(SELECT 1 FROM articles WHERE slug = $1::citext \
+             AND deleted_at IS NULL AND ($2::bigint IS NULL OR id <> $2))",
+        )
+        .bind(slug)
+        .bind(article_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        if article_exists {
+            return Ok(false);
+        }
+        let redirect_exists = logged_query_scalar::<bool>(
+            "SELECT EXISTS(SELECT 1 FROM article_slug_redirects WHERE old_slug = $1::citext \
+             AND ($2::bigint IS NULL OR article_id <> $2))",
+        )
+        .bind(slug)
+        .bind(article_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        Ok(!redirect_exists)
+    }
+
+    /// 历史 Slug 直接解析到目标文章当前 Slug，并隐藏未发布目标。
+    async fn find_published_slug_redirect(
+        &self,
+        slug: &str,
+    ) -> Result<Option<String>, ContentError> {
+        logged_query_scalar::<String>(
+            "SELECT a.slug::text FROM article_slug_redirects r \
+             JOIN articles a ON a.id = r.article_id \
+             WHERE r.old_slug = $1::citext AND a.status = 'published' AND a.deleted_at IS NULL",
+        )
+        .bind(slug)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx)
+    }
+
+    /// 首页手动区块批量取文，查询本身不定义展示顺序。
+    async fn list_published_by_ids(&self, ids: &[i64]) -> Result<Vec<Article>, ContentError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let query = format!(
+            "SELECT {ARTICLE_COLUMNS} FROM articles WHERE id = ANY($1) \
+             AND status = 'published' AND deleted_at IS NULL"
+        );
+        let rows = logged_query_as::<ArticleRow>(&query)
+            .bind(ids)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx)?;
+        rows.into_iter().map(TryInto::try_into).collect()
     }
 
     /// 管理端分页列表：count + 列表两条语句；排序字段白名单映射，sort_order 模式置顶恒在前。
@@ -987,8 +1065,10 @@ impl ContentRepository for PostgresContentRepository {
         normalize_tag_ids(&mut update.tag_ids);
 
         let mut transaction = self.pool.begin().await.map_err(map_sqlx)?;
+        ensure_slug_not_redirected(&mut transaction, &update.slug, Some(article_id)).await?;
         validate_category(&mut transaction, update.category_id).await?;
         let mut current = lock_article(&mut transaction, article_id).await?;
+        let previous_slug = current.slug.clone();
         if current.version != update.expected_version {
             return Err(ContentError::Conflict);
         }
@@ -1005,22 +1085,29 @@ impl ContentRepository for PostgresContentRepository {
         // `None` 表示不改动密码列，SQL 中直接省略该赋值，避免把现有 hash 覆盖成 NULL。
         let set_password = update.access_password_hash.is_some();
         // PostgreSQL 预处理语句的占位符必须从 $1 连续编号，省略密码子句时后续参数前移一位。
-        let (password_clause, comments_param, pinned_param) = if set_password {
-            ("access_password_hash = $11, ", "$12", "$13")
+        let (password_clause, comments_param, pinned_param, seo_params) = if set_password {
+            (
+                "access_password_hash = $11, ",
+                "$12",
+                "$13",
+                ("$14", "$15", "$16", "$17"),
+            )
         } else {
-            ("", "$11", "$12")
+            ("", "$11", "$12", ("$13", "$14", "$15", "$16"))
         };
         let query = format!(
             "UPDATE articles SET category_id = $2, slug = $3, title = $4, summary = $5, \
              ai_brief = $10, cover_url = $6, markdown_source = $7, rendered_html = $8, \
              seo_keywords = $9, {password_clause}allow_comments = {comments_param}, \
-             is_pinned = {pinned_param}, version = version + 1, updated_at = now() \
-             WHERE id = $1 RETURNING {ARTICLE_COLUMNS}"
+             is_pinned = {pinned_param}, seo_title = {}, seo_description = {}, \
+             canonical_url = {}, noindex = {}, version = version + 1, updated_at = now() \
+             WHERE id = $1 RETURNING {ARTICLE_COLUMNS}",
+            seo_params.0, seo_params.1, seo_params.2, seo_params.3
         );
         let statement = logged_query_as::<ArticleRow>(&query)
             .bind(article_id)
             .bind(update.category_id)
-            .bind(update.slug)
+            .bind(update.slug.clone())
             .bind(update.title)
             .bind(update.summary)
             .bind(update.cover_url)
@@ -1037,9 +1124,33 @@ impl ContentRepository for PostgresContentRepository {
         let row = statement
             .bind(update.allow_comments)
             .bind(update.is_pinned)
+            .bind(update.seo_title)
+            .bind(update.seo_description)
+            .bind(update.canonical_url)
+            .bind(update.noindex)
             .fetch_one(&mut *transaction)
             .await
             .map_err(map_sqlx)?;
+        if previous_slug != update.slug {
+            // 当前文章重新启用自己的历史 Slug 时，先移除该条记录，避免自指向重定向。
+            logged_query(
+                "DELETE FROM article_slug_redirects WHERE article_id = $1 AND old_slug = $2::citext",
+            )
+            .bind(article_id)
+            .bind(&update.slug)
+            .execute(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+            logged_query(
+                "INSERT INTO article_slug_redirects (article_id, old_slug) VALUES ($1, $2) \
+                 ON CONFLICT (old_slug) DO UPDATE SET article_id = EXCLUDED.article_id",
+            )
+            .bind(article_id)
+            .bind(previous_slug)
+            .execute(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+        }
         sync_tags(&mut transaction, article_id, &update.tag_ids).await?;
         let article = lock_article(&mut transaction, row.id).await?;
         transaction.commit().await.map_err(map_sqlx)?;
@@ -1526,6 +1637,8 @@ impl ContentRepository for PostgresContentRepository {
         let metadata = revision.metadata;
 
         validate_draft(&metadata.title, &metadata.summary, &metadata.slug)?;
+        ensure_slug_not_redirected(&mut transaction, &metadata.slug, Some(article_id)).await?;
+        let previous_slug = current.slug.clone();
         // 已发布文章恢复后仍必须满足发布校验，否则会违反 articles_published_content_check 约束。
         if current.status == ArticleStatus::Published {
             current.slug.clone_from(&metadata.slug);
@@ -1544,13 +1657,14 @@ impl ContentRepository for PostgresContentRepository {
             "UPDATE articles SET category_id = $2, slug = $3, title = $4, summary = $5, \
              ai_brief = $13, cover_url = $6, markdown_source = $7, rendered_html = $8, \
              seo_keywords = $9, access_password_hash = $10, allow_comments = $11, is_pinned = $12, \
+             seo_title = $14, seo_description = $15, canonical_url = $16, noindex = $17, \
              version = version + 1, updated_at = now() \
              WHERE id = $1 RETURNING {ARTICLE_COLUMNS}"
         );
         let row = logged_query_as::<ArticleRow>(&query)
             .bind(article_id)
             .bind(metadata.category_id)
-            .bind(metadata.slug)
+            .bind(metadata.slug.clone())
             .bind(metadata.title)
             .bind(metadata.summary)
             .bind(metadata.cover_url)
@@ -1561,9 +1675,32 @@ impl ContentRepository for PostgresContentRepository {
             .bind(metadata.allow_comments)
             .bind(metadata.is_pinned)
             .bind(metadata.ai_brief)
+            .bind(metadata.seo_title)
+            .bind(metadata.seo_description)
+            .bind(metadata.canonical_url)
+            .bind(metadata.noindex)
             .fetch_one(&mut *transaction)
             .await
             .map_err(map_sqlx)?;
+        if previous_slug != metadata.slug {
+            logged_query(
+                "DELETE FROM article_slug_redirects WHERE article_id = $1 AND old_slug = $2::citext",
+            )
+            .bind(article_id)
+            .bind(&metadata.slug)
+            .execute(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+            logged_query(
+                "INSERT INTO article_slug_redirects (article_id, old_slug) VALUES ($1, $2) \
+                 ON CONFLICT (old_slug) DO UPDATE SET article_id = EXCLUDED.article_id",
+            )
+            .bind(article_id)
+            .bind(previous_slug)
+            .execute(&mut *transaction)
+            .await
+            .map_err(map_sqlx)?;
+        }
         sync_tags(&mut transaction, article_id, &metadata.tag_ids).await?;
         let article = lock_article(&mut transaction, row.id).await?;
         transaction.commit().await.map_err(map_sqlx)?;
@@ -1863,6 +2000,31 @@ async fn validate_category(
     Ok(())
 }
 
+/// 锁定重定向表并拒绝占用其他文章历史 Slug；表锁只覆盖短暂写入事务，避免跨表检查竞态。
+async fn ensure_slug_not_redirected(
+    transaction: &mut Transaction<'_, Postgres>,
+    slug: &str,
+    article_id: Option<i64>,
+) -> Result<(), ContentError> {
+    logged_query("LOCK TABLE article_slug_redirects IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut **transaction)
+        .await
+        .map_err(map_sqlx)?;
+    let exists = logged_query_scalar::<bool>(
+        "SELECT EXISTS(SELECT 1 FROM article_slug_redirects WHERE old_slug = $1::citext \
+         AND ($2::bigint IS NULL OR article_id <> $2))",
+    )
+    .bind(slug)
+    .bind(article_id)
+    .fetch_one(&mut **transaction)
+    .await
+    .map_err(map_sqlx)?;
+    if exists {
+        return Err(ContentError::Conflict);
+    }
+    Ok(())
+}
+
 /// SELECT ... FOR UPDATE 锁行返回当前版本：乐观锁比对与状态校验的并发基础。
 async fn lock_article(
     transaction: &mut Transaction<'_, Postgres>,
@@ -1894,6 +2056,8 @@ async fn record_revision(
              'title', title, 'slug', slug::text, 'summary', summary, 'ai_brief', ai_brief, \
              'category_id', category_id, \
              'cover_url', cover_url, 'seo_keywords', seo_keywords, \
+             'seo_title', seo_title, 'seo_description', seo_description, \
+             'canonical_url', canonical_url, 'noindex', noindex, \
              'access_password_hash', access_password_hash, 'allow_comments', allow_comments, \
              'is_pinned', is_pinned, 'status', status, 'published_at', published_at, \
              'tag_ids', COALESCE((SELECT jsonb_agg(tag_id ORDER BY tag_id) FROM article_tags \
@@ -2063,6 +2227,10 @@ mod tests {
                         markdown_source: "x".to_owned(),
                         rendered_html: rendered.clone(),
                         seo_keywords: Vec::new(),
+                        seo_title: None,
+                        seo_description: None,
+                        canonical_url: None,
+                        noindex: false,
                         access_password_hash: None,
                         allow_comments: true,
                         is_pinned: false,
@@ -2227,6 +2395,10 @@ mod tests {
                     markdown_source: "x".to_owned(),
                     rendered_html: rendered.clone(),
                     seo_keywords: Vec::new(),
+                    seo_title: None,
+                    seo_description: None,
+                    canonical_url: None,
+                    noindex: false,
                     access_password_hash: None,
                     allow_comments: true,
                     is_pinned: false,
@@ -2547,6 +2719,10 @@ mod tests {
                 markdown_source: "# First post".to_owned(),
                 rendered_html,
                 seo_keywords: vec!["rust".to_owned()],
+                seo_title: None,
+                seo_description: None,
+                canonical_url: None,
+                noindex: false,
                 access_password_hash: None,
                 allow_comments: true,
                 is_pinned: false,
@@ -2592,6 +2768,10 @@ mod tests {
                     markdown_source: "# First post\n\nRevised.".to_owned(),
                     rendered_html: ComrakMarkdownRenderer.render("# First post\n\nRevised.")?,
                     seo_keywords: article.seo_keywords.clone(),
+                    seo_title: article.seo_title.clone(),
+                    seo_description: article.seo_description.clone(),
+                    canonical_url: article.canonical_url.clone(),
+                    noindex: article.noindex,
                     access_password_hash: None,
                     allow_comments: true,
                     is_pinned: false,
@@ -2644,6 +2824,10 @@ mod tests {
                         markdown_source: String::new(),
                         rendered_html: String::new(),
                         seo_keywords: published.seo_keywords.clone(),
+                        seo_title: published.seo_title.clone(),
+                        seo_description: published.seo_description.clone(),
+                        canonical_url: published.canonical_url.clone(),
+                        noindex: published.noindex,
                         access_password_hash: None,
                         allow_comments: true,
                         is_pinned: false,
@@ -2748,6 +2932,10 @@ mod tests {
                         markdown_source: current.markdown_source.clone(),
                         rendered_html: ComrakMarkdownRenderer.render(&current.markdown_source)?,
                         seo_keywords: current.seo_keywords.clone(),
+                        seo_title: current.seo_title.clone(),
+                        seo_description: current.seo_description.clone(),
+                        canonical_url: current.canonical_url.clone(),
+                        noindex: current.noindex,
                         access_password_hash: password,
                         allow_comments: true,
                         is_pinned: false,
@@ -2805,6 +2993,10 @@ mod tests {
                 markdown_source: String::new(),
                 rendered_html: String::new(),
                 seo_keywords: Vec::new(),
+                seo_title: None,
+                seo_description: None,
+                canonical_url: None,
+                noindex: false,
                 access_password_hash: None,
                 allow_comments: true,
                 is_pinned: false,

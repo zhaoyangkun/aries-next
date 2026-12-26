@@ -28,6 +28,7 @@ const articleRequest = usePublicApi<ArticleDetailWithAi>(
     watch: [slug],
     // 密码文章解锁后浏览器持有 HttpOnly Cookie，SSR 需透传才能拿到正文
     forwardCookies: true,
+    ignoreError: true,
   },
 )
 
@@ -45,14 +46,57 @@ const relatedRequest = usePublicApi<RelatedArticleItem[]>(
   },
 )
 const [
-  { data: article, status },
+  { data: article, status, error: articleError },
   { data: related },
 ] = await Promise.all([articleRequest, relatedRequest])
+if (articleError.value) {
+  let redirected = false
+  if (articleError.value.statusCode === 404) {
+    const { data: redirect } = await usePublicApi<{ target_path: string }>(
+      'article-redirect',
+      () => `/article-redirects/${slug.value}`,
+      { watch: [slug], ignoreError: true },
+    )
+    if (redirect.value?.target_path) {
+      redirected = true
+      await navigateTo(redirect.value.target_path, { redirectCode: 301, replace: true })
+    }
+  }
+  if (!redirected) {
+    throw createError({
+      statusCode: articleError.value.statusCode ?? 500,
+      message: articleError.value.message,
+      fatal: true,
+    })
+  }
+}
 const relatedArticles = computed(() => related.value ?? [])
 
 const locked = computed(
   () => !!article.value && article.value.password_protected && !article.value.rendered_html,
 )
+
+const { recordProgress } = useReaderLibrary()
+onMounted(() => {
+  let scheduled = false
+  const onScroll = () => {
+    if (scheduled || !article.value || locked.value) return
+    scheduled = true
+    requestAnimationFrame(() => {
+      scheduled = false
+      const total = document.documentElement.scrollHeight - window.innerHeight
+      const progress = total > 0 ? (window.scrollY / total) * 100 : 100
+      const current = article.value
+      if (current) recordProgress({
+        article_id: current.id, slug: current.slug, title: current.title,
+        cover_url: current.cover_url ?? null, published_at: current.published_at ?? null,
+      }, progress)
+    })
+  }
+  onScroll()
+  window.addEventListener('scroll', onScroll, { passive: true })
+  onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+})
 
 // 阅读时长/字数：由后端渲染好的正文 HTML 统计（公开 API 不含 markdown_source），
 // SSR 与客户端输入一致，无 hydration 差异
@@ -143,12 +187,12 @@ function resolveRelatedCover(rawCover: string | null | undefined): string {
 }
 
 useSeoMeta({
-  title: () => article.value?.title ?? '',
-  description: () => article.value?.summary || site.value.site_description,
-  // 密码保护文章不参与索引，避免薄内容或受限标题进入搜索摘要
-  robots: () => (article.value?.password_protected ? 'noindex, nofollow' : undefined),
-  ogTitle: () => article.value?.title,
-  ogDescription: () => article.value?.summary,
+  title: () => article.value?.seo_title || article.value?.title || '',
+  description: () => article.value?.seo_description || article.value?.summary || site.value.site_description,
+  // 密码保护与作者显式 noindex 都优先于常规索引设置。
+  robots: () => (article.value?.password_protected || article.value?.noindex ? 'noindex, nofollow' : undefined),
+  ogTitle: () => article.value?.seo_title || article.value?.title,
+  ogDescription: () => article.value?.seo_description || article.value?.summary,
   ogType: 'article',
   ogUrl: () => (normalizeSiteOrigin(siteUrl.value) ? permalink.value : undefined),
   ogImage: coverImage,
@@ -160,11 +204,11 @@ useSeoMeta({
   articleSection: () => article.value?.category?.name,
   articleTag: () => article.value?.tags.map((t) => t.name),
   twitterCard: 'summary_large_image',
-  twitterTitle: () => article.value?.title,
-  twitterDescription: () => article.value?.summary || site.value.site_description,
+  twitterTitle: () => article.value?.seo_title || article.value?.title,
+  twitterDescription: () => article.value?.seo_description || article.value?.summary || site.value.site_description,
   twitterImage: coverImage,
 })
-useCanonical(computed(() => `/articles/${slug.value}`))
+useCanonical(computed(() => article.value?.canonical_url || `/articles/${slug.value}`))
 
 // BlogPosting 与面包屑结构化数据；统一用 serializeJsonLd 转义 '<' 防止截断 script 标签
 useHead(
@@ -176,7 +220,7 @@ useHead(
       '@context': 'https://schema.org',
       '@type': 'BlogPosting',
       headline: a.title,
-      description: a.summary,
+      description: a.seo_description || a.summary,
       inLanguage: 'zh-CN',
       articleSection: a.category?.name,
       wordCount: reading.value.count > 0 ? reading.value.count : undefined,
@@ -306,6 +350,7 @@ useHead(
               {{ article.comment_count }} 条评论
             </span>
           </div>
+          <div class="mt-4"><ArticleFavoriteButton :article="article" /></div>
           <div v-if="article.tags.length > 0" class="mt-4 flex flex-wrap gap-2">
             <NuxtLink
               v-for="tag in article.tags"
@@ -407,7 +452,7 @@ useHead(
         </div>
 
         <!-- 后端已完成 comrak 渲染与 ammonia 消毒，可直接输出 -->
-        <HighlightedContent :html="article.rendered_html ?? ''" />
+        <HighlightedContent id="article-content" :html="article.rendered_html ?? ''" />
 
         <!-- 文章轻量级表情回应 -->
         <ArticleReactions :slug="article.slug" />

@@ -1,6 +1,7 @@
 import type {
   ArticleCategoryResponse,
   ArticlePageResponse,
+  ArticlePreflightResponse,
   ArticleResponse,
   ArticleRevisionResponse,
   ArticleStatusCommand,
@@ -16,6 +17,7 @@ export type ArticleTag = ArticleTagResponse
 export type AdminArticle = Omit<ArticleResponse, 'status'> & { status: ArticleStatus }
 export type ArticlePage = Omit<ArticlePageResponse, 'items'> & { items: AdminArticle[] }
 export type ArticleRevision = ArticleRevisionResponse
+export type ArticlePreflight = ArticlePreflightResponse
 
 export interface ArticlePreviewLink {
   id: number
@@ -47,6 +49,10 @@ export interface CreateArticlePayload {
   category_id?: number | null
   cover_url?: string | null
   seo_keywords?: string[]
+  seo_title?: string | null
+  seo_description?: string | null
+  canonical_url?: string | null
+  noindex?: boolean
   // 三态语义：字段缺省表示不改动，显式 null 表示清除，字符串表示设置新密码。
   access_password?: string | null
   allow_comments?: boolean
@@ -69,6 +75,15 @@ export const articlesApi = {
     order?: ArticleSortOrder
   }) {
     const { data } = await api.get<ArticlePage>('/api/admin/articles', { params })
+    return data
+  },
+
+  /** 对当前编辑器快照执行发布预检，不保存文章。 */
+  async preflight(articleId: number | null, payload: CreateArticlePayload) {
+    const { data } = await api.post<ArticlePreflight>('/api/admin/articles/preflight', {
+      article_id: articleId,
+      ...payload,
+    })
     return data
   },
 

@@ -135,6 +135,22 @@ pub async fn run_pending_jobs(state: &AppState) {
                         }
                     };
                     let outcome = match result {
+                        Ok(()) if matches!(job.kind, JobKind::AiInternalLinks | JobKind::ContentAudit) => state
+                            .jobs
+                            .complete_with_result(
+                                job.id,
+                                serde_json::json!({ "article_id": job.payload.get("article_id") }),
+                            )
+                            .await
+                            .map_err(|e| e.to_string()),
+                        Ok(()) if job.kind == JobKind::SiteBackup => state
+                            .jobs
+                            .complete_with_result(
+                                job.id,
+                                serde_json::json!({ "backup_id": job.payload.get("backup_id") }),
+                            )
+                            .await
+                            .map_err(|e| e.to_string()),
                         Ok(()) => state.jobs.complete(job.id).await.map_err(|e| e.to_string()),
                         Err(error) => {
                             tracing::error!(
@@ -215,6 +231,7 @@ pub async fn promote_scheduled_articles(state: &AppState) {
                         serde_json::json!({ "article_id": article.id }),
                     ))
                     .await;
+                crate::subscription_service::enqueue_dispatch(state, article.id).await;
                 crate::http::webhooks::enqueue_event(
                     state,
                     "article.published",
@@ -256,12 +273,17 @@ async fn execute(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
         // 导入在 Commit 端点同步完成并直接置 Done；到这里说明是历史遗留任务。
         JobKind::ImportMarkdown => Ok(()),
         // 评论通知由 Background Job 异步发送：payload 携带渲染好的正文，这里负责发送与投递回写。
-        JobKind::CommentNotification => comment_notification(state, job).await,
+        JobKind::CommentNotification => email_delivery_notification(state, job).await,
         // 文章 Embedding：发布/更新/取消发布后由 HTTP 层入队，这里完成切分、向量化与入库。
         JobKind::ArticleEmbed => article_embed(state, job).await,
         JobKind::LinkHealthCheck => link_health_check(state).await,
         JobKind::FriendFeedSync => friend_feed_sync(state).await,
         JobKind::WebhookDelivery => webhook_delivery(state, job).await,
+        JobKind::SubscriptionDispatch => crate::subscription_service::dispatch(state, job).await,
+        JobKind::SubscriptionNotification => email_delivery_notification(state, job).await,
+        JobKind::SiteBackup => crate::backup::run_backup(state, job).await,
+        JobKind::AiInternalLinks => crate::ai_maintenance::run_internal_links(state, job).await,
+        JobKind::ContentAudit => crate::ai_maintenance::run_content_audit(state, job).await,
     }
 }
 
@@ -499,10 +521,10 @@ async fn media_cleanup(state: &AppState) -> Result<(), String> {
     Ok(())
 }
 
-/// 评论通知任务：payload 携带入队时渲染好的正文与 delivery_id，这里只负责发送与投递状态回写。
+/// 通用邮件通知任务：payload 携带入队时渲染好的正文与 delivery_id，只负责发送与状态回写。
 /// 瞬时失败返回 Err 交给 Job 既有退避重试（30s、最多 max_attempts 次）；
 /// 永久失败/未配置标记投递终态后直接完成，不浪费重试。
-async fn comment_notification(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
+async fn email_delivery_notification(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
     // 历史遗留任务（Email Adapter 接入前入队的）没有 delivery_id：记录后直接完成。
     let Some(delivery_id) = job.payload.get("delivery_id").and_then(|v| v.as_i64()) else {
         tracing::info!(
@@ -515,6 +537,15 @@ async fn comment_notification(state: &AppState, job: &BackgroundJob) -> Result<(
         );
         return Ok(());
     };
+    if state
+        .email_deliveries
+        .find(delivery_id)
+        .await
+        .map_err(|error| error.to_string())?
+        .is_some_and(|delivery| delivery.status == aries_core::email::EmailDeliveryStatus::Sent)
+    {
+        return Ok(());
+    }
     let recipient = job
         .payload
         .get("recipient_email")

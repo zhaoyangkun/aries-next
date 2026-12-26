@@ -15,6 +15,7 @@
 | `docker-deployment.md` | 操作 | 部署唯一权威文档（Docker Compose、环境变量与安全项、自动化脚本、备份与回滚；原 `deployment.md` 已并入） |
 | `openapi.yaml` | 参考 | API 契约（utoipa 注解自动生成的机器生成物，禁止手工编辑；重新导出见 `backend/server/src/openapi.rs` 头注释） |
 | `adr/` | 概念 | 架构决策记录（Architecture Decision Record） |
+| `designs/` | 概念 | 功能技术设计、边界、风险与验证策略 |
 
 文档类型借鉴 Diátaxis 框架：**概念**（解释为什么）、**操作**（怎么做一件事）、**参考**（精确查阅）。写新文档前先想清楚它属于哪一类。
 

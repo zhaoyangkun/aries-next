@@ -23,6 +23,8 @@ fn test_app(openapi_docs_enabled: bool) -> axum::Router {
         slow_request_ms: 0,
         log_error_spike_threshold: 0,
         openapi_docs_enabled,
+        backup_dir: std::env::temp_dir().join("aries-openapi-test-backups"),
+        backup_retention: 5,
     }))
     .unwrap()
 }

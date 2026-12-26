@@ -26,9 +26,17 @@ use utoipa::{Modify, OpenApi};
         crate::http::auth::session,
         crate::http::auth::forgot_password,
         crate::http::auth::reset_password,
+        // Admin Backups
+        crate::http::backups::list_backups,
+        crate::http::backups::create_backup,
+        crate::http::backups::download_backup,
+        crate::http::backups::delete_backup,
+        // Admin Search
+        crate::http::admin_search::search_admin,
         // Admin Articles
         crate::http::articles::list_articles,
         crate::http::articles::create_article,
+        crate::http::articles::preflight_article,
         crate::http::articles::get_article,
         crate::http::articles::export_article,
         crate::http::articles::export_articles,
@@ -69,6 +77,13 @@ use utoipa::{Modify, OpenApi};
         // Admin Site Settings
         crate::http::site_settings::get_settings,
         crate::http::site_settings::update_settings,
+        // Admin Content Maintenance
+        crate::http::content_maintenance::create_internal_links,
+        crate::http::content_maintenance::list_article_suggestions,
+        crate::http::content_maintenance::accept_suggestion,
+        crate::http::content_maintenance::dismiss_suggestion,
+        crate::http::content_maintenance::create_content_audit,
+        crate::http::content_maintenance::list_audit_suggestions,
         // Admin Comments
         crate::http::comments::list_comments,
         crate::http::comments::get_comment,
@@ -84,6 +99,10 @@ use utoipa::{Modify, OpenApi};
         crate::http::dashboard::get_dashboard,
         crate::http::dashboard::retry_failed_job,
         crate::http::dashboard::dismiss_failed_job,
+        crate::http::jobs::list_jobs,
+        crate::http::jobs::get_job,
+        crate::http::jobs::retry_job,
+        crate::http::jobs::delete_failed_job,
         crate::http::analytics::get_analytics_overview,
         crate::http::audit::list_audit_logs,
         // Admin Pages
@@ -113,6 +132,12 @@ use utoipa::{Modify, OpenApi};
         crate::http::galleries::create_gallery_category,
         crate::http::galleries::update_gallery_category,
         crate::http::galleries::delete_gallery_category,
+        // Admin Homepage
+        crate::http::homepage::list_sections,
+        crate::http::homepage::create_section,
+        crate::http::homepage::update_section,
+        crate::http::homepage::delete_section,
+        crate::http::homepage::reorder_sections,
         // Admin Links
         crate::http::links::list_links,
         crate::http::links::create_link,
@@ -148,6 +173,9 @@ use utoipa::{Modify, OpenApi};
         crate::http::webhooks::delete_webhook,
         crate::http::webhooks::test_webhook,
         crate::http::webhooks::list_webhook_deliveries,
+        // Admin Subscriptions
+        crate::http::subscriptions::list_subscribers,
+        crate::http::subscriptions::delete_subscriber,
         // Admin Email
         crate::http::email::send_test_email,
         crate::http::email::list_email_deliveries,
@@ -183,9 +211,13 @@ use utoipa::{Modify, OpenApi};
         crate::http::public::captcha::get_altcha_challenge,
         crate::http::public::captcha_slider::get_slider_challenge,
         crate::http::public::captcha_slider::verify_slider_challenge,
+        crate::http::public::subscriptions::subscribe,
+        crate::http::public::subscriptions::confirm,
+        crate::http::public::subscriptions::unsubscribe,
         // Public Articles（含搜索）
         crate::http::public::articles::list_public_articles,
         crate::http::public::articles::get_public_article,
+        crate::http::public::articles::get_article_redirect,
         crate::http::public::articles::get_public_article_markdown,
         crate::http::public::articles::get_preview_article,
         crate::http::public::articles::list_public_feed_articles,
@@ -222,6 +254,8 @@ use utoipa::{Modify, OpenApi};
         crate::http::public::extended::apply_link,
         crate::http::public::extended::list_link_feed,
         crate::http::public::extended::list_navigation,
+        // Public Homepage
+        crate::http::public::homepage::get_public_homepage,
         // Public Series
         crate::http::public::series::list_public_series,
         crate::http::public::series::get_public_series,

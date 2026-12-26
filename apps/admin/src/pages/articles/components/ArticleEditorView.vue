@@ -48,6 +48,7 @@ import {
   type ArticleCategory,
   type ArticleRevision,
   type ArticleTag,
+  type ArticlePreflight,
   type CreateArticlePayload,
 } from '@/modules/articles/api/articles'
 import {
@@ -74,6 +75,9 @@ import ArticleAiAssistDialog, {
   type AiAssistFeature,
 } from './ArticleAiAssistDialog.vue'
 import ArticleSchedulePreviewDialog from './ArticleSchedulePreviewDialog.vue'
+import ArticleInternalLinksDialog from './ArticleInternalLinksDialog.vue'
+import { contentMaintenanceApi, type ContentSuggestion } from '@/modules/content-maintenance/api'
+import { applyInternalLink } from '@/modules/articles/utils/internalLinks'
 
 const props = defineProps<{
   /** null 表示新建文章（/articles/new）；数字表示编辑既有文章（/articles/:id）。 */
@@ -93,6 +97,12 @@ const aiBrief = ref('')
 const content = ref('')
 const coverUrl = ref('')
 const seoKeywords = ref<string[]>([])
+const seoTitle = ref('')
+const seoDescription = ref('')
+const canonicalUrl = ref('')
+const noindex = ref(false)
+const preflightReport = ref<ArticlePreflight | null>(null)
+const checkingPreflight = ref(false)
 const keywordInput = ref('')
 const keywordError = ref('')
 const allowComments = ref(true)
@@ -156,6 +166,7 @@ const currentStatusText = computed(() => {
   return '草稿'
 })
 const schedulePreviewOpen = ref(false)
+const internalLinksOpen = ref(false)
 const currentStatusVariant = computed<'success' | 'secondary' | 'outline'>(() => {
   if (currentStatus.value === 'published') return 'success'
   if (currentStatus.value === 'recycled') return 'outline'
@@ -551,6 +562,11 @@ function resetEditor() {
   content.value = ''
   coverUrl.value = ''
   seoKeywords.value = []
+  seoTitle.value = ''
+  seoDescription.value = ''
+  canonicalUrl.value = ''
+  noindex.value = false
+  preflightReport.value = null
   keywordInput.value = ''
   keywordError.value = ''
   allowComments.value = true
@@ -594,6 +610,11 @@ function applyArticle(article: AdminArticle) {
   vditorInstance?.setValue(article.markdown_source)
   coverUrl.value = article.cover_url ?? ''
   seoKeywords.value = [...article.seo_keywords]
+  seoTitle.value = article.seo_title ?? ''
+  seoDescription.value = article.seo_description ?? ''
+  canonicalUrl.value = article.canonical_url ?? ''
+  noindex.value = article.noindex
+  preflightReport.value = null
   allowComments.value = article.allow_comments
   isPinned.value = article.is_pinned
   categoryId.value = article.category_id ?? null
@@ -698,6 +719,10 @@ function buildPayload(): CreateArticlePayload {
     category_id: categoryId.value,
     cover_url: coverUrl.value.trim() || null,
     seo_keywords: [...seoKeywords.value],
+    seo_title: seoTitle.value.trim() || null,
+    seo_description: seoDescription.value.trim() || null,
+    canonical_url: canonicalUrl.value.trim() || null,
+    noindex: noindex.value,
     allow_comments: allowComments.value,
     is_pinned: isPinned.value,
     tag_ids: [...tagIds.value],
@@ -708,6 +733,24 @@ function buildPayload(): CreateArticlePayload {
   if (newPassword.value) payload.access_password = newPassword.value
   else if (clearPassword.value) payload.access_password = null
   return payload
+}
+
+async function runPreflight() {
+  if (checkingPreflight.value) return null
+  checkingPreflight.value = true
+  saveError.value = ''
+  try {
+    preflightReport.value = await articlesApi.preflight(currentArticleId.value, buildPayload())
+    activePanelTab.value = 'seo'
+    return preflightReport.value
+  }
+  catch (requestError) {
+    saveError.value = getApiError(requestError, '发布前检查失败')
+    return null
+  }
+  finally {
+    checkingPreflight.value = false
+  }
 }
 
 async function persistArticle() {
@@ -761,6 +804,14 @@ async function saveArticle(publishAfterSave: boolean) {
   saveIntent.value = publishAfterSave ? 'publish' : 'draft'
   let persisted: AdminArticle | null = null
   try {
+    if (publishAfterSave) {
+      const report = await runPreflight()
+      if (!report) return
+      if (report.status === 'blocked') {
+        saveError.value = '存在阻断发布的问题，请按预检结果修正后再发布'
+        return
+      }
+    }
     persisted = await persistArticle()
     applyArticle(persisted)
     clearBackup(window.localStorage, wasNew ? null : persisted.id)
@@ -786,6 +837,22 @@ async function saveArticle(publishAfterSave: boolean) {
   } finally {
     saving.value = false
     saveIntent.value = null
+  }
+}
+
+async function handleInternalLinkApply(suggestion: ContentSuggestion) {
+  const next = applyInternalLink(content.value, suggestion)
+  if (!next || !loadedArticle.value) return
+  const previousVersion = loadedArticle.value.version
+  content.value = next
+  vditorInstance?.setValue(next)
+  await saveArticle(false)
+  if (loadedArticle.value && loadedArticle.value.version !== previousVersion) {
+    try {
+      await contentMaintenanceApi.accept(suggestion.id)
+      toast.success('内链已应用并保存')
+    }
+    catch (error) { toast.error(getApiError(error, '正文已保存，但建议状态更新失败')) }
   }
 }
 
@@ -906,6 +973,7 @@ function formatRevisionTime(value: string) {
             <DropdownMenuItem @click="openAiAssist('metadata')">SEO 建议</DropdownMenuItem>
             <DropdownMenuItem @click="openAiAssist('brief')">生成 AI 导读</DropdownMenuItem>
             <DropdownMenuItem @click="openAiAssist('tags')">推荐标签</DropdownMenuItem>
+            <DropdownMenuItem :disabled="!loadedArticle" @click="internalLinksOpen = true">AI 内链建议</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
 
@@ -1158,6 +1226,35 @@ function formatRevisionTime(value: string) {
 
           <!-- SEO -->
           <TabsContent value="seo" class="mt-4 space-y-5">
+            <Button type="button" variant="outline" class="w-full" :disabled="checkingPreflight || saving" @click="runPreflight">
+              <LoaderCircleIcon v-if="checkingPreflight" class="animate-spin" />
+              <CircleAlertIcon v-else />
+              {{ checkingPreflight ? '正在检查…' : '发布前检查' }}
+            </Button>
+            <div v-if="preflightReport" class="rounded-lg border p-3 text-xs" :class="preflightReport.status === 'blocked' ? 'border-destructive/40' : ''">
+              <p class="font-medium">{{ preflightReport.status === 'pass' ? '检查通过' : preflightReport.status === 'blocked' ? '存在阻断问题' : '检查通过，有改进建议' }}</p>
+              <ul class="mt-2 space-y-1.5">
+                <li v-for="issue in preflightReport.issues" :key="`${issue.code}-${issue.message}`" :class="issue.severity === 'blocker' ? 'text-destructive' : 'text-muted-foreground'">
+                  {{ issue.severity === 'blocker' ? '必须修复' : '建议' }} · {{ issue.message }}
+                </li>
+              </ul>
+            </div>
+            <div class="space-y-1.5">
+              <label for="article-seo-title" class="text-xs font-medium">SEO 标题</label>
+              <Input id="article-seo-title" v-model="seoTitle" maxlength="200" placeholder="留空使用文章标题" />
+            </div>
+            <div class="space-y-1.5">
+              <label for="article-seo-description" class="text-xs font-medium">SEO 描述</label>
+              <Textarea id="article-seo-description" v-model="seoDescription" maxlength="500" class="min-h-20" placeholder="留空使用文章摘要" />
+            </div>
+            <div class="space-y-1.5">
+              <label for="article-canonical" class="text-xs font-medium">Canonical URL</label>
+              <Input id="article-canonical" v-model="canonicalUrl" type="url" placeholder="留空使用本站文章地址" />
+            </div>
+            <div class="flex items-center justify-between gap-3">
+              <label for="article-noindex" class="text-xs font-medium">禁止搜索引擎索引</label>
+              <Switch id="article-noindex" v-model="noindex" />
+            </div>
             <div class="space-y-1.5">
               <div class="flex items-center justify-between gap-2">
                 <label for="article-summary" class="text-xs font-medium">摘要</label>
@@ -1362,6 +1459,13 @@ function formatRevisionTime(value: string) {
       </aside>
     </div>
 
+    <ArticleInternalLinksDialog
+      v-if="loadedArticle"
+      v-model:open="internalLinksOpen"
+      :article-id="loadedArticle.id"
+      :markdown="content"
+      @apply="handleInternalLinkApply"
+    />
     <AppConfirmDialog
       v-model:open="leaveConfirmOpen"
       title="放弃未保存的修改？"

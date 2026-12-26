@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 可插拔人机验证组件：未启用对应作用域时不渲染、不加载任何第三方脚本。 */
 const props = defineProps<{
-  scope: 'comment' | 'link_apply' | 'article_unlock' | 'search_ask'
+  scope: 'comment' | 'link_apply' | 'article_unlock' | 'search_ask' | 'subscription'
 }>()
 
 const token = defineModel<string>({ default: '' })

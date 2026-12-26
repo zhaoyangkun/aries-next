@@ -42,6 +42,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/articles", get(list_public_articles))
         .route("/articles/{slug}", get(get_public_article))
+        .route("/article-redirects/{slug}", get(get_article_redirect))
         .route(
             "/articles/{slug}/markdown",
             get(get_public_article_markdown),
@@ -231,6 +232,10 @@ pub struct PublicArticleDetail {
     password_protected: bool,
     allow_comments: bool,
     seo_keywords: Vec<String>,
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    canonical_url: Option<String>,
+    noindex: bool,
     rendered_html: Option<String>,
     visit_count: i64,
     comment_count: i64,
@@ -385,6 +390,45 @@ async fn list_public_articles(
     ))
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArticleRedirectResponse {
+    /// 当前已发布文章 Slug。
+    slug: String,
+    /// Public Web 的新文章路径。
+    target_path: String,
+}
+
+/// 解析文章历史 Slug；目标未发布时与不存在一样返回 404。
+#[utoipa::path(
+    get,
+    path = "/api/public/article-redirects/{slug}",
+    tag = "Public Articles",
+    operation_id = "getPublicArticleRedirect",
+    summary = "解析文章历史 Slug",
+    params(("slug" = String, Path, description = "历史文章 Slug")),
+    responses(
+        (status = 200, description = "重定向目标", body = ArticleRedirectResponse),
+        (status = 404, description = "历史链接不存在或目标未发布", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn get_article_redirect(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+) -> Result<Response, ApiError> {
+    let target = state
+        .content
+        .find_published_slug_redirect(&slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found("ARTICLE_NOT_FOUND", "Article was not found"))?;
+    Ok(json_with_cache(
+        &ArticleRedirectResponse {
+            target_path: format!("/articles/{target}"),
+            slug: target,
+        },
+        CACHE_ARTICLE,
+    ))
+}
+
 /// 公开文章详情：密码保护且未解锁时 `rendered_html` 为 null；Markdown 源与内部字段绝不外泄。
 #[utoipa::path(
     get,
@@ -515,6 +559,10 @@ async fn get_public_article(
         password_protected: article.password_protected,
         allow_comments: article.allow_comments,
         seo_keywords: article.seo_keywords,
+        seo_title: article.seo_title,
+        seo_description: article.seo_description,
+        canonical_url: article.canonical_url,
+        noindex: article.noindex,
         visit_count: article.visit_count,
         comment_count: article.comment_count,
         published_at: article.published_at,

@@ -7,16 +7,20 @@
 // double_must_use 会对所有 trait 方法误报；这些 Future 本来就应当被 await，此处整 crate 豁免。
 #![allow(clippy::double_must_use)]
 
+pub mod admin_search;
 pub mod ai;
 pub mod ai_prompts;
 pub mod analytics;
 pub mod auth;
+pub mod backups;
 pub mod chunking;
 pub mod comments;
 pub mod content;
+pub mod content_suggestions;
 pub mod email;
 pub mod galleries;
 pub mod health;
+pub mod homepage;
 pub mod jobs;
 pub mod journals;
 pub mod links;
@@ -24,8 +28,10 @@ pub mod logs;
 pub mod media;
 pub mod navigation;
 pub mod pages;
+pub mod preflight;
 pub mod retrieval;
 pub mod search;
 pub mod series;
 pub mod settings;
+pub mod subscriptions;
 pub mod webhooks;

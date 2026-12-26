@@ -152,6 +152,10 @@ pub struct Article {
     pub markdown_source: String,
     pub rendered_html: String,
     pub seo_keywords: Vec<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub canonical_url: Option<String>,
+    pub noindex: bool,
     pub tag_ids: Vec<i64>,
     pub password_protected: bool,
     pub allow_comments: bool,
@@ -181,6 +185,10 @@ pub struct NewArticle {
     pub markdown_source: String,
     pub rendered_html: String,
     pub seo_keywords: Vec<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub canonical_url: Option<String>,
+    pub noindex: bool,
     pub access_password_hash: Option<String>,
     pub allow_comments: bool,
     pub is_pinned: bool,
@@ -199,6 +207,10 @@ pub struct ArticleUpdate {
     pub markdown_source: String,
     pub rendered_html: String,
     pub seo_keywords: Vec<String>,
+    pub seo_title: Option<String>,
+    pub seo_description: Option<String>,
+    pub canonical_url: Option<String>,
+    pub noindex: bool,
     /// 三层语义：`None` 不改动密码，`Some(None)` 清除密码，`Some(Some(hash))` 设置新密码。
     pub access_password_hash: Option<Option<String>>,
     pub allow_comments: bool,
@@ -451,6 +463,14 @@ pub struct RevisionMetadata {
     pub cover_url: Option<String>,
     #[serde(default)]
     pub seo_keywords: Vec<String>,
+    #[serde(default)]
+    pub seo_title: Option<String>,
+    #[serde(default)]
+    pub seo_description: Option<String>,
+    #[serde(default)]
+    pub canonical_url: Option<String>,
+    #[serde(default)]
+    pub noindex: bool,
     pub access_password_hash: Option<String>,
     pub allow_comments: bool,
     pub is_pinned: bool,
@@ -600,6 +620,28 @@ pub trait ContentRepository: Send + Sync {
     /// 管理端按 Slug 查找任意状态文章（排除已物理删除），
     /// 用于导入预览的 Slug 冲突检测；Slug 唯一约束覆盖所有未删除行。
     async fn find_article_by_slug(&self, slug: &str) -> Result<Option<Article>, ContentError>;
+    /// 检查 Slug 是否可由指定文章使用；`article_id = None` 表示新建文章。
+    async fn is_slug_available(
+        &self,
+        slug: &str,
+        article_id: Option<i64>,
+    ) -> Result<bool, ContentError> {
+        Ok(self
+            .find_article_by_slug(slug)
+            .await?
+            .is_none_or(|article| Some(article.id) == article_id))
+    }
+    /// 查询旧 Slug 对应的当前已发布 Slug；不存在或目标未发布时返回 `None`。
+    async fn find_published_slug_redirect(
+        &self,
+        _slug: &str,
+    ) -> Result<Option<String>, ContentError> {
+        Ok(None)
+    }
+    /// 按 ID 批量读取已发布文章；返回顺序由调用方按 ID 列表重排。
+    async fn list_published_by_ids(&self, _ids: &[i64]) -> Result<Vec<Article>, ContentError> {
+        Ok(Vec::new())
+    }
     /// 管理端分页列表，排序由 `ArticleSort`/`SortOrder` 白名单决定。
     async fn list_articles(&self, query: ArticleListQuery) -> Result<ArticlePage, ContentError>;
     /// 更新文章内容与标签（乐观锁），过期版本返回 `Conflict`。
@@ -984,6 +1026,10 @@ mod tests {
             markdown_source: "# First post".to_owned(),
             rendered_html: "<h1>First post</h1>".to_owned(),
             seo_keywords: Vec::new(),
+            seo_title: None,
+            seo_description: None,
+            canonical_url: None,
+            noindex: false,
             tag_ids: Vec::new(),
             password_protected: false,
             allow_comments: true,
@@ -1022,6 +1068,10 @@ mod tests {
             markdown_source: "# First post".to_owned(),
             rendered_html: "<h1>First post</h1>".to_owned(),
             seo_keywords: Vec::new(),
+            seo_title: None,
+            seo_description: None,
+            canonical_url: None,
+            noindex: false,
             tag_ids: Vec::new(),
             password_protected: false,
             allow_comments: true,

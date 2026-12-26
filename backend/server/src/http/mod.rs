@@ -3,6 +3,7 @@
 //! `admin_router` 汇总全部 `/api/admin/*` 子模块，并统一挂载 `enforce_origin`
 //! 中间件；`public/` 下的匿名端点不经此中间件。
 
+pub mod admin_search;
 pub mod admin_spa;
 pub mod ai;
 pub mod analytics;
@@ -10,12 +11,16 @@ mod article_markdown;
 pub mod articles;
 pub mod audit;
 pub mod auth;
+pub mod backups;
 pub mod comments;
+pub mod content_maintenance;
 pub mod dashboard;
 pub mod email;
 pub mod error;
 pub mod extract;
 pub mod galleries;
+pub mod homepage;
+pub mod jobs;
 pub mod journals;
 pub mod links;
 pub mod logs;
@@ -27,6 +32,7 @@ pub mod public;
 pub mod series;
 pub mod settings_groups;
 pub mod site_settings;
+pub mod subscriptions;
 pub mod system;
 pub mod taxonomy;
 pub mod webhooks;
@@ -60,17 +66,22 @@ pub const fn default_page_size() -> u32 {
 pub fn admin_router(state: AppState) -> Router<AppState> {
     Router::new()
         .merge(auth::router())
+        .merge(backups::router())
+        .merge(admin_search::router())
         .merge(articles::router())
         .merge(profile::router())
         .merge(taxonomy::router())
         .merge(media::router())
         .merge(site_settings::router())
         .merge(comments::router())
+        .merge(content_maintenance::router())
         .merge(dashboard::router())
+        .merge(jobs::router())
         .merge(audit::router())
         .merge(pages::router())
         .merge(journals::router())
         .merge(galleries::router())
+        .merge(homepage::router())
         .merge(links::router())
         .merge(navigation::router())
         .merge(settings_groups::router())
@@ -81,6 +92,7 @@ pub fn admin_router(state: AppState) -> Router<AppState> {
         .merge(series::router())
         .merge(analytics::router())
         .merge(webhooks::router())
+        .merge(subscriptions::router())
         .route_layer(middleware::from_fn_with_state(state, enforce_origin))
 }
 

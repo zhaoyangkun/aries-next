@@ -24,6 +24,8 @@ pub enum AiFeature {
     EditorTags,
     AiBrief,
     SearchAsk,
+    EditorInternalLinks,
+    ContentAudit,
 }
 
 impl AiFeature {
@@ -37,6 +39,8 @@ impl AiFeature {
             Self::EditorTags => "editor_tags",
             Self::AiBrief => "ai_brief",
             Self::SearchAsk => "search_ask",
+            Self::EditorInternalLinks => "editor_internal_links",
+            Self::ContentAudit => "content_audit",
         }
     }
 }
@@ -60,6 +64,8 @@ impl FromStr for AiFeature {
             "editor_tags" => Ok(Self::EditorTags),
             "ai_brief" => Ok(Self::AiBrief),
             "search_ask" => Ok(Self::SearchAsk),
+            "editor_internal_links" => Ok(Self::EditorInternalLinks),
+            "content_audit" => Ok(Self::ContentAudit),
             _ => Err(AiError::Validation),
         }
     }
@@ -77,6 +83,8 @@ pub struct AiFeatureToggles {
     pub editor_assist: bool,
     pub comment_moderation: bool,
     pub smart_search: bool,
+    pub editor_internal_links: bool,
+    pub content_audit: bool,
 }
 
 /// Provider 协议：openai 兼容 `/chat/completions`，anthropic 为 Messages API。

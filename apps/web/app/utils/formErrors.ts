@@ -15,6 +15,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   INVALID_LINK_URL: 'URL 格式不合法，仅支持 http/https 链接',
   INVALID_LINK_TITLE: '站点名称长度须为 1–100 个字符',
   INVALID_EMAIL: '邮箱格式不正确',
+  INVALID_SUBSCRIPTION_EMAIL: '邮箱格式不正确',
   INVALID_COMMENT_AUTHOR_NAME: '昵称长度须为 1–60 个字符',
   INVALID_COMMENT_EMAIL: '邮箱格式不正确',
   INVALID_COMMENT_URL: '网址仅支持 http/https 链接',

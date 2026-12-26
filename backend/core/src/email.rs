@@ -314,6 +314,10 @@ pub trait EmailDeliveryRepository: Send + Sync {
     async fn create(&self, delivery: NewEmailDelivery)
     -> Result<EmailDelivery, EmailDeliveryError>;
 
+    /// 按 ID 查询投递；测试替身可返回 `None`。
+    async fn find(&self, _delivery_id: i64) -> Result<Option<EmailDelivery>, EmailDeliveryError> {
+        Ok(None)
+    }
     /// 标记发送成功。
     async fn mark_sent(&self, delivery_id: i64) -> Result<(), EmailDeliveryError>;
 
@@ -330,6 +334,45 @@ pub trait EmailDeliveryRepository: Send + Sync {
         &self,
         query: EmailDeliveryListQuery,
     ) -> Result<EmailDeliveryPage, EmailDeliveryError>;
+}
+
+/// 订阅确认邮件：链接由 Server 根据受信 Site URL 生成。
+pub fn render_subscription_confirmation(site_name: &str, confirm_url: &str) -> RenderedEmail {
+    let site_name = sanitize_header_value(site_name);
+    RenderedEmail {
+        subject: sanitize_header_value(&format!("[{site_name}] 请确认邮件订阅")),
+        text: format!(
+            "请打开以下链接确认订阅：\n{confirm_url}\n\n如果这不是你的操作，请忽略本邮件。"
+        ),
+        html: format!(
+            "<p>请确认订阅 <strong>{}</strong>。</p><p><a href=\"{}\">确认订阅</a></p><p>如果这不是你的操作，请忽略本邮件。</p>",
+            escape_html(&site_name),
+            escape_html(confirm_url),
+        ),
+    }
+}
+
+/// 新文章订阅通知：每封邮件都带当前订阅者的退订链接。
+pub fn render_article_subscription(
+    site_name: &str,
+    title: &str,
+    summary: &str,
+    article_url: &str,
+    unsubscribe_url: &str,
+) -> RenderedEmail {
+    let site_name = sanitize_header_value(site_name);
+    RenderedEmail {
+        subject: sanitize_header_value(&format!("[{site_name}] 新文章：{title}")),
+        text: format!("{title}\n\n{summary}\n\n阅读全文：{article_url}\n\n退订：{unsubscribe_url}"),
+        html: format!(
+            "<h2><a href=\"{}\">{}</a></h2><p>{}</p><p><a href=\"{}\">阅读全文</a></p><p style=\"font-size:12px;color:#64748b\"><a href=\"{}\">退订订阅</a></p>",
+            escape_html(article_url),
+            escape_html(title),
+            escape_html(summary),
+            escape_html(article_url),
+            escape_html(unsubscribe_url),
+        ),
+    }
 }
 
 #[cfg(test)]

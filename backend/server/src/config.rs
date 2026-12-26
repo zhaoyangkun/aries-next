@@ -22,6 +22,10 @@ pub struct ServerConfig {
     /// 是否挂载 OpenAPI 文档（Scalar UI，spec 内嵌页面）到 /api/docs。
     /// 默认非 production 开启、production 关闭（文档会暴露全部端点结构）。
     pub openapi_docs_enabled: bool,
+    /// 整站备份工作目录；响应只暴露文件名，不暴露该路径。
+    pub backup_dir: std::path::PathBuf,
+    /// 本地保留的 Ready 备份份数。
+    pub backup_retention: u32,
 }
 
 impl ServerConfig {
@@ -94,6 +98,17 @@ impl ServerConfig {
                 }),
         )?;
 
+        let backup_dir = std::path::PathBuf::from(
+            env::var("BACKUP_DIR").unwrap_or_else(|_| "./data/backups".to_owned()),
+        );
+        let backup_retention = env::var("BACKUP_RETENTION")
+            .unwrap_or_else(|_| "5".to_owned())
+            .parse::<u32>()
+            .context("BACKUP_RETENTION must be an integer")?;
+        if !(1..=20).contains(&backup_retention) {
+            bail!("BACKUP_RETENTION must be between 1 and 20");
+        }
+
         Ok(Self {
             address,
             admin_origins,
@@ -105,6 +120,8 @@ impl ServerConfig {
             slow_request_ms,
             log_error_spike_threshold,
             openapi_docs_enabled,
+            backup_dir,
+            backup_retention,
         })
     }
 }

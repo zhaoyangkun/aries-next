@@ -512,6 +512,8 @@ Reverse Proxy 通用要求（Caddy 默认满足，改用其他 Proxy 时逐项�
 
 需要备份的是 `pgdata`（经 `pg_dump` 导出）与 `aries_data` Volume 里的 `media/` 子目录；`caddy_data` 丢了只是重新签证书（有速率限制风险），`logs/` 可舍弃。
 
+Admin「系统 → 整站备份」另提供 Owner 主动触发的应用级 ZIP：全表 JSON、Migration、媒体与 SHA-256 Manifest。`BACKUP_DIR` 默认 `./data/backups`（容器 WORKDIR 下的持久化 Volume），`BACKUP_RETENTION` 默认 5、允许 1–20。该归档含 SMTP、AI 和个人数据，下载禁止缓存并记录 Audit；首版不提供一键 Restore，不能替代下述离线备份与恢复演练。
+
 **备份**（每日 cron 直接用 `deploy/scripts/backup.sh`，见「自动化脚本」；手工命令等价如下，并记得异地复制归档文件）：
 
 ```bash

@@ -9,8 +9,9 @@ use aries_core::{
     auth::{AuditEvent, Permission},
     content::{
         Article, ArticleListQuery, ArticleRevision, ArticleSort, ArticleStatus, ContentError,
-        MoveDirection, NewArticle, RevisionRestore, SortOrder,
+        MoveDirection, NewArticle, RevisionRestore, SortOrder, normalize_slug,
     },
+    preflight::{ArticlePreflight, PreflightIssue, PreflightSeverity, evaluate_article},
 };
 use axum::{
     Json, Router,
@@ -38,6 +39,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/articles", get(list_articles).post(create_article))
         .route("/articles/preview", post(preview_article))
+        .route("/articles/preflight", post(preflight_article))
         .route("/articles/export", post(export_articles))
         .route(
             "/articles/{id}",
@@ -116,6 +118,18 @@ struct CreateArticleRequest {
     /// SEO 关键字（Trim、排序、去重，最多 20 个，单个最长 50 字符）。
     #[serde(default)]
     seo_keywords: Vec<String>,
+    /// 独立 SEO 标题；空串转为 `null`，公开页回退到文章标题。
+    #[serde(default)]
+    seo_title: Option<String>,
+    /// 独立 SEO 描述；空串转为 `null`，公开页回退到摘要。
+    #[serde(default)]
+    seo_description: Option<String>,
+    /// 自定义 Canonical HTTP(S) 绝对 URL；空串转为 `null`。
+    #[serde(default)]
+    canonical_url: Option<String>,
+    /// 是否禁止搜索引擎索引。
+    #[serde(default)]
+    noindex: bool,
     /// 文章访问密码（明文，服务端以 Argon2id 哈希后存储，任何响应都不回显）。
     /// 新建时字段缺省或显式 `null` 都视为无密码；字符串表示设置新密码，
     /// Trim 后少于 6 个字符返回 400 `INVALID_ACCESS_PASSWORD`。
@@ -154,6 +168,18 @@ struct UpdateArticleRequest {
     /// SEO 关键字（Trim、排序、去重，最多 20 个，单个最长 50 字符）。
     #[serde(default)]
     seo_keywords: Vec<String>,
+    /// 独立 SEO 标题；空串转为 `null`，公开页回退到文章标题。
+    #[serde(default)]
+    seo_title: Option<String>,
+    /// 独立 SEO 描述；空串转为 `null`，公开页回退到摘要。
+    #[serde(default)]
+    seo_description: Option<String>,
+    /// 自定义 Canonical HTTP(S) 绝对 URL；空串转为 `null`。
+    #[serde(default)]
+    canonical_url: Option<String>,
+    /// 是否禁止搜索引擎索引；缺省保持原值，兼容旧客户端。
+    #[serde(default)]
+    noindex: Option<bool>,
     /// 文章访问密码（明文，服务端以 Argon2id 哈希后存储，任何响应都不回显）。
     /// 三层语义：缺省不改动、显式 `null` 清除、字符串设置新密码（Trim 后少于 6 个字符返回 400）。
     #[serde(default, deserialize_with = "deserialize_nullable_string")]
@@ -175,6 +201,30 @@ struct UpdateArticleRequest {
 struct PreviewArticleRequest {
     /// Markdown 原文，最长 1,000,000 字符。
     markdown_source: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct PreflightArticleRequest {
+    /// 既有文章 ID；新建文章为 `null`，用于 Slug 占用排除自身。
+    article_id: Option<i64>,
+    #[serde(flatten)]
+    article: CreateArticleRequest,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct PreflightIssueResponse {
+    code: String,
+    severity: String,
+    field: String,
+    message: String,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct ArticlePreflightResponse {
+    status: String,
+    issues: Vec<PreflightIssueResponse>,
+    #[serde(with = "time::serde::rfc3339")]
+    checked_at: time::OffsetDateTime,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -262,6 +312,10 @@ struct ArticleResponse {
     rendered_html: String,
     /// SEO 关键字列表。
     seo_keywords: Vec<String>,
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    canonical_url: Option<String>,
+    noindex: bool,
     /// 关联标签 ID 列表。
     tag_ids: Vec<i64>,
     /// 是否设置了访问密码（任何响应都不回显密码或哈希）。
@@ -302,6 +356,10 @@ impl From<Article> for ArticleResponse {
             markdown_source: article.markdown_source,
             rendered_html: article.rendered_html,
             seo_keywords: article.seo_keywords,
+            seo_title: article.seo_title,
+            seo_description: article.seo_description,
+            canonical_url: article.canonical_url,
+            noindex: article.noindex,
             tag_ids: article.tag_ids,
             password_protected: article.password_protected,
             allow_comments: article.allow_comments,
@@ -340,6 +398,10 @@ struct RevisionResponse {
     cover_url: Option<String>,
     /// 当时 SEO 关键字列表。
     seo_keywords: Vec<String>,
+    seo_title: Option<String>,
+    seo_description: Option<String>,
+    canonical_url: Option<String>,
+    noindex: bool,
     /// 当时关联标签 ID 列表。
     tag_ids: Vec<i64>,
     /// 当时是否设置了访问密码（不回显密码哈希）。
@@ -369,6 +431,10 @@ impl From<ArticleRevision> for RevisionResponse {
             category_id: revision.metadata.category_id,
             cover_url: revision.metadata.cover_url,
             seo_keywords: revision.metadata.seo_keywords,
+            seo_title: revision.metadata.seo_title,
+            seo_description: revision.metadata.seo_description,
+            canonical_url: revision.metadata.canonical_url,
+            noindex: revision.metadata.noindex,
             tag_ids: revision.metadata.tag_ids,
             password_protected: revision.metadata.access_password_hash.is_some(),
             allow_comments: revision.metadata.allow_comments,
@@ -623,6 +689,188 @@ fn encode_rfc5987(value: &str) -> String {
     encoded
 }
 
+/// 对编辑器当前快照执行发布预检；需要 `content:manage`，不持久化内容。
+#[utoipa::path(
+    post,
+    path = "/api/admin/articles/preflight",
+    tag = "Admin Articles",
+    operation_id = "preflightArticle",
+    summary = "执行文章发布预检",
+    security(("cookieAuth" = [])),
+    request_body(content = PreflightArticleRequest, content_type = "application/json"),
+    responses(
+        (status = 200, description = "预检结果", body = ArticlePreflightResponse),
+        (status = 400, description = "请求内容非法", body = crate::openapi::ErrorResponse),
+        (status = 403, description = "无 content:manage 权限", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn preflight_article(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    ApiJson(request): ApiJson<PreflightArticleRequest>,
+) -> Result<Json<ArticlePreflightResponse>, ApiError> {
+    current.require(Permission::ManageContent)?;
+    validate_markdown_length(&request.article.markdown_source)?;
+    if let Some(article_id) = request.article_id {
+        state
+            .content
+            .find_article(article_id)
+            .await?
+            .ok_or(ContentError::NotFound)?;
+    }
+    let article = request.article;
+    let slug = article
+        .slug
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| article.title.clone());
+    let normalized_slug = normalize_slug(&slug).unwrap_or_else(|_| slug.clone());
+    let slug_available = if normalize_slug(&slug).is_ok() {
+        state
+            .content
+            .is_slug_available(&normalized_slug, request.article_id)
+            .await?
+    } else {
+        true
+    };
+    let snapshot = ArticlePreflight {
+        title: article.title,
+        slug: normalized_slug,
+        summary: article.summary,
+        markdown_source: article.markdown_source,
+        seo_title: article.seo_title,
+        seo_description: article.seo_description,
+        canonical_url: article.canonical_url,
+        category_id: article.category_id,
+        tag_ids: article.tag_ids,
+        cover_url: article.cover_url,
+        slug_available,
+    };
+    let mut issues = evaluate_article(&snapshot);
+    append_internal_link_issues(
+        &state,
+        request.article_id,
+        &snapshot.markdown_source,
+        &mut issues,
+    )
+    .await?;
+    Ok(Json(preflight_response(issues)))
+}
+
+fn preflight_response(issues: Vec<PreflightIssue>) -> ArticlePreflightResponse {
+    let status = if issues
+        .iter()
+        .any(|issue| issue.severity == PreflightSeverity::Blocker)
+    {
+        "blocked"
+    } else if issues.is_empty() {
+        "pass"
+    } else {
+        "warning"
+    };
+    ArticlePreflightResponse {
+        status: status.to_owned(),
+        issues: issues
+            .into_iter()
+            .map(|issue| PreflightIssueResponse {
+                code: issue.code,
+                severity: match issue.severity {
+                    PreflightSeverity::Blocker => "blocker",
+                    PreflightSeverity::Warning => "warning",
+                }
+                .to_owned(),
+                field: issue.field,
+                message: issue.message,
+            })
+            .collect(),
+        checked_at: time::OffsetDateTime::now_utc(),
+    }
+}
+
+/// 内容巡检复用发布预检；Slug 占用由现有存储保证，不在巡检中重复报告。
+pub(crate) fn preflight_for_audit(article: &Article) -> ArticlePreflight {
+    persisted_preflight(article, true)
+}
+
+fn persisted_preflight(article: &Article, slug_available: bool) -> ArticlePreflight {
+    ArticlePreflight {
+        title: article.title.clone(),
+        slug: article.slug.clone(),
+        summary: article.summary.clone(),
+        markdown_source: article.markdown_source.clone(),
+        seo_title: article.seo_title.clone(),
+        seo_description: article.seo_description.clone(),
+        canonical_url: article.canonical_url.clone(),
+        category_id: article.category_id,
+        tag_ids: article.tag_ids.clone(),
+        cover_url: article.cover_url.clone(),
+        slug_available,
+    }
+}
+
+/// 发布/定时发布统一执行服务端 Blocker 校验，Warning 只随独立预检响应展示。
+async fn ensure_publishable(state: &AppState, article: &Article) -> Result<(), ApiError> {
+    let slug_available = state
+        .content
+        .is_slug_available(&article.slug, Some(article.id))
+        .await?;
+    let issues = evaluate_article(&persisted_preflight(article, slug_available));
+    let blockers = issues
+        .into_iter()
+        .filter(|issue| issue.severity == PreflightSeverity::Blocker)
+        .collect::<Vec<_>>();
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    Err(ApiError::conflict_with_details(
+        "ARTICLE_PREFLIGHT_FAILED",
+        "Article has preflight blockers",
+        serde_json::json!({ "issues": blockers }),
+    ))
+}
+
+/// 只检查正文中的相对文章链接；站外链接和绝对本站 URL 不在此规则内。
+pub(crate) async fn append_internal_link_issues(
+    state: &AppState,
+    article_id: Option<i64>,
+    markdown: &str,
+    issues: &mut Vec<PreflightIssue>,
+) -> Result<(), ApiError> {
+    let mut slugs = Vec::new();
+    let mut rest = markdown;
+    while let Some(start) = rest.find("](/articles/") {
+        rest = &rest[start + 12..];
+        let slug = rest
+            .split([')', '?', '#', ' ', '\n'])
+            .next()
+            .unwrap_or_default()
+            .trim_matches('/');
+        if !slug.is_empty() && !slugs.iter().any(|value| value == slug) {
+            slugs.push(slug.to_owned());
+        }
+        if slugs.len() >= 20 {
+            break;
+        }
+    }
+    for slug in slugs {
+        let exists = state
+            .content
+            .find_article_by_slug(&slug)
+            .await?
+            .is_some_and(|target| {
+                target.status == ArticleStatus::Published || Some(target.id) == article_id
+            });
+        if !exists {
+            issues.push(PreflightIssue {
+                code: "INTERNAL_LINK_MISSING".to_owned(),
+                severity: PreflightSeverity::Warning,
+                field: "content".to_owned(),
+                message: format!("站内文章链接指向未发布或不存在的 Slug：{slug}"),
+            });
+        }
+    }
+    Ok(())
+}
+
 /// 创建文章：服务端渲染 Markdown、归一 slug/关键词、同步标签与媒体引用，写审计。
 #[utoipa::path(
     post,
@@ -665,6 +913,9 @@ async fn create_article(
         .slug
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_else(|| title.clone());
+    let seo_title = normalize_optional_text(request.seo_title, 200)?;
+    let seo_description = normalize_optional_text(request.seo_description, 500)?;
+    let canonical_url = normalize_optional_text(request.canonical_url, 2048)?;
     let article = state
         .content
         .create_article(NewArticle {
@@ -678,6 +929,10 @@ async fn create_article(
             markdown_source: request.markdown_source,
             rendered_html,
             seo_keywords: normalize_keywords(request.seo_keywords)?,
+            seo_title,
+            seo_description,
+            canonical_url,
+            noindex: request.noindex,
             access_password_hash,
             allow_comments: request.allow_comments,
             is_pinned: request.is_pinned,
@@ -752,32 +1007,67 @@ async fn update_article(
         Some(None) => Some(None),
         None => None,
     };
-    let article = state
-        .content
-        .update_article(
-            article_id,
-            aries_core::content::ArticleUpdate {
-                category_id: request.category_id,
-                slug: request.slug.unwrap_or(existing.slug),
-                title,
-                summary: request.summary.trim().to_owned(),
-                ai_brief: match request.ai_brief {
-                    Some(value) => value,
-                    None => existing.ai_brief.clone(),
-                },
-                cover_url: request.cover_url,
-                markdown_source: request.markdown_source,
-                rendered_html,
-                seo_keywords: normalize_keywords(request.seo_keywords)?,
-                access_password_hash,
-                allow_comments: request.allow_comments,
-                is_pinned: request.is_pinned,
-                tag_ids: request.tag_ids,
-                expected_version: request.expected_version,
-                operator_id: current.user.id,
+    let update = aries_core::content::ArticleUpdate {
+        category_id: request.category_id,
+        slug: request.slug.unwrap_or(existing.slug.clone()),
+        title,
+        summary: request.summary.trim().to_owned(),
+        ai_brief: match request.ai_brief {
+            Some(value) => value,
+            None => existing.ai_brief.clone(),
+        },
+        cover_url: request.cover_url,
+        markdown_source: request.markdown_source,
+        rendered_html,
+        seo_keywords: normalize_keywords(request.seo_keywords)?,
+        seo_title: match request.seo_title {
+            Some(value) => normalize_optional_text(Some(value), 200)?,
+            None => existing.seo_title.clone(),
+        },
+        seo_description: match request.seo_description {
+            Some(value) => normalize_optional_text(Some(value), 500)?,
+            None => existing.seo_description.clone(),
+        },
+        canonical_url: match request.canonical_url {
+            Some(value) => normalize_optional_text(Some(value), 2048)?,
+            None => existing.canonical_url.clone(),
+        },
+        noindex: request.noindex.unwrap_or(existing.noindex),
+        access_password_hash,
+        allow_comments: request.allow_comments,
+        is_pinned: request.is_pinned,
+        tag_ids: request.tag_ids,
+        expected_version: request.expected_version,
+        operator_id: current.user.id,
+    };
+    if existing.status == ArticleStatus::Published {
+        let candidate = Article {
+            category_id: update.category_id,
+            slug: update.slug.clone(),
+            title: update.title.clone(),
+            summary: update.summary.clone(),
+            ai_brief: update.ai_brief.clone(),
+            cover_url: update.cover_url.clone(),
+            markdown_source: update.markdown_source.clone(),
+            rendered_html: update.rendered_html.clone(),
+            seo_keywords: update.seo_keywords.clone(),
+            seo_title: update.seo_title.clone(),
+            seo_description: update.seo_description.clone(),
+            canonical_url: update.canonical_url.clone(),
+            noindex: update.noindex,
+            tag_ids: update.tag_ids.clone(),
+            password_protected: match &update.access_password_hash {
+                Some(Some(_)) => true,
+                Some(None) => false,
+                None => existing.password_protected,
             },
-        )
-        .await?;
+            allow_comments: update.allow_comments,
+            is_pinned: update.is_pinned,
+            ..existing.clone()
+        };
+        ensure_publishable(&state, &candidate).await?;
+    }
+    let article = state.content.update_article(article_id, update).await?;
     state
         .auth
         .write_audit(AuditEvent {
@@ -842,6 +1132,17 @@ async fn change_status(
 ) -> Result<Json<ArticleResponse>, ApiError> {
     current.require(Permission::ManageContent)?;
     let target = request.command.target();
+    if target == ArticleStatus::Published {
+        let existing = state
+            .content
+            .find_article(article_id)
+            .await?
+            .ok_or(ContentError::NotFound)?;
+        if existing.version != request.expected_version {
+            return Err(ContentError::Conflict.into());
+        }
+        ensure_publishable(&state, &existing).await?;
+    }
     let article = state
         .content
         .transition_article(
@@ -866,6 +1167,7 @@ async fn change_status(
         .await?;
     enqueue_article_embed(&state, article.id).await;
     if target == ArticleStatus::Published {
+        crate::subscription_service::enqueue_dispatch(&state, article.id).await;
         crate::http::webhooks::enqueue_event(
             &state,
             "article.published",
@@ -977,6 +1279,15 @@ async fn schedule_article(
             "scheduled_at must be at least 30 seconds in the future",
         ));
     }
+    let existing = state
+        .content
+        .find_article(article_id)
+        .await?
+        .ok_or(ContentError::NotFound)?;
+    if existing.version != request.expected_version {
+        return Err(ContentError::Conflict.into());
+    }
+    ensure_publishable(&state, &existing).await?;
     let article = state
         .content
         .schedule_article(
@@ -1557,6 +1868,26 @@ fn validate_markdown_length(source: &str) -> Result<(), ApiError> {
         ));
     }
     Ok(())
+}
+
+/// 可选 SEO 文本统一 Trim；空串表示清除，超限在写入前拒绝。
+fn normalize_optional_text(
+    value: Option<String>,
+    max_chars: usize,
+) -> Result<Option<String>, ApiError> {
+    let value = value
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty());
+    if value
+        .as_ref()
+        .is_some_and(|value| value.chars().count() > max_chars)
+    {
+        return Err(ApiError::bad_request(
+            "INVALID_SEO_FIELDS",
+            "SEO title, description or canonical URL is too long",
+        ));
+    }
+    Ok(value)
 }
 
 /// SEO 关键词归一：Trim、去空、去重、逐条限长与总数上限校验。

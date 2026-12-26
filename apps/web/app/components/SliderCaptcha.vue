@@ -26,7 +26,7 @@ interface TrailPoint {
 }
 
 const props = defineProps<{
-  scope: 'comment' | 'link_apply' | 'article_unlock' | 'search_ask'
+  scope: 'comment' | 'link_apply' | 'article_unlock' | 'search_ask' | 'subscription'
 }>()
 
 const emit = defineEmits<{

@@ -6,13 +6,14 @@ use std::sync::Arc;
 use anyhow::Context;
 use aries_infra::{
     Argon2PasswordHasher, ComrakMarkdownRenderer, DispatchingAiProvider, LettreEmailSender,
-    PostgresAiRequestRepository, PostgresAnalyticsRepository, PostgresAuthRepository,
-    PostgresChunkRepository, PostgresCommentRepository, PostgresContentRepository,
-    PostgresEmailDeliveryRepository, PostgresGalleryRepository, PostgresJobRepository,
-    PostgresJournalRepository, PostgresLinkRepository, PostgresLogRepository,
-    PostgresMediaRepository, PostgresNavigationRepository, PostgresPageRepository,
-    PostgresSeriesRepository, PostgresSettingRepository, PostgresSiteSettingsRepository,
-    PostgresWebhookRepository,
+    PostgresAdminSearchRepository, PostgresAiRequestRepository, PostgresAnalyticsRepository,
+    PostgresAuthRepository, PostgresBackupRepository, PostgresChunkRepository,
+    PostgresCommentRepository, PostgresContentRepository, PostgresContentSuggestionRepository,
+    PostgresEmailDeliveryRepository, PostgresGalleryRepository, PostgresHomepageRepository,
+    PostgresJobRepository, PostgresJournalRepository, PostgresLinkRepository,
+    PostgresLogRepository, PostgresMediaRepository, PostgresNavigationRepository,
+    PostgresPageRepository, PostgresSeriesRepository, PostgresSettingRepository,
+    PostgresSiteSettingsRepository, PostgresSubscriptionRepository, PostgresWebhookRepository,
 };
 use aries_server::{build_app, config::ServerConfig, log_store, logging, state::AppState, worker};
 use tracing::info;
@@ -53,8 +54,11 @@ async fn main() -> anyhow::Result<()> {
 
     let state = AppState {
         database: database.clone(),
+        admin_search: Arc::new(PostgresAdminSearchRepository::new(database.clone())),
         auth: Arc::new(PostgresAuthRepository::new(database.clone())),
+        backups: Arc::new(PostgresBackupRepository::new(database.clone())),
         content: Arc::new(PostgresContentRepository::new(database.clone())),
+        suggestions: Arc::new(PostgresContentSuggestionRepository::new(database.clone())),
         markdown: Arc::new(ComrakMarkdownRenderer),
         passwords: Arc::new(Argon2PasswordHasher),
         media: Arc::new(PostgresMediaRepository::new(database.clone())),
@@ -65,10 +69,12 @@ async fn main() -> anyhow::Result<()> {
         pages: Arc::new(PostgresPageRepository::new(database.clone())),
         journals: Arc::new(PostgresJournalRepository::new(database.clone())),
         galleries: Arc::new(PostgresGalleryRepository::new(database.clone())),
+        homepage: Arc::new(PostgresHomepageRepository::new(database.clone())),
         links: Arc::new(PostgresLinkRepository::new(database.clone())),
         logs: Arc::new(PostgresLogRepository::new(database.clone())),
         navigation: Arc::new(PostgresNavigationRepository::new(database.clone())),
         settings: Arc::new(PostgresSettingRepository::new(database.clone())),
+        subscriptions: Arc::new(PostgresSubscriptionRepository::new(database.clone())),
         chunks: Arc::new(PostgresChunkRepository::new(database.clone())),
         // Provider 为无状态 HTTP Client；配置（base_url/model/api_key）随每次请求
         // 从 setting_groups 实时读取，settings 更新后下一次请求即生效。

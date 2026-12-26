@@ -36,6 +36,14 @@ pub struct TestResponse {
     pub set_cookie: Option<String>,
 }
 
+/// 文件下载等非 JSON 响应。
+#[allow(dead_code)]
+pub struct TestRawResponse {
+    pub status: StatusCode,
+    pub headers: axum::http::HeaderMap,
+    pub bytes: axum::body::Bytes,
+}
+
 /// Multipart 上传的一个文件字段。
 #[allow(dead_code)] // 共享 Harness：仅部分测试 Target 使用
 pub struct MultipartFile {
@@ -119,14 +127,25 @@ pub async fn maybe_app_with_ai_and_email(
             slow_request_ms: 0,
             log_error_spike_threshold: 0,
             openapi_docs_enabled: false,
+            backup_dir: media_dir.join("backups"),
+            backup_retention: 5,
         };
         // 与 main.rs 保持一致的组合方式，保证测试覆盖真实的 AppState 组装路径。
         let state = aries_server::state::AppState {
             database: test_pool.clone(),
+            backups: std::sync::Arc::new(aries_infra::PostgresBackupRepository::new(
+                test_pool.clone(),
+            )),
+            admin_search: std::sync::Arc::new(aries_infra::PostgresAdminSearchRepository::new(
+                test_pool.clone(),
+            )),
             auth: std::sync::Arc::new(aries_infra::PostgresAuthRepository::new(test_pool.clone())),
             content: std::sync::Arc::new(aries_infra::PostgresContentRepository::new(
                 test_pool.clone(),
             )),
+            suggestions: std::sync::Arc::new(
+                aries_infra::PostgresContentSuggestionRepository::new(test_pool.clone()),
+            ),
             markdown: std::sync::Arc::new(aries_infra::ComrakMarkdownRenderer),
             passwords: std::sync::Arc::new(aries_infra::Argon2PasswordHasher),
             media: std::sync::Arc::new(aries_infra::PostgresMediaRepository::new(
@@ -150,6 +169,9 @@ pub async fn maybe_app_with_ai_and_email(
             galleries: std::sync::Arc::new(aries_infra::PostgresGalleryRepository::new(
                 test_pool.clone(),
             )),
+            homepage: std::sync::Arc::new(aries_infra::PostgresHomepageRepository::new(
+                test_pool.clone(),
+            )),
             links: std::sync::Arc::new(aries_infra::PostgresLinkRepository::new(test_pool.clone())),
             series: std::sync::Arc::new(aries_infra::PostgresSeriesRepository::new(
                 test_pool.clone(),
@@ -165,6 +187,9 @@ pub async fn maybe_app_with_ai_and_email(
                 test_pool.clone(),
             )),
             settings: std::sync::Arc::new(aries_infra::PostgresSettingRepository::new(
+                test_pool.clone(),
+            )),
+            subscriptions: std::sync::Arc::new(aries_infra::PostgresSubscriptionRepository::new(
                 test_pool.clone(),
             )),
             chunks: std::sync::Arc::new(aries_infra::PostgresChunkRepository::new(
@@ -246,6 +271,25 @@ impl TestApp {
     /// Admin 认证 GET：带 Session Cookie，不带 Origin（GET 不过 Origin 校验）。
     pub async fn admin_get(&self, path: &str, cookie: &str) -> anyhow::Result<TestResponse> {
         self.request("GET", path, None, Some(cookie)).await
+    }
+
+    /// 带 Session 下载二进制响应，保留安全 Header 供 Contract 断言。
+    #[allow(dead_code)]
+    pub async fn admin_get_raw(&self, path: &str, cookie: &str) -> anyhow::Result<TestRawResponse> {
+        let request = Request::builder()
+            .method("GET")
+            .uri(path)
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())?;
+        let response = self.app.clone().oneshot(request).await?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = response.into_body().collect().await?.to_bytes();
+        Ok(TestRawResponse {
+            status,
+            headers,
+            bytes,
+        })
     }
 
     /// Admin 写请求：带精确匹配的 `Origin` 与 Session Cookie。
@@ -575,8 +619,15 @@ pub fn lazy_state(config: aries_server::config::ServerConfig) -> aries_server::s
         .expect("lazy postgres pool");
     aries_server::state::AppState {
         database: database.clone(),
+        backups: Arc::new(aries_infra::PostgresBackupRepository::new(database.clone())),
+        admin_search: Arc::new(aries_infra::PostgresAdminSearchRepository::new(
+            database.clone(),
+        )),
         auth: Arc::new(aries_infra::PostgresAuthRepository::new(database.clone())),
         content: Arc::new(aries_infra::PostgresContentRepository::new(
+            database.clone(),
+        )),
+        suggestions: Arc::new(aries_infra::PostgresContentSuggestionRepository::new(
             database.clone(),
         )),
         markdown: Arc::new(aries_infra::ComrakMarkdownRenderer),
@@ -600,6 +651,9 @@ pub fn lazy_state(config: aries_server::config::ServerConfig) -> aries_server::s
         galleries: Arc::new(aries_infra::PostgresGalleryRepository::new(
             database.clone(),
         )),
+        homepage: Arc::new(aries_infra::PostgresHomepageRepository::new(
+            database.clone(),
+        )),
         links: Arc::new(aries_infra::PostgresLinkRepository::new(database.clone())),
         series: Arc::new(aries_infra::PostgresSeriesRepository::new(database.clone())),
         analytics: Arc::new(aries_infra::PostgresAnalyticsRepository::new(
@@ -613,6 +667,9 @@ pub fn lazy_state(config: aries_server::config::ServerConfig) -> aries_server::s
             database.clone(),
         )),
         settings: Arc::new(aries_infra::PostgresSettingRepository::new(
+            database.clone(),
+        )),
+        subscriptions: Arc::new(aries_infra::PostgresSubscriptionRepository::new(
             database.clone(),
         )),
         chunks: Arc::new(aries_infra::PostgresChunkRepository::new(database.clone())),

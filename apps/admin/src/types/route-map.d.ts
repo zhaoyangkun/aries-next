@@ -133,6 +133,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/content-health/': RouteRecordInfo<
+      '/content-health/',
+      '/content-health',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/dashboard/': RouteRecordInfo<
       '/dashboard/',
       '/dashboard',
@@ -165,6 +172,20 @@ declare module 'vue-router/auto-routes' {
     '/galleries/': RouteRecordInfo<
       '/galleries/',
       '/galleries',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/homepage/': RouteRecordInfo<
+      '/homepage/',
+      '/homepage',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/jobs/': RouteRecordInfo<
+      '/jobs/',
+      '/jobs',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -281,6 +302,13 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/settings/subscriptions': RouteRecordInfo<
+      '/settings/subscriptions',
+      '/settings/subscriptions',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/settings/webhooks': RouteRecordInfo<
       '/settings/webhooks',
       '/settings/webhooks',
@@ -291,6 +319,13 @@ declare module 'vue-router/auto-routes' {
     '/system/': RouteRecordInfo<
       '/system/',
       '/system',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/system/backups': RouteRecordInfo<
+      '/system/backups',
+      '/system/backups',
       Record<never, never>,
       Record<never, never>,
       | never
@@ -432,6 +467,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/pages/content-health/index.vue': {
+      routes:
+        | '/content-health/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/dashboard/index.vue': {
       routes:
         | '/dashboard/'
@@ -469,6 +512,22 @@ declare module 'vue-router/auto-routes' {
     'src/pages/galleries/index.vue': {
       routes:
         | '/galleries/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/homepage/index.vue': {
+      routes:
+        | '/homepage/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/jobs/index.vue': {
+      routes:
+        | '/jobs/'
       views:
         | never
       pathParamNames:
@@ -602,6 +661,14 @@ declare module 'vue-router/auto-routes' {
       pathParamNames:
         | never
     }
+    'src/pages/settings/subscriptions.vue': {
+      routes:
+        | '/settings/subscriptions'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
     'src/pages/settings/webhooks.vue': {
       routes:
         | '/settings/webhooks'
@@ -613,6 +680,14 @@ declare module 'vue-router/auto-routes' {
     'src/pages/system/index.vue': {
       routes:
         | '/system/'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/system/backups.vue': {
+      routes:
+        | '/system/backups'
       views:
         | never
       pathParamNames:

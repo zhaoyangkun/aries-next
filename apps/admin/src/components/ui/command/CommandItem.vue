@@ -15,7 +15,7 @@ const delegatedProps = reactiveOmit(props, "class")
 const forwarded = useForwardPropsEmits(delegatedProps, emits)
 
 const id = useId()
-const { filterState, allItems, allGroups } = useCommand()
+const { filterState, filterItems, allItems, allGroups } = useCommand()
 const groupContext = useCommandGroup()
 
 const isRender = computed(() => {
@@ -56,9 +56,12 @@ onMounted(() => {
       allGroups.value.get(groupId)?.add(id)
     }
   }
+  // 异步结果在关键词输入之后挂载，需要重新计算可见项与所在 Group。
+  filterItems()
 })
 onUnmounted(() => {
   allItems.value.delete(id)
+  filterItems()
 })
 </script>
 

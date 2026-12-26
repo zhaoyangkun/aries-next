@@ -104,6 +104,8 @@ struct PublicSiteResponse {
     license_text: String,
     /// 文章文末版权许可协议链接。
     license_url: String,
+    /// 邮件订阅与 SMTP 均已就绪时为 true。
+    subscription_enabled: bool,
     /// 建站时间（展示端 footer「本站已运行 X 天」）。
     #[serde(with = "time::serde::rfc3339")]
     created_at: time::OffsetDateTime,
@@ -226,6 +228,29 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             false
         }
     };
+    let subscription_enabled = match state.settings.get_group(SettingGroup::Subscription).await {
+        Ok(record) => {
+            serde_json::from_value::<aries_core::subscriptions::SubscriptionSettings>(
+                record.payload,
+            )
+            .unwrap_or_default()
+            .enabled
+        }
+        Err(_) => false,
+    } && !settings.site_url.trim().is_empty()
+        && crate::notify::load_email_settings(&state)
+            .await
+            .is_ok_and(|email| {
+                email.enabled
+                    && email
+                        .smtp_host
+                        .as_deref()
+                        .is_some_and(|value| !value.is_empty())
+                    && email
+                        .from_address
+                        .as_deref()
+                        .is_some_and(|value| !value.is_empty())
+            });
     Ok(json_with_cache(
         &PublicSiteResponse {
             site_name: settings.site_name,
@@ -250,6 +275,7 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             outdated_notice_days: settings.outdated_notice_days,
             license_text: settings.license_text,
             license_url: settings.license_url,
+            subscription_enabled,
             created_at: settings.created_at,
         },
         CACHE_AGGREGATE,

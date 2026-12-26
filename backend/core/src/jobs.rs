@@ -17,6 +17,11 @@ pub enum JobKind {
     LinkHealthCheck,
     FriendFeedSync,
     WebhookDelivery,
+    SubscriptionDispatch,
+    SubscriptionNotification,
+    AiInternalLinks,
+    ContentAudit,
+    SiteBackup,
 }
 
 impl JobKind {
@@ -31,6 +36,11 @@ impl JobKind {
             Self::LinkHealthCheck => "link_health_check",
             Self::FriendFeedSync => "friend_feed_sync",
             Self::WebhookDelivery => "webhook_delivery",
+            Self::SubscriptionDispatch => "subscription_dispatch",
+            Self::SubscriptionNotification => "subscription_notification",
+            Self::AiInternalLinks => "ai_internal_links",
+            Self::ContentAudit => "content_audit",
+            Self::SiteBackup => "site_backup",
         }
     }
 }
@@ -55,6 +65,11 @@ impl FromStr for JobKind {
             "link_health_check" => Ok(Self::LinkHealthCheck),
             "friend_feed_sync" => Ok(Self::FriendFeedSync),
             "webhook_delivery" => Ok(Self::WebhookDelivery),
+            "subscription_dispatch" => Ok(Self::SubscriptionDispatch),
+            "subscription_notification" => Ok(Self::SubscriptionNotification),
+            "ai_internal_links" => Ok(Self::AiInternalLinks),
+            "content_audit" => Ok(Self::ContentAudit),
+            "site_backup" => Ok(Self::SiteBackup),
             _ => Err(JobError::InvalidKind),
         }
     }
@@ -109,6 +124,10 @@ pub struct BackgroundJob {
     pub max_attempts: i32,
     pub run_at: OffsetDateTime,
     pub last_error: Option<String>,
+    pub result: Option<serde_json::Value>,
+    pub progress: i16,
+    pub completed_at: Option<OffsetDateTime>,
+    pub created_by: Option<i64>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -119,6 +138,7 @@ pub struct NewBackgroundJob {
     pub kind: JobKind,
     pub payload: serde_json::Value,
     pub max_attempts: i32,
+    pub created_by: Option<i64>,
 }
 
 impl NewBackgroundJob {
@@ -128,7 +148,14 @@ impl NewBackgroundJob {
             kind,
             payload,
             max_attempts: 3,
+            created_by: None,
         }
+    }
+
+    /// 记录发起任务的管理员；系统周期任务保持 `None`。
+    pub fn with_created_by(mut self, user_id: i64) -> Self {
+        self.created_by = Some(user_id);
+        self
     }
 }
 
@@ -176,6 +203,14 @@ pub trait JobRepository: Send + Sync {
     async fn claim_next(&self) -> Result<Option<BackgroundJob>, JobError>;
     /// 标记任务完成。
     async fn complete(&self, job_id: i64) -> Result<(), JobError>;
+    /// 标记任务完成并保存白名单结果摘要；默认实现供简单测试替身复用。
+    async fn complete_with_result(
+        &self,
+        job_id: i64,
+        _result: serde_json::Value,
+    ) -> Result<(), JobError> {
+        self.complete(job_id).await
+    }
     /// 记录失败并递增 attempts；未超限时回到 Pending 等待重试，超限转为 Failed。
     async fn fail(&self, job_id: i64, error: &str) -> Result<BackgroundJob, JobError>;
     /// 分页查询任务列表（Admin 端）。

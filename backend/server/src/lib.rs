@@ -30,6 +30,8 @@ use tower_http::{
 use utoipa::OpenApi as _;
 use utoipa_scalar::Servable as _;
 
+pub mod ai_maintenance;
+pub mod backup;
 pub mod config;
 pub mod http;
 pub mod log_store;
@@ -40,6 +42,7 @@ pub mod openapi;
 pub mod rate_limit;
 pub mod security;
 pub mod state;
+pub mod subscription_service;
 pub mod worker;
 
 use aries_core::health::HealthResponse;

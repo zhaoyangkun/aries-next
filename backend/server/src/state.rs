@@ -2,13 +2,17 @@
 use std::sync::Arc;
 
 use aries_core::{
+    admin_search::AdminSearchRepository,
     ai::{AiProvider, AiRequestRepository},
     analytics::AnalyticsRepository,
     auth::{AuthRepository, PasswordHasher},
+    backups::BackupRepository,
     comments::CommentRepository,
     content::{ContentRepository, MarkdownRenderer},
+    content_suggestions::ContentSuggestionRepository,
     email::{EmailDeliveryRepository, EmailSender},
     galleries::GalleryRepository,
+    homepage::HomepageRepository,
     jobs::JobRepository,
     journals::JournalRepository,
     links::LinkRepository,
@@ -19,6 +23,7 @@ use aries_core::{
     retrieval::ChunkRepository,
     series::SeriesRepository,
     settings::SettingRepository,
+    subscriptions::SubscriptionRepository,
     webhooks::WebhookRepository,
 };
 use sqlx::PgPool;
@@ -34,8 +39,11 @@ use crate::{
 #[derive(Clone)]
 pub struct AppState {
     pub database: PgPool,
+    pub admin_search: Arc<dyn AdminSearchRepository>,
     pub auth: Arc<dyn AuthRepository>,
+    pub backups: Arc<dyn BackupRepository>,
     pub content: Arc<dyn ContentRepository>,
+    pub suggestions: Arc<dyn ContentSuggestionRepository>,
     pub markdown: Arc<dyn MarkdownRenderer>,
     pub passwords: Arc<dyn PasswordHasher>,
     pub media: Arc<dyn MediaRepository>,
@@ -46,10 +54,12 @@ pub struct AppState {
     pub pages: Arc<dyn PageRepository>,
     pub journals: Arc<dyn JournalRepository>,
     pub galleries: Arc<dyn GalleryRepository>,
+    pub homepage: Arc<dyn HomepageRepository>,
     pub links: Arc<dyn LinkRepository>,
     pub logs: Arc<dyn LogRepository>,
     pub navigation: Arc<dyn NavigationRepository>,
     pub settings: Arc<dyn SettingRepository>,
+    pub subscriptions: Arc<dyn SubscriptionRepository>,
     pub chunks: Arc<dyn ChunkRepository>,
     pub ai: Arc<dyn AiProvider>,
     pub ai_requests: Arc<dyn AiRequestRepository>,

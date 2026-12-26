@@ -21,6 +21,7 @@ declare module 'vue' {
     CommandMenuPanel: typeof import('./../components/command-menu-panel/index.vue')['default']
     CommandMenuPanelCommandChangeTheme: typeof import('./../components/command-menu-panel/command-change-theme.vue')['default']
     CommandMenuPanelCommandItemHasIcon: typeof import('./../components/command-menu-panel/command-item-has-icon.vue')['default']
+    CommandMenuPanelCommandSearchResults: typeof import('./../components/command-menu-panel/command-search-results.vue')['default']
     CommandMenuPanelCommandToPage: typeof import('./../components/command-menu-panel/command-to-page.vue')['default']
     ConfirmDialog: typeof import('./../components/confirm-dialog.vue')['default']
     CustomError: typeof import('./../components/custom-error.vue')['default']

@@ -168,6 +168,10 @@ fn snapshot(article: &Article) -> ArticleRevision {
             category_id: article.category_id,
             cover_url: article.cover_url.clone(),
             seo_keywords: article.seo_keywords.clone(),
+            seo_title: article.seo_title.clone(),
+            seo_description: article.seo_description.clone(),
+            canonical_url: article.canonical_url.clone(),
+            noindex: article.noindex,
             // Mock 只需要“是否设置密码”的语义，不保存真实 hash。
             access_password_hash: article.password_protected.then(|| "mock-hash".to_owned()),
             allow_comments: article.allow_comments,
@@ -199,6 +203,10 @@ impl ContentRepository for MockContentRepository {
             markdown_source: article.markdown_source,
             rendered_html: article.rendered_html,
             seo_keywords: article.seo_keywords,
+            seo_title: article.seo_title,
+            seo_description: article.seo_description,
+            canonical_url: article.canonical_url,
+            noindex: article.noindex,
             tag_ids: article.tag_ids,
             password_protected: article.access_password_hash.is_some(),
             allow_comments: article.allow_comments,
@@ -433,6 +441,10 @@ impl ContentRepository for MockContentRepository {
         article.category_id = update.category_id;
         article.cover_url = update.cover_url;
         article.seo_keywords = update.seo_keywords;
+        article.seo_title = update.seo_title;
+        article.seo_description = update.seo_description;
+        article.canonical_url = update.canonical_url;
+        article.noindex = update.noindex;
         article.allow_comments = update.allow_comments;
         article.is_pinned = update.is_pinned;
         article.tag_ids = update.tag_ids;
@@ -669,6 +681,10 @@ impl ContentRepository for MockContentRepository {
         article.category_id = revision.metadata.category_id;
         article.cover_url = revision.metadata.cover_url;
         article.seo_keywords = revision.metadata.seo_keywords;
+        article.seo_title = revision.metadata.seo_title;
+        article.seo_description = revision.metadata.seo_description;
+        article.canonical_url = revision.metadata.canonical_url;
+        article.noindex = revision.metadata.noindex;
         article.allow_comments = revision.metadata.allow_comments;
         article.is_pinned = revision.metadata.is_pinned;
         article.tag_ids = revision.metadata.tag_ids;
@@ -1228,8 +1244,15 @@ fn test_app(role: Role) -> Router {
         .unwrap();
     build_app(AppState {
         database: database.clone(),
+        backups: Arc::new(aries_infra::PostgresBackupRepository::new(database.clone())),
+        admin_search: Arc::new(aries_infra::PostgresAdminSearchRepository::new(
+            database.clone(),
+        )),
         auth: Arc::new(MockAuthRepository::new(role)),
         content: Arc::new(MockContentRepository::default()),
+        suggestions: Arc::new(aries_infra::PostgresContentSuggestionRepository::new(
+            database.clone(),
+        )),
         markdown: Arc::new(ComrakMarkdownRenderer),
         passwords: Arc::new(MockPasswordHasher),
         media: Arc::new(StubMediaRepository),
@@ -1246,12 +1269,18 @@ fn test_app(role: Role) -> Router {
         galleries: Arc::new(aries_infra::PostgresGalleryRepository::new(
             database.clone(),
         )),
+        homepage: Arc::new(aries_infra::PostgresHomepageRepository::new(
+            database.clone(),
+        )),
         links: Arc::new(aries_infra::PostgresLinkRepository::new(database.clone())),
         logs: Arc::new(aries_infra::PostgresLogRepository::new(database.clone())),
         navigation: Arc::new(aries_infra::PostgresNavigationRepository::new(
             database.clone(),
         )),
         settings: Arc::new(aries_infra::PostgresSettingRepository::new(
+            database.clone(),
+        )),
+        subscriptions: Arc::new(aries_infra::PostgresSubscriptionRepository::new(
             database.clone(),
         )),
         chunks: Arc::new(aries_infra::PostgresChunkRepository::new(database.clone())),
@@ -1279,6 +1308,8 @@ fn test_app(role: Role) -> Router {
             slow_request_ms: 0,
             log_error_spike_threshold: 0,
             openapi_docs_enabled: false,
+            backup_dir: std::env::temp_dir().join("aries-test-backups"),
+            backup_retention: 5,
         }),
         rate_limiter: RateLimiter::default(),
         log_handle: Arc::new(aries_server::logging::LogHandle::noop()),
@@ -2381,7 +2412,7 @@ async fn admin_reorder_flows_through_to_public_list_with_pinned_first() {
             .oneshot(json_request(
                 "POST",
                 "/api/admin/articles",
-                serde_json::json!({ "title": format!("Public Order {index}") }),
+                serde_json::json!({ "title": format!("Public Order {index}"), "markdown_source": "# Content" }),
             ))
             .await
             .unwrap();
@@ -2446,6 +2477,7 @@ async fn admin_reorder_flows_through_to_public_list_with_pinned_first() {
             "/api/admin/articles/1",
             serde_json::json!({
                 "title": "Public Order 0",
+                "markdown_source": "# Content",
                 "is_pinned": true,
                 "expected_version": 2,
             }),
