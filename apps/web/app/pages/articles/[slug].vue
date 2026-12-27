@@ -215,6 +215,18 @@ const {
   isBuiltinDefault,
   onCoverError,
 } = useArticleCover(() => article.value?.cover_url)
+const coverLightboxOpen = ref(false)
+const coverLightboxIndex = ref(0)
+const coverLightboxImages = computed(() =>
+  displayCoverUrl.value && !isBuiltinDefault.value
+    ? [{ url: displayCoverUrl.value, alt: article.value?.title ?? '' }]
+    : [],
+)
+function openCoverLightbox() {
+  if (coverLightboxImages.value.length === 0) return
+  coverLightboxIndex.value = 0
+  coverLightboxOpen.value = true
+}
 const failedRelatedCovers = ref(new Set<string>())
 function onRelatedCoverError(url: string) {
   if (!url) return
@@ -438,19 +450,51 @@ useHead(
              加载前按 21/9 预留高度，加载后 auto 让位给图片固有比例，
              CLS 从「0 → 全高」缩减为「21/9 → 实际比例」的小幅校正；
              此处高度始终由 aspect-ratio 决定，object-cover 不产生裁切，仅为过渡配对保留 -->
+        <button
+          v-if="displayCoverUrl && !isBuiltinDefault"
+          type="button"
+          class="group relative mt-8 block w-full cursor-zoom-in overflow-hidden rounded-2xl border-0 bg-muted p-0 shadow-xs ring-1 ring-border/70 transition-shadow hover:shadow-md"
+          :aria-label="`预览封面图：${article.title}`"
+          @click="openCoverLightbox"
+        >
+          <img
+            :src="thumbUrl(displayCoverUrl, 768)"
+            :srcset="thumbSrcset(displayCoverUrl, [480, 768, 1200])"
+            sizes="(max-width: 800px) calc(100vw - 2rem), 768px"
+            :alt="article.title"
+            :width="isOwnCover ? (article.cover_width ?? undefined) : undefined"
+            :height="isOwnCover ? (article.cover_height ?? undefined) : undefined"
+            :style="{ viewTransitionName: `cover-${article.id}` }"
+            fetchpriority="high"
+            decoding="async"
+            class="block w-full object-cover"
+            :class="isOwnCover ? (hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]') : 'aspect-[21/9]'"
+            @error="onCoverError"
+          >
+          <span
+            class="pointer-events-none absolute right-3 bottom-3 grid size-8 place-items-center rounded-full bg-black/55 text-white opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100"
+            aria-hidden="true"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+              <path d="M11 8v6" />
+              <path d="M8 11h6" />
+            </svg>
+          </span>
+        </button>
         <img
-          v-if="displayCoverUrl"
+          v-else-if="displayCoverUrl"
           :src="thumbUrl(displayCoverUrl, 768)"
           :srcset="thumbSrcset(displayCoverUrl, [480, 768, 1200])"
           sizes="(max-width: 800px) calc(100vw - 2rem), 768px"
           :alt="article.title"
-          :width="isOwnCover ? (article.cover_width ?? undefined) : (isBuiltinDefault ? 1200 : undefined)"
-          :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
+          :width="1200"
+          :height="800"
           :style="{ viewTransitionName: `cover-${article.id}` }"
           fetchpriority="high"
           decoding="async"
-          class="mt-8 w-full rounded-2xl object-cover shadow-xs ring-1 ring-border/70"
-          :class="isOwnCover ? (hasCoverDims ? 'h-auto' : 'aspect-[auto_21/9]') : 'aspect-[21/9]'"
+          class="mt-8 aspect-[21/9] w-full rounded-2xl object-cover shadow-xs ring-1 ring-border/70"
           @error="onCoverError"
         >
 
@@ -684,6 +728,13 @@ useHead(
           </div>
         </Transition>
       </Teleport>
+
+      <AppImageLightbox
+        v-if="coverLightboxImages.length > 0"
+        v-model:open="coverLightboxOpen"
+        v-model:index="coverLightboxIndex"
+        :images="coverLightboxImages"
+      />
     </div>
   </template>
 </template>

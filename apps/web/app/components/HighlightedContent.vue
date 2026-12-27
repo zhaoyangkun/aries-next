@@ -23,15 +23,10 @@ const codeThemes = computed(() => resolveCodeThemes(siteState.value?.code_theme)
 // 开启「代码块始终深色」时通过根节点 class 让 CSS 固定消费暗色变量，无需重新执行 Shiki 渲染
 const codeThemeAlwaysDark = computed(() => Boolean(siteState.value?.code_theme_always_dark))
 
-// 正文图片灯箱：images 与正文渲染同步重建，点击第 N 张即以 N 为初始索引打开
+// 正文图片灯箱：通过事件委托即时响应点击，避免被 Shiki / Mermaid / KaTeX 异步渲染阻塞
 const zoomImages = ref<LightboxImage[]>([])
 const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
-// 灯箱代码只在首次点击图片后加载，后续保留实例以播放关闭过渡
-const lightboxLoaded = ref(false)
-watch(lightboxOpen, (open) => {
-  if (open) lightboxLoaded.value = true
-})
 
 type Mermaid = (typeof import('mermaid'))['default']
 
@@ -323,6 +318,9 @@ async function rerenderMermaidForTheme() {
 
 async function enhance() {
   if (!root.value) return
+  // 先同步处理图片渐入与外链属性，确保不被异步的 Mermaid / KaTeX / Shiki 加载阻塞
+  enhanceBodyImages()
+  enhanceExternalLinks()
   // mermaid / ```math 与公式互不重叠，先并行替换，剩余 pre 再进 Shiki 流程
   await Promise.all([renderMermaidDiagrams(), renderMath()])
   if (!root.value) return
@@ -330,8 +328,6 @@ async function enhance() {
   await Promise.all(
     pres.map(pre => (pre instanceof HTMLElement ? enhancePre(pre) : Promise.resolve())),
   )
-  bindImageZoom()
-  enhanceExternalLinks()
 }
 
 // 给外链统一补充新标签页打开、安全属性与提示样式类（排除锚点链接与同站链接）
@@ -355,41 +351,66 @@ function enhanceExternalLinks() {
   })
 }
 
-// 给正文图片挂点击放大：收集当前全部图片重建播放列表，点击时以自身索引打开灯箱。
-// html 替换（客户端路由切换）后旧监听随 DOM 丢弃，这里统一重绑并重建列表
-function bindImageZoom() {
+/** 归一化正文图片预览地址：本站缩略图去除 ?w= 参数，灯箱始终预览原图。 */
+function resolveFullImageUrl(img: HTMLImageElement): string {
+  const raw = img.getAttribute('src') || img.currentSrc || img.src
+  if (!raw) return ''
+  if (raw.startsWith('/api/media/files/')) {
+    return raw.replace(/([?&])w=\d+(&|$)/, (_, prefix: string, suffix: string) =>
+      suffix === '&' ? prefix : '',
+    )
+  }
+  return img.currentSrc || img.src || raw
+}
+
+/** 仅给尚未完成解码的正文大图挂平滑渐入，已缓存图片保持直接可见避免闪烁。 */
+function enhanceBodyImages() {
   if (!root.value) return
   const imgs = Array.from(root.value.querySelectorAll('img'))
-  zoomImages.value = imgs.map((img) => ({
-    url: img.currentSrc || img.src,
-    alt: img.alt || '',
-  }))
-  imgs.forEach((img, index) => {
-    // 为尚未完成解码的正文大图挂平滑渐入，已缓存图片保持直接可见避免闪烁
-    if (!img.dataset.fadeBound) {
-      img.dataset.fadeBound = '1'
-      if (!img.complete) {
-        img.classList.add('img-fade-ready', 'img-pending')
-        const reveal = () => {
-          const finish = () => img.classList.remove('img-pending')
-          if (typeof img.decode === 'function') {
-            img.decode().then(finish, finish)
-          }
-          else {
-            finish()
-          }
-        }
-        img.addEventListener('load', reveal, { once: true })
-        img.addEventListener('error', () => img.classList.remove('img-pending'), { once: true })
+  imgs.forEach((img) => {
+    if (img.dataset.fadeBound) return
+    img.dataset.fadeBound = '1'
+    if (img.complete) return
+    img.classList.add('img-fade-ready', 'img-pending')
+    const reveal = () => {
+      const finish = () => img.classList.remove('img-pending')
+      if (typeof img.decode === 'function') {
+        img.decode().then(finish, finish)
+      }
+      else {
+        finish()
       }
     }
-    if (img.dataset.zoomBound) return
-    img.dataset.zoomBound = '1'
-    img.addEventListener('click', () => {
-      lightboxIndex.value = index
-      lightboxOpen.value = true
-    })
+    img.addEventListener('load', reveal, { once: true })
+    img.addEventListener('error', () => img.classList.remove('img-pending'), { once: true })
   })
+}
+
+/** 正文点击事件委托：点击任意正文图片即时打开灯箱（不依赖增强脚本是否已跑完）。 */
+function onContentClick(event: MouseEvent) {
+  const target = event.target
+  if (!(target instanceof HTMLImageElement) || !root.value?.contains(target)) return
+
+  // 若图片包裹在指向其它页面的 <a> 中，保持跳转语义；指向图片本身或普通图片则打开灯箱
+  const anchor = target.closest('a[href]')
+  if (anchor instanceof HTMLAnchorElement) {
+    const href = anchor.getAttribute('href') ?? ''
+    const imgSrc = target.getAttribute('src') ?? ''
+    const pointsToImage = href === imgSrc || /\.(?:avif|webp|png|jpe?g|gif|svg)(?:[?#].*)?$/i.test(href)
+    if (!pointsToImage) return
+    event.preventDefault()
+  }
+
+  const imgs = Array.from(root.value.querySelectorAll('img'))
+  const clickedIndex = imgs.indexOf(target)
+  if (clickedIndex < 0) return
+
+  zoomImages.value = imgs.map((img) => ({
+    url: resolveFullImageUrl(img),
+    alt: img.alt || '',
+  }))
+  lightboxIndex.value = clickedIndex
+  lightboxOpen.value = true
 }
 
 onMounted(() => {
@@ -414,10 +435,10 @@ watch(codeThemes, (pair, prev) => {
     class="article-content"
     :class="{ 'code-always-dark': codeThemeAlwaysDark }"
     v-bind="$attrs"
+    @click="onContentClick"
     v-html="html ?? ''"
   />
-  <LazyAppImageLightbox
-    v-if="lightboxLoaded"
+  <AppImageLightbox
     v-model:open="lightboxOpen"
     v-model:index="lightboxIndex"
     :images="zoomImages"

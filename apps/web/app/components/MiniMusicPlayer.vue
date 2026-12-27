@@ -536,9 +536,9 @@ onMounted(() => {
               </div>
             </header>
 
-            <!-- 主视觉：大尺寸黑胶/封面 + 曲目信息 -->
+            <!-- 主视觉：现代圆角封面 + 曲目信息 -->
             <div class="flex items-center gap-3.5 px-4 pt-2 pb-3">
-              <div class="player-turntable" :class="{ 'is-playing': playing, 'is-buffering': buffering }">
+              <div class="player-artwork" :class="{ 'is-playing': playing }">
                 <img
                   v-if="currentCoverUrl"
                   :src="currentCoverUrl"
@@ -546,9 +546,16 @@ onMounted(() => {
                   class="player-cover-img"
                   @error="onCoverError(currentCoverUrl)"
                 >
-                <div v-else class="player-vinyl-fallback" aria-hidden="true" />
-                <span class="player-spindle" aria-hidden="true" />
-                <span v-if="buffering" class="player-buffering-ring" aria-hidden="true" />
+                <div v-else class="player-artwork-fallback" aria-hidden="true">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 18V5l12-2v13" />
+                    <circle cx="6" cy="18" r="3" />
+                    <circle cx="18" cy="16" r="3" />
+                  </svg>
+                </div>
+                <span v-if="buffering" class="player-artwork-loading" aria-hidden="true">
+                  <span class="size-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                </span>
               </div>
 
               <div class="min-w-0 flex-1">
@@ -772,7 +779,7 @@ onMounted(() => {
         </section>
       </Transition>
 
-      <!-- 折叠触发器：静止为极简黑胶圆形按钮，播放时桌面端扩展为现代胶囊 -->
+      <!-- 折叠触发器：极简现代毛玻璃图标，播放时桌面端扩展为「音符/封面 + 歌名」胶囊 -->
       <button
         type="button"
         class="player-fab"
@@ -781,7 +788,7 @@ onMounted(() => {
         :aria-expanded="open"
         @click="open = !open"
       >
-        <span class="player-fab-disc" :class="{ 'is-playing': playing }" aria-hidden="true">
+        <span class="player-fab-badge" :class="{ 'is-playing': playing, 'has-cover': Boolean(currentCoverUrl) }" aria-hidden="true">
           <img
             v-if="currentCoverUrl"
             :src="currentCoverUrl"
@@ -789,12 +796,18 @@ onMounted(() => {
             class="size-full rounded-full object-cover"
             @error="onCoverError(currentCoverUrl)"
           >
-          <span v-else class="player-fab-vinyl" />
-          <span class="player-fab-dot" />
+          <span v-else-if="playing" class="player-eq is-sm is-light is-active">
+            <i /><i /><i />
+          </span>
+          <svg v-else xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
         </span>
 
         <span v-if="playing && currentTrack" class="player-fab-meta">
-          <span class="player-eq is-sm is-active shrink-0" aria-hidden="true">
+          <span v-if="currentCoverUrl" class="player-eq is-sm is-active shrink-0" aria-hidden="true">
             <i /><i /><i />
           </span>
           <span class="truncate text-xs font-medium text-title">{{ currentTrack.title }}</span>
@@ -860,7 +873,7 @@ onMounted(() => {
   border-color: color-mix(in oklab, var(--primary) 38%, var(--border));
 }
 
-.player-fab-disc {
+.player-fab-badge {
   position: relative;
   display: grid;
   width: 36px;
@@ -869,31 +882,29 @@ onMounted(() => {
   place-items: center;
   border-radius: 9999px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
-  animation: player-spin 8s linear infinite;
+  color: var(--muted-foreground);
+  background: transparent;
+  transition: color 0.2s ease, background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.player-fab:hover .player-fab-badge:not(.is-playing):not(.has-cover) {
+  color: var(--primary);
+  background: color-mix(in oklab, var(--primary) 10%, transparent);
+}
+
+.player-fab-badge.is-playing:not(.has-cover) {
+  color: var(--primary-foreground);
+  background: linear-gradient(135deg, var(--primary), color-mix(in oklab, var(--primary) 82%, #ff7a6b));
+  box-shadow: 0 4px 12px color-mix(in oklab, var(--primary) 34%, transparent);
+}
+
+.player-fab-badge.has-cover {
+  animation: player-spin 10s linear infinite;
   animation-play-state: paused;
 }
 
-.player-fab-disc.is-playing {
+.player-fab-badge.has-cover.is-playing {
   animation-play-state: running;
-}
-
-.player-fab-vinyl {
-  width: 100%;
-  height: 100%;
-  border-radius: 9999px;
-  background:
-    repeating-radial-gradient(circle, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 4px),
-    radial-gradient(circle, var(--primary) 0 36%, #1f232b 37% 100%);
-}
-
-.player-fab-dot {
-  position: absolute;
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: var(--card);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
 }
 
 .player-fab-meta {
@@ -923,7 +934,7 @@ onMounted(() => {
     opacity: 0.78;
   }
 
-  .player-root.is-article:not(.is-open) .player-fab-disc {
+  .player-root.is-article:not(.is-open) .player-fab-badge {
     width: 30px;
     height: 30px;
   }
@@ -981,30 +992,24 @@ onMounted(() => {
   pointer-events: none;
 }
 
-/* 主唱片 */
-.player-turntable {
+/* 主封面卡片（简约圆角方形，替代密集纹路黑胶） */
+.player-artwork {
   position: relative;
   display: grid;
-  width: 60px;
-  height: 60px;
+  width: 56px;
+  height: 56px;
   flex: none;
   place-items: center;
-  border-radius: 9999px;
+  border-radius: 0.95rem;
   overflow: hidden;
-  box-shadow:
-    0 8px 20px rgb(15 23 42 / 0.18),
-    0 0 0 2px color-mix(in oklab, var(--card) 80%, transparent),
-    0 0 0 3px color-mix(in oklab, var(--border) 80%, transparent);
-  animation: player-spin 11s linear infinite;
-  animation-play-state: paused;
-  transition: box-shadow 0.3s ease;
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  box-shadow: 0 6px 18px rgb(15 23 42 / 0.12);
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
 }
 
-.player-turntable.is-playing {
-  animation-play-state: running;
-  box-shadow:
-    0 10px 24px color-mix(in oklab, var(--primary) 26%, transparent),
-    0 0 0 2px color-mix(in oklab, var(--primary) 45%, transparent);
+.player-artwork.is-playing {
+  border-color: color-mix(in oklab, var(--primary) 35%, var(--border));
+  box-shadow: 0 8px 22px color-mix(in oklab, var(--primary) 20%, transparent);
 }
 
 .player-cover-img {
@@ -1013,31 +1018,26 @@ onMounted(() => {
   object-fit: cover;
 }
 
-.player-vinyl-fallback {
+.player-artwork-fallback {
+  display: grid;
   width: 100%;
   height: 100%;
-  background:
-    conic-gradient(from 40deg, transparent 0 40deg, rgb(255 255 255 / 0.12) 60deg, transparent 85deg 220deg, rgb(255 255 255 / 0.08) 245deg, transparent 270deg),
-    repeating-radial-gradient(circle, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 4px),
-    radial-gradient(circle, var(--primary) 0 31%, #1b1e25 32% 100%);
+  place-items: center;
+  color: var(--primary);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--primary) 16%, var(--card)),
+    color-mix(in oklab, var(--muted) 92%, var(--primary) 8%)
+  );
 }
 
-.player-spindle {
-  position: absolute;
-  width: 11px;
-  height: 11px;
-  border-radius: 9999px;
-  background: var(--card);
-  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.16);
-}
-
-.player-buffering-ring {
+.player-artwork-loading {
   position: absolute;
   inset: 0;
-  border-radius: 9999px;
-  border: 2px solid transparent;
-  border-top-color: var(--primary);
-  animation: player-spin 0.8s linear infinite;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.36);
+  backdrop-filter: blur(2px);
 }
 
 /* 三柱律动条 */
@@ -1065,6 +1065,11 @@ onMounted(() => {
 .player-eq.is-sm i {
   width: 2px;
   background: var(--primary);
+}
+
+.player-eq.is-light.is-active i,
+.player-eq.is-light i {
+  background: #ffffff;
 }
 
 .player-eq.is-active i {
@@ -1286,9 +1291,7 @@ onMounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .player-fab-disc,
-  .player-turntable,
-  .player-buffering-ring,
+  .player-fab-badge.has-cover,
   .player-eq.is-active i {
     animation: none;
   }
