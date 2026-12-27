@@ -238,7 +238,7 @@ onBeforeUnmount(() => { if (timer) clearTimeout(timer) })
                 <Switch v-model="form.schedule_enabled" :disabled="savingSettings" />
               </div>
 
-              <div class="grid gap-4 sm:grid-cols-3">
+              <div class="grid items-start gap-4 sm:grid-cols-3">
                 <div class="grid gap-2">
                   <label for="backup-interval" class="text-sm font-medium leading-none">间隔（小时）</label>
                   <Input id="backup-interval" v-model.number="form.schedule_interval_hours" type="number" min="1" max="720" :disabled="savingSettings" />
