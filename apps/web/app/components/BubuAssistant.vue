@@ -551,12 +551,6 @@ onMounted(() => {
   }
 }
 
-:global(.dark) .bubu-fab {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 8px 24px rgb(0 0 0 / 0.45);
-}
-
 .bubu-panel {
   display: flex;
   flex-direction: column;
@@ -568,12 +562,6 @@ onMounted(() => {
   border: 1px solid var(--border);
   border-radius: 1.125rem;
   box-shadow: 0 18px 48px rgb(0 0 0 / 0.18);
-}
-
-:global(.dark) .bubu-panel {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 18px 48px rgb(0 0 0 / 0.55);
 }
 
 .bubu-header {
@@ -722,5 +710,19 @@ onMounted(() => {
   .bubu-panel-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .bubu-fab {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 8px 24px rgb(0 0 0 / 0.45);
+}
+
+.dark .bubu-panel {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 18px 48px rgb(0 0 0 / 0.55);
 }
 </style>

@@ -124,12 +124,6 @@ onMounted(() => {
   box-shadow: 0 12px 32px rgb(0 0 0 / 0.14);
 }
 
-:global(.dark) .prefs-popover {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 12px 32px rgb(0 0 0 / 0.5);
-}
-
 .prefs-option {
   cursor: pointer;
   padding: 0.3rem 0.5rem;
@@ -164,5 +158,13 @@ onMounted(() => {
   .prefs-pop-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .prefs-popover {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 12px 32px rgb(0 0 0 / 0.5);
 }
 </style>

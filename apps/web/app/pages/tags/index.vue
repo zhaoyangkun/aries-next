@@ -181,52 +181,6 @@ useCanonical('/tags')
   background-color: color-mix(in oklch, var(--tag-c) 18%, transparent);
 }
 
-:global(.dark) .tag-chip-cloud {
-  color: var(--tag-c-dark);
-  background-color: color-mix(in oklch, var(--tag-c-dark) 10%, transparent);
-  border-color: color-mix(in oklch, var(--tag-c-dark) 26%, transparent);
-  box-shadow: none;
-}
-
-:global(.dark) .tag-chip-cloud.is-warm {
-  background-color: color-mix(in oklch, var(--tag-c-dark) 13%, transparent);
-  border-color: color-mix(in oklch, var(--tag-c-dark) 32%, transparent);
-}
-
-:global(.dark) .tag-chip-cloud.is-hot {
-  background-color: color-mix(in oklch, var(--tag-c-dark) 17%, transparent);
-  border-color: color-mix(in oklch, var(--tag-c-dark) 42%, transparent);
-}
-
-:global(.dark) .tag-chip-cloud:hover {
-  color: var(--tag-c-dark);
-  background-color: color-mix(in oklch, var(--tag-c-dark) 20%, transparent);
-  border-color: color-mix(in oklch, var(--tag-c-dark) 62%, transparent);
-  box-shadow: 0 6px 18px -4px color-mix(in oklch, var(--tag-c-dark) 30%, transparent);
-}
-
-:global(.dark) .tag-chip-cloud:focus-visible {
-  outline-color: var(--tag-c-dark);
-}
-
-:global(.dark) .tag-chip-hash {
-  color: color-mix(in oklch, var(--tag-c-dark) 62%, transparent);
-}
-
-:global(.dark) .tag-chip-cloud:hover .tag-chip-hash {
-  color: var(--tag-c-dark);
-}
-
-:global(.dark) .tag-chip-cloud .tag-chip-count {
-  color: color-mix(in oklch, var(--tag-c-dark) 90%, transparent);
-  background-color: color-mix(in oklch, var(--tag-c-dark) 15%, transparent);
-}
-
-:global(.dark) .tag-chip-cloud:hover .tag-chip-count {
-  color: var(--tag-c-dark);
-  background-color: color-mix(in oklch, var(--tag-c-dark) 24%, transparent);
-}
-
 /* 入场交错：transition-delay 按 --i 递增并封顶，避免标签过多时尾部入场拖延数秒 */
 .tag-cloud-enter-active {
   transition:
@@ -247,5 +201,53 @@ useCanonical('/tags')
   .tag-cloud-enter-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .tag-chip-cloud {
+  color: var(--tag-c-dark);
+  background-color: color-mix(in oklch, var(--tag-c-dark) 10%, transparent);
+  border-color: color-mix(in oklch, var(--tag-c-dark) 26%, transparent);
+  box-shadow: none;
+}
+
+.dark .tag-chip-cloud.is-warm {
+  background-color: color-mix(in oklch, var(--tag-c-dark) 13%, transparent);
+  border-color: color-mix(in oklch, var(--tag-c-dark) 32%, transparent);
+}
+
+.dark .tag-chip-cloud.is-hot {
+  background-color: color-mix(in oklch, var(--tag-c-dark) 17%, transparent);
+  border-color: color-mix(in oklch, var(--tag-c-dark) 42%, transparent);
+}
+
+.dark .tag-chip-cloud:hover {
+  color: var(--tag-c-dark);
+  background-color: color-mix(in oklch, var(--tag-c-dark) 20%, transparent);
+  border-color: color-mix(in oklch, var(--tag-c-dark) 62%, transparent);
+  box-shadow: 0 6px 18px -4px color-mix(in oklch, var(--tag-c-dark) 30%, transparent);
+}
+
+.dark .tag-chip-cloud:focus-visible {
+  outline-color: var(--tag-c-dark);
+}
+
+.dark .tag-chip-hash {
+  color: color-mix(in oklch, var(--tag-c-dark) 62%, transparent);
+}
+
+.dark .tag-chip-cloud:hover .tag-chip-hash {
+  color: var(--tag-c-dark);
+}
+
+.dark .tag-chip-cloud .tag-chip-count {
+  color: color-mix(in oklch, var(--tag-c-dark) 90%, transparent);
+  background-color: color-mix(in oklch, var(--tag-c-dark) 15%, transparent);
+}
+
+.dark .tag-chip-cloud:hover .tag-chip-count {
+  color: var(--tag-c-dark);
+  background-color: color-mix(in oklch, var(--tag-c-dark) 24%, transparent);
 }
 </style>

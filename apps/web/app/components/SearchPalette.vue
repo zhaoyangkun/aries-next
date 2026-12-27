@@ -199,12 +199,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 20px 50px rgb(0 0 0 / 0.24);
 }
 
-:global(.dark) .palette-panel {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.07),
-    0 24px 60px rgb(0 0 0 / 0.55);
-}
-
 .palette-input-row {
   display: flex;
   align-items: center;
@@ -362,5 +356,13 @@ onBeforeUnmount(() => {
   .palette-leave-active .palette-panel {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .palette-panel {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.07),
+    0 24px 60px rgb(0 0 0 / 0.55);
 }
 </style>

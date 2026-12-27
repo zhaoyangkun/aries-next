@@ -955,13 +955,6 @@ onMounted(() => {
     inset 0 1px 0 rgb(255 255 255 / 0.65);
 }
 
-:global(.dark) .player-fab,
-:global(.dark) .player-panel {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.08),
-    0 20px 50px rgb(0 0 0 / 0.5);
-}
-
 /* 封面氛围模糊光晕 */
 .player-ambient {
   position: absolute;
@@ -973,10 +966,6 @@ onMounted(() => {
   opacity: 0.22;
   pointer-events: none;
   transition: background-image 0.5s ease;
-}
-
-:global(.dark) .player-ambient {
-  opacity: 0.3;
 }
 
 .player-ambient-mask {
@@ -1302,5 +1291,18 @@ onMounted(() => {
   .player-drawer-leave-active {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .player-fab,
+.dark .player-panel {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 20px 50px rgb(0 0 0 / 0.5);
+}
+
+.dark .player-ambient {
+  opacity: 0.3;
 }
 </style>

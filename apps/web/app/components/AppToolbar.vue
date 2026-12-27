@@ -291,13 +291,6 @@ watch(tocOpen, (open) => {
   transition: color 0.2s ease;
 }
 
-:global(.dark) .toolbar-btn,
-:global(.dark) .toolbar-main {
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.06),
-    0 6px 20px rgb(0 0 0 / 0.4);
-}
-
 .toolbar-main:hover {
   color: var(--primary);
 }
@@ -323,5 +316,14 @@ watch(tocOpen, (open) => {
   .toolbar-btn::before {
     transition: none;
   }
+}
+</style>
+
+<style>
+.dark .toolbar-btn,
+.dark .toolbar-main {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    0 6px 20px rgb(0 0 0 / 0.4);
 }
 </style>
