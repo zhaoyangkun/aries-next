@@ -123,6 +123,12 @@ pub struct ArticlePreviewLink {
 pub const ALLOWED_ARTICLE_REACTIONS: [&str; 5] =
     ["like", "love", "celebrate", "insightful", "rocket"];
 
+/// 单篇文章历史版本保留上限的默认值（可在站点设置 `article_revision_limit` 中调整）。
+pub const DEFAULT_ARTICLE_REVISION_LIMIT: i32 = 50;
+
+/// 单篇文章历史版本保留上限的最大允许值；`0` 表示不限制，`1..=500` 表示最多保留最近 N 个版本。
+pub const MAX_ARTICLE_REVISION_LIMIT: i32 = 500;
+
 /// 单篇文章 Reactions 聚合计数与当前访客已激活的 key。
 #[derive(Debug, Clone, Default)]
 pub struct ArticleReactionsSnapshot {

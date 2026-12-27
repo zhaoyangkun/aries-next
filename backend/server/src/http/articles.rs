@@ -1568,7 +1568,7 @@ async fn delete_article(
     tag = "Admin Articles",
     operation_id = "listRevisions",
     summary = "查询文章 Revision 列表",
-    description = "按 `revision_no` 倒序返回 Revision 列表；响应不含密码哈希，只暴露 `password_protected`。",
+    description = "按 `revision_no` 倒序返回 Revision 列表（保留上限由 `site_settings.article_revision_limit` 控制，默认 50，`0` 表示不限制）；响应不含密码哈希，只暴露 `password_protected`。",
     security(("cookieAuth" = [])),
     params(("id" = i64, Path, description = "文章 ID")),
     responses(

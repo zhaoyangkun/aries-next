@@ -1446,6 +1446,7 @@ function formatRevisionTime(value: string) {
                 暂无历史版本，保存或恢复后会自动留档。
               </p>
               <div v-else class="space-y-2">
+                <p class="text-[11px] text-muted-foreground">历史版本保留上限可在「站点设置」中配置（默认最近 50 个），超出后自动清理最早记录。</p>
                 <div v-for="revision in revisions" :key="revision.revision_no" class="overflow-hidden rounded-md border bg-background">
                   <button
                     type="button"

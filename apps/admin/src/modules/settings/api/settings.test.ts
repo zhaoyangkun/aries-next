@@ -27,6 +27,7 @@ const siteSettings = {
   outdated_notice_days: 365,
   license_text: 'CC BY-NC-SA 4.0',
   license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+  article_revision_limit: 50,
   updated_at: '2026-08-05T12:00:00Z',
 }
 

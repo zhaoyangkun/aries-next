@@ -35,6 +35,7 @@ struct SiteSettingsRow {
     outdated_notice_days: i32,
     license_text: String,
     license_url: String,
+    article_revision_limit: i32,
     created_at: OffsetDateTime,
     updated_at: OffsetDateTime,
 }
@@ -64,6 +65,7 @@ impl TryFrom<SiteSettingsRow> for SiteSettings {
             outdated_notice_days: row.outdated_notice_days,
             license_text: row.license_text,
             license_url: row.license_url,
+            article_revision_limit: row.article_revision_limit,
             created_at: row.created_at,
             updated_at: row.updated_at,
         })
@@ -73,7 +75,7 @@ impl TryFrom<SiteSettingsRow> for SiteSettings {
 const SETTINGS_COLUMNS: &str = "site_name, site_description, site_url, logo_url, icp_text, \
     police_text, default_cover_url, page_size_index, page_size_archive, page_size_search, \
     comment_policy, comments_per_page, rss_full_text, outdated_notice_days, \
-    license_text, license_url, created_at, updated_at";
+    license_text, license_url, article_revision_limit, created_at, updated_at";
 
 #[async_trait]
 impl SiteSettingsRepository for PostgresSiteSettingsRepository {
@@ -97,7 +99,8 @@ impl SiteSettingsRepository for PostgresSiteSettingsRepository {
              page_size_index = $8, \
              page_size_archive = $9, page_size_search = $10, comment_policy = $11, \
              comments_per_page = $12, rss_full_text = $13, outdated_notice_days = $14, \
-             license_text = $15, license_url = $16, updated_at = now() \
+             license_text = $15, license_url = $16, article_revision_limit = $17, \
+             updated_at = now() \
              WHERE id = 1 RETURNING {SETTINGS_COLUMNS}"
         );
         let row = logged_query_as::<SiteSettingsRow>(&query)
@@ -117,6 +120,7 @@ impl SiteSettingsRepository for PostgresSiteSettingsRepository {
             .bind(update.outdated_notice_days)
             .bind(update.license_text)
             .bind(update.license_url)
+            .bind(update.article_revision_limit)
             .fetch_one(&self.pool)
             .await
             .map_err(map_sqlx)?;

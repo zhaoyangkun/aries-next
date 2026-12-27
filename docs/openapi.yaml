@@ -1068,7 +1068,7 @@ paths:
       tags:
       - Admin Articles
       summary: 查询文章 Revision 列表
-      description: 按 `revision_no` 倒序返回 Revision 列表；响应不含密码哈希，只暴露 `password_protected`。
+      description: 按 `revision_no` 倒序返回 Revision 列表（保留上限由 `site_settings.article_revision_limit` 控制，默认 50，`0` 表示不限制）；响应不含密码哈希，只暴露 `password_protected`。
       operationId: listRevisions
       parameters:
       - name: id
@@ -6676,7 +6676,7 @@ paths:
       tags:
       - Admin Site Settings
       summary: 全量更新站点设置
-      description: 全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100。写 Audit（`site_settings.update`）。
+      description: 全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100，`article_revision_limit` 取值 0–500（0 表示不限制）。写 Audit（`site_settings.update`）。
       operationId: updateSiteSettings
       requestBody:
         description: 站点设置入参
@@ -13972,8 +13972,13 @@ components:
       - outdated_notice_days
       - license_text
       - license_url
+      - article_revision_limit
       - updated_at
       properties:
+        article_revision_limit:
+          type: integer
+          format: int32
+          description: 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500）。
         comment_policy:
           type: string
           description: 评论策略：`closed` / `moderated` / `auto_approve`。
@@ -14768,6 +14773,10 @@ components:
       - page_size_archive
       - page_size_search
       properties:
+        article_revision_limit:
+          type: integer
+          format: int32
+          description: 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500），缺省 50。
         comment_policy:
           type: string
           description: 评论策略，缺省 `moderated`。

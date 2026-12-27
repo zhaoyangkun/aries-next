@@ -40,6 +40,7 @@ const form = reactive<UpdateSiteSettingsPayload>({
   outdated_notice_days: 365,
   license_text: 'CC BY-NC-SA 4.0',
   license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
+  article_revision_limit: 50,
 })
 const loading = ref(true)
 const saving = ref(false)
@@ -64,11 +65,17 @@ async function save() {
     toast.error('每页评论数须为 5–100 的整数')
     return
   }
+  const articleRevisionLimit = Math.trunc(Number(form.article_revision_limit))
+  if (!Number.isFinite(articleRevisionLimit) || articleRevisionLimit < 0 || articleRevisionLimit > 500) {
+    toast.error('文章历史版本上限须为 0–500 的整数（0 表示不限制）')
+    return
+  }
   saving.value = true
   try {
     const settings = await siteSettingsApi.update({
       ...form,
       comments_per_page: commentsPerPage,
+      article_revision_limit: articleRevisionLimit,
     })
     const { updated_at: _, ...payload } = settings
     Object.assign(form, payload)
@@ -231,6 +238,22 @@ async function save() {
                 <label for="license-url" class="text-xs text-muted-foreground">版权许可协议链接</label>
                 <Input id="license-url" v-model="form.license_url" type="url" placeholder="https://creativecommons.org/licenses/by-nc-sa/4.0/" :disabled="loading || saving" />
               </div>
+            </div>
+          </fieldset>
+
+          <fieldset class="grid gap-4 border-t pt-5">
+            <legend class="text-sm font-medium">内容与历史版本</legend>
+            <div class="grid max-w-sm gap-2">
+              <label for="article-revision-limit" class="text-xs text-muted-foreground">文章历史版本上限（0 不限制，1–500）</label>
+              <Input
+                id="article-revision-limit"
+                v-model.number="form.article_revision_limit"
+                type="number"
+                min="0"
+                max="500"
+                :disabled="loading || saving"
+              />
+              <p class="text-xs text-muted-foreground">默认保留最近 50 个版本；调小后会在文章下次保存或状态变更时自动清理最早记录，设为 0 表示不限制。</p>
             </div>
           </fieldset>
 

@@ -19,6 +19,7 @@ export interface SiteSettings {
   outdated_notice_days: number
   license_text: string
   license_url: string
+  article_revision_limit: number
   updated_at: string
 }
 

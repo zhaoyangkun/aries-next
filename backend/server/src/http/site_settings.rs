@@ -2,6 +2,7 @@
 
 use aries_core::{
     auth::{AuditEvent, Permission},
+    content::{DEFAULT_ARTICLE_REVISION_LIMIT, MAX_ARTICLE_REVISION_LIMIT},
     media::{CommentPolicy, SiteSettings, SiteSettingsUpdate},
 };
 use axum::{Json, Router, extract::State, routing::get};
@@ -49,6 +50,8 @@ struct SiteSettingsResponse {
     license_text: String,
     /// 文章文末版权许可协议链接（空或合法 http/https URL）。
     license_url: String,
+    /// 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500）。
+    article_revision_limit: i32,
     #[serde(with = "time::serde::rfc3339")]
     updated_at: time::OffsetDateTime,
 }
@@ -73,6 +76,7 @@ impl From<SiteSettings> for SiteSettingsResponse {
             outdated_notice_days: settings.outdated_notice_days,
             license_text: settings.license_text,
             license_url: settings.license_url,
+            article_revision_limit: settings.article_revision_limit,
             updated_at: settings.updated_at,
         }
     }
@@ -119,6 +123,9 @@ struct UpdateSiteSettingsRequest {
     /// 版权许可协议链接，缺省 CC BY-NC-SA 4.0 官方链接。
     #[serde(default = "default_license_url")]
     license_url: String,
+    /// 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500），缺省 50。
+    #[serde(default = "default_article_revision_limit")]
+    article_revision_limit: i32,
 }
 
 /// 评论策略缺省值：先审后发。
@@ -144,6 +151,11 @@ fn default_license_text() -> String {
 /// 版权许可协议链接缺省值。
 fn default_license_url() -> String {
     "https://creativecommons.org/licenses/by-nc-sa/4.0/".to_owned()
+}
+
+/// 单篇文章历史版本保留上限缺省值。
+const fn default_article_revision_limit() -> i32 {
+    DEFAULT_ARTICLE_REVISION_LIMIT
 }
 
 /// 读取单行站点设置；仅 Owner（`settings:manage`）可访问。
@@ -177,7 +189,7 @@ async fn get_settings(
     tag = "Admin Site Settings",
     operation_id = "updateSiteSettings",
     summary = "全量更新站点设置",
-    description = "全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100。写 Audit（`site_settings.update`）。",
+    description = "全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100，`article_revision_limit` 取值 0–500（0 表示不限制）。写 Audit（`site_settings.update`）。",
     security(("cookieAuth" = [])),
     request_body(content = UpdateSiteSettingsRequest, content_type = "application/json", description = "站点设置入参"),
     responses(
@@ -235,6 +247,12 @@ async fn update_settings(
         ));
     }
     validate_optional_url("license_url", &request.license_url)?;
+    if !(0..=MAX_ARTICLE_REVISION_LIMIT).contains(&request.article_revision_limit) {
+        return Err(ApiError::bad_request(
+            "INVALID_ARTICLE_REVISION_LIMIT",
+            "Article revision limit must be between 0 and 500",
+        ));
+    }
     let comment_policy: CommentPolicy = request
         .comment_policy
         .parse()
@@ -260,6 +278,7 @@ async fn update_settings(
             outdated_notice_days: request.outdated_notice_days,
             license_text,
             license_url: request.license_url.trim().to_owned(),
+            article_revision_limit: request.article_revision_limit,
         })
         .await?;
     state

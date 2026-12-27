@@ -244,6 +244,8 @@ pub struct SiteSettings {
     pub outdated_notice_days: i32,
     pub license_text: String,
     pub license_url: String,
+    /// 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500）。
+    pub article_revision_limit: i32,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
 }
@@ -267,6 +269,7 @@ pub struct SiteSettingsUpdate {
     pub outdated_notice_days: i32,
     pub license_text: String,
     pub license_url: String,
+    pub article_revision_limit: i32,
 }
 
 /// 媒体与站点设置领域错误。

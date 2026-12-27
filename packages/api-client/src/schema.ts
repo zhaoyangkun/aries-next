@@ -411,7 +411,7 @@ export interface paths {
         };
         /**
          * 查询文章 Revision 列表
-         * @description 按 `revision_no` 倒序返回 Revision 列表；响应不含密码哈希，只暴露 `password_protected`。
+         * @description 按 `revision_no` 倒序返回 Revision 列表（保留上限由 `site_settings.article_revision_limit` 控制，默认 50，`0` 表示不限制）；响应不含密码哈希，只暴露 `password_protected`。
          */
         get: operations["listRevisions"];
         put?: never;
@@ -2238,7 +2238,7 @@ export interface paths {
         get: operations["getSiteSettings"];
         /**
          * 全量更新站点设置
-         * @description 全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100。写 Audit（`site_settings.update`）。
+         * @description 全量更新站点设置；URL 字段允许为空、站内绝对路径或 http/https 外链，Page Size 取值 1–100，`comments_per_page` 取值 5–100，`article_revision_limit` 取值 0–500（0 表示不限制）。写 Audit（`site_settings.update`）。
          */
         put: operations["updateSiteSettings"];
         post?: never;
@@ -6106,6 +6106,11 @@ export interface components {
          * @description 单行站点设置。
          */
         SiteSettingsResponse: {
+            /**
+             * Format: int32
+             * @description 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500）。
+             */
+            article_revision_limit: number;
             /** @description 评论策略：`closed` / `moderated` / `auto_approve`。 */
             comment_policy: string;
             /**
@@ -6542,6 +6547,11 @@ export interface components {
          * @description 全量更新站点设置。`site_url`/`logo_url`/`default_cover_url` 允许为空或以 `/` 开头的站内绝对路径，非空外链必须是 http/https URL（400 `INVALID_URL`）；三个 Page Size 取值 1–100（400 `INVALID_PAGE_SIZE`）；`comments_per_page` 取值 5–100；`comment_policy` 为 `closed`/`moderated`/`auto_approve`（400 `INVALID_COMMENT_POLICY`）。
          */
         UpdateSiteSettingsRequest: {
+            /**
+             * Format: int32
+             * @description 单篇文章最多保留的历史版本数（0 表示不限制，范围 0–500），缺省 50。
+             */
+            article_revision_limit?: number;
             /** @description 评论策略，缺省 `moderated`。 */
             comment_policy?: string;
             /**

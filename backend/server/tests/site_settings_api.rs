@@ -65,7 +65,8 @@ fn valid_payload() -> serde_json::Value {
         "page_size_archive": 15,
         "page_size_search": 5,
         "comment_policy": "auto_approve",
-        "comments_per_page": 50
+        "comments_per_page": 50,
+        "article_revision_limit": 30
     })
 }
 
@@ -85,6 +86,7 @@ async fn site_settings_read_update_roundtrip() -> anyhow::Result<()> {
         ensure!(initial.body["page_size_index"].as_i64() == Some(10));
         ensure!(initial.body["comment_policy"] == "moderated");
         ensure!(initial.body["comments_per_page"].as_i64() == Some(20));
+        ensure!(initial.body["article_revision_limit"].as_i64() == Some(50));
         ensure!(initial.body["updated_at"].is_string());
 
         // 全量更新 → 200，响应回显新值。
@@ -100,6 +102,7 @@ async fn site_settings_read_update_roundtrip() -> anyhow::Result<()> {
         ensure!(updated.body["page_size_search"].as_i64() == Some(5));
         ensure!(updated.body["comment_policy"] == "auto_approve");
         ensure!(updated.body["comments_per_page"].as_i64() == Some(50));
+        ensure!(updated.body["article_revision_limit"].as_i64() == Some(30));
 
         // GET 回读确认更新已落库。
         let reread = app.admin_get("/api/admin/site-settings", &cookie).await?;
@@ -107,6 +110,7 @@ async fn site_settings_read_update_roundtrip() -> anyhow::Result<()> {
         ensure!(reread.body["site_name"] == "Aries 测试站");
         ensure!(reread.body["icp_text"] == "京ICP备00000000号");
         ensure!(reread.body["police_text"] == "京公网安备11010502000000号");
+        ensure!(reread.body["article_revision_limit"].as_i64() == Some(30));
 
         // 审计：更新写入一条 site_settings.update。
         let (audit_count,): (i64,) =
@@ -135,7 +139,7 @@ async fn site_settings_validation_rejects_invalid_payloads() -> anyhow::Result<(
         let cookie = app.bootstrap_owner().await?;
 
         // 每个用例在合法负载上覆写一个非法字段，断言 400 与错误码。
-        let cases: [(&str, serde_json::Value, &str); 7] = [
+        let cases: [(&str, serde_json::Value, &str); 9] = [
             // Site Name 空白。
             ("site_name", serde_json::json!("   "), "INVALID_SITE_NAME"),
             // Site Name 超过 100 字符。
@@ -169,6 +173,18 @@ async fn site_settings_validation_rejects_invalid_payloads() -> anyhow::Result<(
                 "comment_policy",
                 serde_json::json!("open"),
                 "INVALID_COMMENT_POLICY",
+            ),
+            // 历史版本上限越界（下限）。
+            (
+                "article_revision_limit",
+                serde_json::json!(-1),
+                "INVALID_ARTICLE_REVISION_LIMIT",
+            ),
+            // 历史版本上限越界（上限）。
+            (
+                "article_revision_limit",
+                serde_json::json!(501),
+                "INVALID_ARTICLE_REVISION_LIMIT",
             ),
         ];
         for (field, value, expected_code) in cases {

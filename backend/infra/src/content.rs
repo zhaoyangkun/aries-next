@@ -8,10 +8,10 @@ use aries_core::content::{
     ArticleListQuery, ArticleNeighbor, ArticleNeighbors, ArticlePage, ArticlePreviewLink,
     ArticleReactionsSnapshot, ArticleRevision, ArticleSort, ArticleStatus, ArticleUpdate, Category,
     CategoryKind, CategoryPage, CategorySummary, CategoryUpdate, ContentError, ContentRepository,
-    MoveDirection, NewArticle, NewCategory, NewTag, PublicArticleQuery, PublicAuthor,
-    RevisionMetadata, RevisionRestore, SearchHit, SearchPage, SearchSuggestion, SortOrder, Tag,
-    TagPage, TagSummary, TagUpdate, TaxonomyListQuery, normalize_slug, validate_draft,
-    validate_publish, validate_taxonomy_name,
+    DEFAULT_ARTICLE_REVISION_LIMIT, MoveDirection, NewArticle, NewCategory, NewTag,
+    PublicArticleQuery, PublicAuthor, RevisionMetadata, RevisionRestore, SearchHit, SearchPage,
+    SearchSuggestion, SortOrder, Tag, TagPage, TagSummary, TagUpdate, TaxonomyListQuery,
+    normalize_slug, validate_draft, validate_publish, validate_taxonomy_name,
 };
 use aries_core::search;
 use async_trait::async_trait;
@@ -1581,16 +1581,31 @@ impl ContentRepository for PostgresContentRepository {
         Ok(true)
     }
 
-    /// 版本列表，新→旧。
+    /// 版本列表，新→旧（受 `site_settings.article_revision_limit` 上限约束，0 表示不限制）。
     async fn list_revisions(&self, article_id: i64) -> Result<Vec<ArticleRevision>, ContentError> {
-        let rows = logged_query_as::<RevisionRow>(
-            "SELECT article_id, revision_no, markdown_source, metadata_snapshot, operator_id, \
-             created_at FROM article_revisions WHERE article_id = $1 ORDER BY revision_no DESC",
-        )
-        .bind(article_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(map_sqlx)?;
+        let limit = load_article_revision_limit(&self.pool).await?;
+        let rows = if limit > 0 {
+            logged_query_as::<RevisionRow>(
+                "SELECT article_id, revision_no, markdown_source, metadata_snapshot, operator_id, \
+                 created_at FROM article_revisions WHERE article_id = $1 \
+                 ORDER BY revision_no DESC LIMIT $2",
+            )
+            .bind(article_id)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+        } else {
+            logged_query_as::<RevisionRow>(
+                "SELECT article_id, revision_no, markdown_source, metadata_snapshot, operator_id, \
+                 created_at FROM article_revisions WHERE article_id = $1 \
+                 ORDER BY revision_no DESC",
+            )
+            .bind(article_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(map_sqlx)?
+        };
         rows.into_iter().map(TryInto::try_into).collect()
     }
 
@@ -2066,6 +2081,65 @@ async fn record_revision(
     )
     .bind(article_id)
     .bind(operator_id)
+    .execute(&mut **transaction)
+    .await
+    .map_err(map_sqlx)?;
+    let limit = load_article_revision_limit_tx(transaction).await?;
+    if limit > 0 {
+        prune_revisions(transaction, article_id, limit).await?;
+    }
+    Ok(())
+}
+
+/// 读取站点配置的文章历史版本保留上限；若单行设置缺失则回退默认值。
+async fn load_article_revision_limit(pool: &PgPool) -> Result<i64, ContentError> {
+    let limit =
+        logged_query_scalar::<i32>("SELECT article_revision_limit FROM site_settings WHERE id = 1")
+            .fetch_optional(pool)
+            .await
+            .map_err(map_sqlx)?
+            .unwrap_or(DEFAULT_ARTICLE_REVISION_LIMIT);
+    Ok(i64::from(limit))
+}
+
+/// 事务内读取站点配置的文章历史版本保留上限；若单行设置缺失则回退默认值。
+async fn load_article_revision_limit_tx(
+    transaction: &mut Transaction<'_, Postgres>,
+) -> Result<i64, ContentError> {
+    let limit =
+        logged_query_scalar::<i32>("SELECT article_revision_limit FROM site_settings WHERE id = 1")
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(map_sqlx)?
+            .unwrap_or(DEFAULT_ARTICLE_REVISION_LIMIT);
+    Ok(i64::from(limit))
+}
+
+/// 裁剪超出上限的旧历史版本，保留 `revision_no` 最大的 `max_revisions` 条记录。
+/// 利用 `(article_id, revision_no DESC)` 索引定位第 `max_revisions + 1` 条并一次性删除更早记录；
+/// 未超限时子查询返回 NULL，SQL 删除 0 行。
+async fn prune_revisions(
+    transaction: &mut Transaction<'_, Postgres>,
+    article_id: i64,
+    max_revisions: i64,
+) -> Result<(), ContentError> {
+    if max_revisions <= 0 {
+        return Ok(());
+    }
+    logged_query(
+        "DELETE FROM article_revisions \
+         WHERE article_id = $1 \
+           AND revision_no <= ( \
+               SELECT revision_no \
+               FROM article_revisions \
+               WHERE article_id = $1 \
+               ORDER BY revision_no DESC \
+               OFFSET $2 \
+               LIMIT 1 \
+           )",
+    )
+    .bind(article_id)
+    .bind(max_revisions)
     .execute(&mut **transaction)
     .await
     .map_err(map_sqlx)?;
@@ -3048,6 +3122,164 @@ mod tests {
             .delete_category(category.id, CategoryKind::Article)
             .await?;
         repository.delete_tag(tag_id).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn revisions_are_pruned_to_max_limit() -> anyhow::Result<()> {
+        if std::env::var("ARIES_RUN_DATABASE_TESTS").as_deref() != Ok("1") {
+            return Ok(());
+        }
+        let (admin_pool, test_pool, test_schema, repository, ids) = setup_move_scenario().await?;
+        let scenario_result = async {
+            let mut article = repository
+                .find_article(ids[0])
+                .await?
+                .context("missing seeded article")?;
+            let default_limit = i64::from(DEFAULT_ARTICLE_REVISION_LIMIT);
+            let total_updates = default_limit + 3;
+            for step in 1..=total_updates {
+                article = repository
+                    .update_article(
+                        article.id,
+                        ArticleUpdate {
+                            category_id: article.category_id,
+                            slug: article.slug.clone(),
+                            title: format!("Revision {step}"),
+                            summary: String::new(),
+                            ai_brief: None,
+                            cover_url: None,
+                            markdown_source: format!("body {step}"),
+                            rendered_html: format!("<p>body {step}</p>"),
+                            seo_keywords: Vec::new(),
+                            seo_title: None,
+                            seo_description: None,
+                            canonical_url: None,
+                            noindex: false,
+                            access_password_hash: None,
+                            allow_comments: true,
+                            is_pinned: false,
+                            tag_ids: Vec::new(),
+                            expected_version: article.version,
+                            operator_id: article.author_id,
+                        },
+                    )
+                    .await?;
+            }
+
+            // 1. 默认上限 50：53 次更新后仅保留最近 50 条（53..=4）。
+            let count = logged_query_scalar::<i64>(
+                "SELECT count(*) FROM article_revisions WHERE article_id = $1",
+            )
+            .bind(article.id)
+            .fetch_one(&test_pool)
+            .await?;
+            ensure!(count == default_limit, "got {count}");
+
+            let revisions = repository.list_revisions(article.id).await?;
+            ensure!(i64::try_from(revisions.len())? == default_limit);
+            ensure!(revisions[0].revision_no == total_updates);
+            ensure!(revisions[revisions.len() - 1].revision_no == 4);
+            ensure!(repository.find_revision(article.id, 1).await?.is_none());
+            ensure!(repository.find_revision(article.id, 4).await?.is_some());
+            ensure!(
+                repository
+                    .find_revision(article.id, total_updates)
+                    .await?
+                    .is_some()
+            );
+
+            // 2. 调低上限为 5：再更新一次即裁剪为最近 5 条（54..=50）。
+            logged_query("UPDATE site_settings SET article_revision_limit = 5 WHERE id = 1")
+                .execute(&test_pool)
+                .await?;
+            article = repository
+                .update_article(
+                    article.id,
+                    ArticleUpdate {
+                        category_id: article.category_id,
+                        slug: article.slug.clone(),
+                        title: "Revision custom".to_owned(),
+                        summary: String::new(),
+                        ai_brief: None,
+                        cover_url: None,
+                        markdown_source: "body custom".to_owned(),
+                        rendered_html: "<p>body custom</p>".to_owned(),
+                        seo_keywords: Vec::new(),
+                        seo_title: None,
+                        seo_description: None,
+                        canonical_url: None,
+                        noindex: false,
+                        access_password_hash: None,
+                        allow_comments: true,
+                        is_pinned: false,
+                        tag_ids: Vec::new(),
+                        expected_version: article.version,
+                        operator_id: article.author_id,
+                    },
+                )
+                .await?;
+            let count = logged_query_scalar::<i64>(
+                "SELECT count(*) FROM article_revisions WHERE article_id = $1",
+            )
+            .bind(article.id)
+            .fetch_one(&test_pool)
+            .await?;
+            ensure!(count == 5, "expected 5 revisions, got {count}");
+            let revisions = repository.list_revisions(article.id).await?;
+            ensure!(revisions.len() == 5);
+            ensure!(revisions[0].revision_no == 54 && revisions[4].revision_no == 50);
+
+            // 3. 设为 0（不限制）：继续更新 3 次全部保留（共 8 条）。
+            logged_query("UPDATE site_settings SET article_revision_limit = 0 WHERE id = 1")
+                .execute(&test_pool)
+                .await?;
+            for step in 1..=3 {
+                article = repository
+                    .update_article(
+                        article.id,
+                        ArticleUpdate {
+                            category_id: article.category_id,
+                            slug: article.slug.clone(),
+                            title: format!("Revision unlimited {step}"),
+                            summary: String::new(),
+                            ai_brief: None,
+                            cover_url: None,
+                            markdown_source: format!("body unlimited {step}"),
+                            rendered_html: format!("<p>body unlimited {step}</p>"),
+                            seo_keywords: Vec::new(),
+                            seo_title: None,
+                            seo_description: None,
+                            canonical_url: None,
+                            noindex: false,
+                            access_password_hash: None,
+                            allow_comments: true,
+                            is_pinned: false,
+                            tag_ids: Vec::new(),
+                            expected_version: article.version,
+                            operator_id: article.author_id,
+                        },
+                    )
+                    .await?;
+            }
+            let count = logged_query_scalar::<i64>(
+                "SELECT count(*) FROM article_revisions WHERE article_id = $1",
+            )
+            .bind(article.id)
+            .fetch_one(&test_pool)
+            .await?;
+            ensure!(
+                count == 8,
+                "expected 8 revisions when unlimited, got {count}"
+            );
+            ensure!(repository.list_revisions(article.id).await?.len() == 8);
+            Ok(())
+        }
+        .await;
+
+        let cleanup_result = teardown_move_scenario(admin_pool, test_pool, &test_schema).await;
+        scenario_result?;
+        cleanup_result?;
         Ok(())
     }
 }
