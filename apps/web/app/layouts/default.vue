@@ -52,25 +52,75 @@ onMounted(() => {
   onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
 })
 
-// 内置默认菜单始终展示，覆盖站内标准页面；后台配置的导航项追加其后。
-// href 相同的后台项覆盖对应默认项（可自定义文案/打开方式），避免重复。
+// 内置默认菜单收纳为 5 个一级入口，避免 1024–1280px 顶栏拥挤，同时露出本地阅读库 /library；
+// 后台配置的导航项追加其后，href 相同的后台项覆盖对应默认项（含子项去重）。
 const DEFAULT_NAV: PublicNavigationNode[] = [
   { label: '首页', target_type: 'url', target_id: null, url: '/', href: '/', open_in_new_tab: false, children: [] },
   { label: '专栏', target_type: 'url', target_id: null, url: '/series', href: '/series', open_in_new_tab: false, children: [] },
-  { label: '分类', target_type: 'url', target_id: null, url: '/categories', href: '/categories', open_in_new_tab: false, children: [] },
-  { label: '标签', target_type: 'url', target_id: null, url: '/tags', href: '/tags', open_in_new_tab: false, children: [] },
-  { label: '归档', target_type: 'url', target_id: null, url: '/archives', href: '/archives', open_in_new_tab: false, children: [] },
+  {
+    label: '探索',
+    target_type: 'url',
+    target_id: null,
+    url: '',
+    href: '',
+    open_in_new_tab: false,
+    children: [
+      { label: '分类', target_type: 'url', target_id: null, url: '/categories', href: '/categories', open_in_new_tab: false, children: [] },
+      { label: '标签', target_type: 'url', target_id: null, url: '/tags', href: '/tags', open_in_new_tab: false, children: [] },
+      { label: '归档', target_type: 'url', target_id: null, url: '/archives', href: '/archives', open_in_new_tab: false, children: [] },
+      { label: '阅读库', target_type: 'url', target_id: null, url: '/library', href: '/library', open_in_new_tab: false, children: [] },
+    ],
+  },
+  {
+    label: '动态',
+    target_type: 'url',
+    target_id: null,
+    url: '',
+    href: '',
+    open_in_new_tab: false,
+    children: [
+      { label: '日志', target_type: 'url', target_id: null, url: '/journals', href: '/journals', open_in_new_tab: false, children: [] },
+      { label: '图库', target_type: 'url', target_id: null, url: '/galleries', href: '/galleries', open_in_new_tab: false, children: [] },
+    ],
+  },
   { label: '友链', target_type: 'url', target_id: null, url: '/links', href: '/links', open_in_new_tab: false, children: [] },
-  { label: '日志', target_type: 'url', target_id: null, url: '/journals', href: '/journals', open_in_new_tab: false, children: [] },
-  { label: '图库', target_type: 'url', target_id: null, url: '/galleries', href: '/galleries', open_in_new_tab: false, children: [] },
 ]
+
+function collectHrefs(nodes: PublicNavigationNode[], target: Set<string>) {
+  for (const node of nodes) {
+    if (node.href) target.add(node.href)
+    if (node.children.length > 0) collectHrefs(node.children, target)
+  }
+}
 
 const navItems = computed(() => {
   const configured = navigation.value
   if (configured.length === 0) return DEFAULT_NAV
-  const configuredHrefs = new Set(configured.map((item) => item.href).filter(Boolean))
-  const defaults = DEFAULT_NAV.filter((item) => !configuredHrefs.has(item.href))
+  const configuredHrefs = new Set<string>()
+  collectHrefs(configured, configuredHrefs)
+  const defaults = DEFAULT_NAV
+    .map((item) => {
+      if (item.children.length === 0) {
+        return item.href && configuredHrefs.has(item.href) ? null : item
+      }
+      const remainingChildren = item.children.filter((child) => !child.href || !configuredHrefs.has(child.href))
+      if (remainingChildren.length === 0 && !item.href) return null
+      return { ...item, children: remainingChildren }
+    })
+    .filter((item): item is PublicNavigationNode => item !== null)
   return [...defaults, ...configured]
+})
+
+// 页脚仅展示可点击的叶子链接，避免纯分组标题（无 href）在页脚变成不可点文本
+const footerNavItems = computed(() => {
+  const leaves: PublicNavigationNode[] = []
+  for (const item of navItems.value) {
+    if (item.href) leaves.push(item)
+    for (const child of item.children) {
+      if (child.href) leaves.push(child)
+    }
+  }
+  return leaves
 })
 
 function scrollToTop() {
@@ -167,7 +217,19 @@ useHead(
               <!-- 桌面端：含子菜单的节点用 group hover/focus-within 纯 CSS 下拉，不引依赖；
                    lg 以下整条 nav 被 CSS 隐藏，导航走 AppNavDrawer 抽屉 -->
               <div v-if="item.children.length > 0" class="nav-group hidden lg:block">
-                <AppNavLink :node="item" />
+                <AppNavLink v-if="item.href" :node="item" />
+                <span
+                  v-else
+                  class="nav-trigger"
+                  tabindex="0"
+                  role="button"
+                  aria-haspopup="true"
+                >
+                  {{ item.label }}
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </span>
                 <div class="nav-dropdown">
                   <AppNavLink
                     v-for="(child, childIndex) in item.children"
@@ -258,8 +320,10 @@ useHead(
       </div>
     </header>
     <main class="site-main"><slot /></main>
-    <!-- 右下角浮动工具栏 + 全局搜索弹层 + 移动端导航抽屉（状态经 useSearchPalette/useTocDrawer 共享） -->
+    <!-- 右下角浮动工具栏 + 布布 AI 导航助手 + 左下角迷你音乐播放器 + 全局搜索弹层 + 移动端导航抽屉 -->
     <AppToolbar />
+    <BubuAssistant />
+    <MiniMusicPlayer />
     <LazySearchPalette v-if="searchPaletteLoaded" />
     <AppNavDrawer
       v-model:open="navOpen"
@@ -304,10 +368,10 @@ useHead(
         </div>
         <!-- 链接区：页脚复用同一导航数据，只展示一级节点，避免页脚过重 -->
         <div class="site-footer-links">
-          <nav v-if="navItems.length > 0" class="site-footer-group" aria-label="页脚导航">
+          <nav v-if="footerNavItems.length > 0" class="site-footer-group" aria-label="页脚导航">
             <h2 class="site-footer-heading">导航</h2>
             <AppNavLink
-              v-for="(item, index) in navItems"
+              v-for="(item, index) in footerNavItems"
               :key="index"
               :node="item"
             />

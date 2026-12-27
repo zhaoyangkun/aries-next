@@ -2,6 +2,7 @@
 // 首页全屏封面：大标题站点名 + slogan + 下滑箭头，
 // 背景取站点默认封面，未配置时用冷调深色渐变兜底
 const site = await useSite()
+const { show: showBubu } = useBubuAssistant()
 
 const coverUrl = computed(() => site.value.default_cover_url || '')
 </script>
@@ -26,6 +27,19 @@ const coverUrl = computed(() => site.value.default_cover_url || '')
     <div class="home-hero-content">
       <h1 class="home-hero-title">{{ site.site_name }}</h1>
       <p v-if="site.site_description" class="home-hero-slogan">{{ site.site_description }}</p>
+      <div class="hero-actions">
+        <a href="#article-list" class="hero-action-primary">
+          开始阅读
+          <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5 12h14" />
+            <path d="m12 5 7 7-7 7" />
+          </svg>
+        </a>
+        <NuxtLink to="/series" class="hero-action-secondary">浏览专栏</NuxtLink>
+        <button type="button" class="hero-action-secondary cursor-pointer" @click="showBubu()">
+          问布布
+        </button>
+      </div>
     </div>
     <!-- 锚点跳到文章列表，滚动动画由 CSS（scroll-behavior + 跳动 keyframes）完成 -->
     <a class="hero-arrow" href="#article-list" aria-label="下滑查看文章列表">

@@ -237,7 +237,8 @@
   }
 
   .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > a:hover,
-  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > a:hover {
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > a:hover,
+  .site-shell:has(.home-hero, .page-hero) .site-header:not(.is-scrolled) nav > .nav-group > span:hover {
     background: rgb(255 255 255 / 0.14);
     color: #ffffff;
   }
@@ -434,6 +435,23 @@
 .home-hero-slogan {
   @apply mx-auto mt-5 max-w-2xl text-base leading-relaxed tracking-wide text-white/85 sm:text-lg;
   text-shadow: 0 1px 12px rgb(0 0 0 / 0.2);
+}
+
+.hero-actions {
+  @apply mt-8 flex flex-wrap items-center justify-center gap-3;
+}
+
+.hero-action-primary,
+.hero-action-secondary {
+  @apply inline-flex items-center gap-1.5 rounded-full px-5 py-2.5 text-sm font-medium no-underline backdrop-blur-sm transition-[background-color,border-color,color,transform] duration-200;
+}
+
+.hero-action-primary {
+  @apply border border-white/25 bg-primary text-primary-foreground shadow-sm hover:brightness-110;
+}
+
+.hero-action-secondary {
+  @apply border border-white/25 bg-white/10 text-white/95 hover:border-white/45 hover:bg-white/20;
 }
 
 /* 下滑箭头：磨砂玻璃圆形 cue + 纯 CSS 轻跳动 */
@@ -869,8 +887,21 @@
   @apply relative shrink-0;
 }
 
+.nav-trigger {
+  @apply inline-flex cursor-pointer items-center gap-1;
+}
+
 .nav-dropdown {
   @apply pointer-events-none invisible absolute left-0 top-full z-30 mt-1.5 flex min-w-44 origin-top-left translate-y-1.5 scale-[0.98] flex-col gap-0.5 rounded-xl border border-border/80 bg-popover/95 p-1.5 opacity-0 shadow-lg backdrop-blur-md transition-[opacity,transform,visibility] duration-150;
+}
+
+/* 不可见的顶部桥接层，避免鼠标从触发项滑向下拉菜单的 6px 间隙时误收起 */
+.nav-dropdown::before {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  top: -0.5rem;
+  height: 0.5rem;
 }
 
 .dark .nav-dropdown {
@@ -1619,6 +1650,8 @@
   .site-header,
   .site-footer,
   .app-toolbar,
+  .bubu-root,
+  .player-root,
   .reading-progress,
   .heading-anchor,
   #comments,
@@ -1647,5 +1680,36 @@
     content: ' (' attr(href) ')';
     font-size: 0.78em;
     color: #4b5563;
+  }
+}
+
+/* 文章阅读偏好：字号与衬线字体切换（由 ReadingPrefsButton 写入 localStorage） */
+#article-content.reading-size-sm {
+  font-size: 0.9375rem;
+}
+
+#article-content.reading-size-lg {
+  font-size: 1.125rem;
+  line-height: 1.9;
+}
+
+#article-content.reading-font-serif {
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', Georgia, serif;
+}
+
+.share-modal-enter-active,
+.share-modal-leave-active {
+  transition: opacity 0.18s ease;
+}
+
+.share-modal-enter-from,
+.share-modal-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .share-modal-enter-active,
+  .share-modal-leave-active {
+    transition: none;
   }
 }

@@ -80,27 +80,30 @@ useHead(
   <!-- 全屏封面：站点名 + slogan + 下滑箭头（xue 式首页） -->
   <HomeHero />
 
-  <section
-    v-for="section in homepageSections ?? []"
-    v-if="page === 1"
-    :key="section.id"
-    class="mb-12"
-    :aria-label="section.title || '策划文章'"
-  >
-    <div class="mb-5">
-      <h2 class="list-heading">{{ section.title || '精选内容' }}</h2>
-      <p v-if="section.subtitle" class="mt-2 text-sm text-muted-foreground">{{ section.subtitle }}</p>
-    </div>
-    <div v-if="section.articles.length" class="article-list">
-      <ArticleCard
-        v-for="article in section.articles"
-        :key="article.id"
-        :article="article"
-        :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
-        :tags="resolveTags(article.tag_ids)"
-      />
-    </div>
-  </section>
+  <template v-if="page === 1">
+    <section
+      v-for="section in homepageSections ?? []"
+      :key="section.id"
+      class="mb-12"
+      :aria-label="section.title || '策划文章'"
+    >
+      <div class="mb-5">
+        <h2 class="list-heading">{{ section.title || '精选内容' }}</h2>
+        <p v-if="section.subtitle" class="mt-2 text-sm text-muted-foreground">{{ section.subtitle }}</p>
+      </div>
+      <div v-if="section.articles.length" class="article-list">
+        <ArticleCard
+          v-for="article in section.articles"
+          :key="article.id"
+          :article="article"
+          :category="article.category_id != null ? categoryMap.get(article.category_id) : undefined"
+          :tags="resolveTags(article.tag_ids)"
+        />
+      </div>
+    </section>
+
+    <ContinueReadingBar />
+  </template>
 
   <section id="article-list" class="scroll-mt-24" aria-label="文章列表" aria-live="polite">
     <h2 class="list-heading">最新文章</h2>

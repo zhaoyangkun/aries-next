@@ -77,6 +77,45 @@ const locked = computed(
 )
 
 const { recordProgress } = useReaderLibrary()
+const { contentClass: readingContentClass, widthClass: readingWidthClass, load: loadReadingPrefs } = useReadingPrefs()
+onMounted(loadReadingPrefs)
+
+const mdCopyState = ref<'idle' | 'copying' | 'copied' | 'error'>('idle')
+const shareOpen = ref(false)
+const shareCopyState = ref<'idle' | 'copied' | 'error'>('idle')
+
+async function copyArticleMarkdown() {
+  if (!article.value || mdCopyState.value === 'copying') return
+  mdCopyState.value = 'copying'
+  try {
+    const md = await $fetch<string>(`/articles/${encodeURIComponent(article.value.slug)}/markdown`, {
+      baseURL: '/api/public',
+      responseType: 'text',
+    })
+    await navigator.clipboard.writeText(md)
+    mdCopyState.value = 'copied'
+  }
+  catch {
+    mdCopyState.value = 'error'
+  }
+  setTimeout(() => {
+    mdCopyState.value = 'idle'
+  }, 1800)
+}
+
+async function copyShareLink() {
+  const target = normalizeSiteOrigin(siteUrl.value) ? permalink.value : window.location.href
+  try {
+    await navigator.clipboard.writeText(target)
+    shareCopyState.value = 'copied'
+  }
+  catch {
+    shareCopyState.value = 'error'
+  }
+  setTimeout(() => {
+    shareCopyState.value = 'idle'
+  }, 1800)
+}
 onMounted(() => {
   let scheduled = false
   const onScroll = () => {
@@ -291,7 +330,7 @@ useHead(
     <PasswordChallenge v-if="locked" :slug="article.slug" />
 
     <div v-else class="xl:flex xl:items-start xl:gap-12">
-      <article class="mx-auto min-w-0 max-w-3xl flex-1 xl:mx-0">
+      <article class="mx-auto min-w-0 flex-1 transition-[max-width] duration-200 xl:mx-0" :class="readingWidthClass">
         <header>
           <!-- 轻面包屑与置顶/分类胶囊：圆角统一为 full，与列表页保持一致 -->
           <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -350,7 +389,39 @@ useHead(
               {{ article.comment_count }} 条评论
             </span>
           </div>
-          <div class="mt-4"><ArticleFavoriteButton :article="article" /></div>
+          <div class="mt-4 flex flex-wrap items-center gap-2">
+            <ArticleFavoriteButton :article="article" />
+            <ReadingPrefsButton />
+            <button
+              v-if="!article.password_protected"
+              type="button"
+              class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
+              :class="mdCopyState === 'copied' ? 'border-primary/40 text-primary' : 'text-muted-foreground'"
+              :disabled="mdCopyState === 'copying'"
+              @click="copyArticleMarkdown"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true">
+                <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+              </svg>
+              {{ mdCopyState === 'copied' ? '已复制 Markdown' : mdCopyState === 'error' ? '复制失败' : mdCopyState === 'copying' ? '复制中…' : '复制 Markdown' }}
+            </button>
+            <button
+              v-if="!article.password_protected"
+              type="button"
+              class="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              @click="shareOpen = true"
+            >
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="size-4" aria-hidden="true">
+                <circle cx="18" cy="5" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="19" r="3" />
+                <line x1="8.59" x2="15.42" y1="13.51" y2="17.49" />
+                <line x1="15.41" x2="8.59" y1="6.51" y2="10.49" />
+              </svg>
+              分享卡片
+            </button>
+          </div>
           <div v-if="article.tags.length > 0" class="mt-4 flex flex-wrap gap-2">
             <NuxtLink
               v-for="tag in article.tags"
@@ -452,7 +523,7 @@ useHead(
         </div>
 
         <!-- 后端已完成 comrak 渲染与 ammonia 消毒，可直接输出 -->
-        <HighlightedContent id="article-content" :html="article.rendered_html ?? ''" />
+        <HighlightedContent id="article-content" :class="readingContentClass" :html="article.rendered_html ?? ''" />
 
         <!-- 文章轻量级表情回应 -->
         <ArticleReactions :slug="article.slug" />
@@ -558,6 +629,60 @@ useHead(
 
       <!-- 移动端目录抽屉：由浮动工具栏在 xl 以下视口唤出 -->
       <TocDrawer />
+
+      <!-- 分享卡片预览弹窗：复用现有 /og/[slug].png 动态图 -->
+      <Teleport to="body">
+        <Transition name="share-modal">
+          <div
+            v-if="shareOpen && article"
+            class="fixed inset-0 z-50 grid place-items-center bg-black/55 p-4 backdrop-blur-xs"
+            role="dialog"
+            aria-modal="true"
+            aria-label="文章分享卡片"
+            @click.self="shareOpen = false"
+          >
+            <div class="w-full max-w-lg overflow-hidden rounded-2xl border border-border bg-card shadow-2xl">
+              <div class="flex items-center justify-between border-b border-border/80 px-4 py-3">
+                <h2 class="m-0 text-sm font-semibold text-title">分享卡片</h2>
+                <button
+                  type="button"
+                  class="grid size-7 cursor-pointer place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="关闭分享卡片"
+                  @click="shareOpen = false"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18" />
+                    <path d="m6 6 12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="p-4">
+                <img
+                  :src="`/og/${encodeURIComponent(article.slug)}.png`"
+                  :alt="`${article.title} 分享卡片`"
+                  class="aspect-[1200/630] w-full rounded-xl border border-border/70 bg-muted object-cover"
+                >
+                <div class="mt-4 flex flex-wrap justify-end gap-2">
+                  <button
+                    type="button"
+                    class="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-border px-4 text-sm text-foreground transition-colors hover:bg-accent"
+                    @click="copyShareLink"
+                  >
+                    {{ shareCopyState === 'copied' ? '已复制链接' : shareCopyState === 'error' ? '复制失败' : '复制文章链接' }}
+                  </button>
+                  <a
+                    :href="`/og/${encodeURIComponent(article.slug)}.png`"
+                    :download="`${article.slug}-share.png`"
+                    class="inline-flex min-h-9 items-center rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground no-underline transition-opacity hover:opacity-90"
+                  >
+                    下载卡片图片
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </Transition>
+      </Teleport>
     </div>
   </template>
 </template>
