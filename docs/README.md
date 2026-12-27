@@ -7,6 +7,7 @@
 | 文档 | 类型 | 内容 |
 |---|---|---|
 | `architecture.md` | 概念 | 系统架构、模块边界、权限模型 |
+| `blog-feature-map.md` | 概念 | 旧版功能对照、当前实现进度与页面地图 |
 | `implementation-plan.md` | 概念 | 实施规划与里程碑（历史决策记录，随 Phase 推进滚动更新状态） |
 | `phases/` | 概念 | 各 Phase 的目标、范围与验收标准 |
 | `database-mapping.md` | 参考 | 旧版 MySQL 到 PostgreSQL 的数据映射 |

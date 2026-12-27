@@ -1,6 +1,6 @@
 # 第三批：AI 内链、内容巡检与完整备份 — 技术设计
 
-> 最后验证日期：2026-12-26
+> 最后验证日期：2026-12-27
 
 本文约定可审阅的 AI 内链建议、可重复执行的内容健康巡检，以及由 Owner 主动触发的数据库与媒体完整归档。实现遵循「AI 只建议、人决定是否修改正文」和「备份默认包含敏感配置、仅限 Owner」两条边界。
 
@@ -62,6 +62,8 @@ Migration `202612260003_ai_maintenance_and_backups.sql`：
 
 `site_backups`：`id`、`status`（`running/ready/failed`）、`file_name`、`size_bytes`、`sha256`、`table_count`、`media_count`、`error`、`created_by`、`started_at/completed_at/created_at`。
 
+> 2026-12-27 扩展（`migrations/202612270001_media_backup_pat_totp.sql`）：新增 `trigger_source`（`manual/scheduled`）与远端同步状态列 `remote_status`、`remote_key`、`remote_synced_at`、`remote_error`；调度周期、本地/远端保留份数与 S3 异地同步目标（`s3_secret_key` 为 write-only Secret）统一存放在 `setting_groups.backup`。
+
 文件系统路径由受信 `BACKUP_DIR` 和备份 ID 推导，不存入公开 DTO。新增 `BACKUP_DIR`（默认 `./data/backups`）和 `BACKUP_RETENTION`（默认 5，允许 1–20）。Job Kind 增加 `ai_internal_links`、`content_audit`、`subscription_dispatch/notification` 的上一批取值，以及 `site_backup`。
 
 ZIP 结构：
@@ -100,8 +102,10 @@ Accept 在编辑器中显示替换前后 Diff；只有 `source_excerpt` 唯一�
 - `GET /api/admin/backups`：按创建时间倒序返回状态、大小、数量、Hash、错误和时间，不返回路径。
 - `GET /api/admin/backups/{id}/download`：仅 Ready 可下载，`Content-Disposition: attachment`、`Cache-Control: no-store`，文件名使用安全白名单。
 - `DELETE /api/admin/backups/{id}`：删除 Ready/Failed 记录及对应文件；Running 不可删除。
+- `POST /api/admin/backups/{id}/sync`（2026-12-27 扩展）：将指定 Ready 本地备份手动同步/重试至 S3 异地存储；同步失败不影响本地 Ready 终态，并触发 `backup.remote_sync_failed` Webhook。
+- `POST /api/admin/backups/s3/test`（2026-12-27 扩展）：测试已配置（或提交）的 S3 异地存储连通性。
 
-创建、下载和删除均写 Audit。备份归档包含 SMTP/AI 等配置，API 永不内联展示数据库 JSON；下载响应不经过参数日志记录 Body。超过 Retention 时仅清理最旧 Ready 文件，失败先记日志，不删除正在下载或 Running 的文件。
+上述备份端点均强制要求 Owner 交互式 Cookie Session（拒绝 PAT）。创建、下载、同步和删除均写 Audit。备份归档包含 SMTP/AI 等配置，API 永不内联展示数据库 JSON；下载响应不经过参数日志记录 Body。超过 Retention 时仅清理最旧 Ready 文件，失败先记日志，不删除正在下载或 Running 的文件；删除备份时会尽力清理对应的远端 S3 对象。
 
 ## 5. 组件设计
 
@@ -147,5 +151,5 @@ Accept 在编辑器中显示替换前后 Diff；只有 `source_excerpt` 唯一�
 
 - 不允许 AI 自动发布、覆盖、删除正文或自动接受建议。
 - 不做外部链接全网爬取、抄袭检测、事实正确性保证或无限量定时 AI 扫描。
-- 首版不做 Admin 一键 Restore、跨 PostgreSQL 大版本物理恢复、增量备份或异地加密上传。
+- 首版不做 Admin 一键 Restore、跨 PostgreSQL 大版本物理恢复、增量备份或客户端侧异地加密上传（定时自动备份与 S3 兼容异地同步已于 2026-12-27 补齐）。
 - 不用逻辑归档替代部署侧定期离线备份；两者保留不同恢复用途。

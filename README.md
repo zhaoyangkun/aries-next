@@ -15,7 +15,7 @@
 
 </div>
 
-> 最后验证日期：2026-10-02
+> 最后验证日期：2026-12-27
 
 ## 项目介绍
 
@@ -29,7 +29,7 @@ Aries Next 是博客系统 [Aries](https://github.com/zhaoyangkun/aries)（Go + 
 
 - Markdown 文章：标签 / 分类、置顶、加密（密码访问）、自定义链接、草稿箱与回收站、Markdown 文件导入
 - 页面、日志（Journal）、图库（含分类）、友情链接（含分类）、导航菜单：全部后台可配，展示端动态渲染
-- 媒体库：本地上传或 S3 存储、在线预览、按需缩略图、图片插入正文
+- 媒体库：本地上传或 S3 存储、在线预览、按需缩略图（支持 `?w=&format=webp`）、图片插入正文；上传自动处理管道默认无损剥离 EXIF/XMP/tEXt 等隐私元数据，可选智能 WebP 转换（带体积守卫）、大图限宽与本地缩略图预生成
 
 ### 评论系统
 
@@ -45,7 +45,9 @@ Aries Next 是博客系统 [Aries](https://github.com/zhaoyangkun/aries)（Go + 
 
 ### 站点与系统
 
-- 分组设置（外观 / 邮件 / 集成 / AI）、站点信息、SEO 友好的 SSR 公开站
+- 分组设置（外观 / 媒体处理 / 邮件 / 集成 / 社交 / 订阅 / AI / 备份）、站点信息、SEO 友好的 SSR 公开站
+- 整站备份：支持 Owner 手动与定时自动备份，以及 S3 兼容对象存储异地同步与独立本地/远端保留策略
+- 安全与写作流：支持个人访问令牌（PAT，最小权限 Scope，打通 Obsidian / PicGo 工作流）与 TOTP 双因素认证（2FA，RFC 6238 + 8 枚一次性恢复码）
 - 运行日志查询：SQL 日志开关、运行时日志级别覆盖、慢查询 / 慢请求阈值、ERROR 尖峰告警、SSE 实时 tail
 - 审计日志、Dashboard、健康检查（`/api/health/live`、`/api/health/ready`）
 
@@ -67,8 +69,8 @@ flowchart TB
 
     subgraph Server["aries-server（Axum + Tokio）"]
         Routes["HTTP Routes<br/>admin / public / media / ai / logs / health"]
-        MW["中间件<br/>Session · Origin 校验 · 限流 · 访问日志"]
-        Worker["后台 Worker<br/>media_cleanup · metadata_probe<br/>article_embed · comment_notification"]
+        MW["中间件<br/>Session · PAT · Origin 校验 · 限流 · 访问日志"]
+        Worker["后台 Worker<br/>media_cleanup · metadata_probe · site_backup<br/>article_embed · comment_notification"]
         Core["aries-core<br/>Domain Model + Repository / Service Trait"]
         Infra["aries-infra<br/>PostgreSQL · Storage（local / S3）<br/>Argon2 · Markdown 渲染 · AI Adapter"]
     end
@@ -135,6 +137,11 @@ sequenceDiagram
     S->>D: 校验 Session Hash 与有效期
     S-->>B: 200 OK
 ```
+
+补充说明：
+
+- **TOTP 2FA（可选）**：启用后，`POST /api/admin/auth/login` 仅返回一次性挑战 Token，须再调用 `POST /api/admin/auth/login/totp` 提交 6 位动态码或一次性恢复码（8 枚）换取 Session Cookie；密钥静态加密存储（由 `BOOTSTRAP_SECRET` 派生密钥），并原子防重放。
+- **个人访问令牌（PAT）**：面向 Obsidian、PicGo 等非浏览器客户端，使用 `Authorization: Bearer aries_pat_...`；数据库仅存 SHA-256 Hash，按最小权限 Scope（如 `media:upload`、`content:manage`）授权，且高危操作（PAT/2FA 管理、整站备份、修改密码等）强制要求交互式 Cookie Session。
 
 ## 🤖 AI 检索（RAG）流程
 
@@ -292,6 +299,7 @@ flowchart LR
 
 - [项目规范细则](PROJECT_RULES.md)
 - [系统架构与权限矩阵](docs/architecture.md)
+- [博客功能地图](docs/blog-feature-map.md)
 - [实施规划与 Phase 划分](docs/implementation-plan.md)
 - [数据映射](docs/database-mapping.md)
 - [迁移与切换 Runbook](docs/migration-runbook.md)
@@ -299,4 +307,5 @@ flowchart LR
 - [OpenAPI Contract](docs/openapi.yaml)
 - [ADR 0001：在独立 Repository 中开发](docs/adr/0001-separate-repository.md)
 - [ADR 0002：评论域设计决策](docs/adr/0002-comment-domain-design.md)
+- [ADR 0003：以统一任务与人工建议扩展内容运营能力](docs/adr/0003-editorial-operations-and-logical-backups.md)
 - [AI Agent 入口上下文](AGENTS.md)

@@ -2,7 +2,7 @@
 
 > 本文档回答「旧版 Aries 有哪些功能、Aries Next 如何继承、当前做到哪一步」，写给需要判断重写范围与进度的人。状态标记：✅ 已完成、🚧 部分完成、⬜ 未开始。实施顺序与验收标准见 `docs/phases/README.md`。
 >
-> 最后验证日期：2026-09-06（对照 `backend/server/src/http/`、`apps/admin/src/pages/`、`apps/web/app/pages/` 与 `migrations/` 核对）。
+> 最后验证日期：2026-12-27（对照 `backend/server/src/http/`、`apps/admin/src/pages/`、`apps/admin/src/constants/sidebar-data.ts`、`apps/web/app/pages/` 与 `migrations/` 核对）。
 
 ## 1. 旧版基线
 
@@ -16,18 +16,19 @@
 
 ## 2. 当前进度概览
 
-- Backend：Bootstrap、Session、密码重置 Token 流程、文章发布与修订、媒体库（Local / S3）、Markdown 导入与导出、评论与 Dashboard、Audit Log、页面 / 日志 / 图库 / 友链 / 导航、分组设置（appearance / email / integrations / ai）、AI 编辑器助手与评论 AI 风险标记均已实现；公开端点覆盖文章、分类、标签、归档、关键词搜索、站点信息及扩展内容。
+- Backend：Bootstrap、Session、PAT、TOTP 2FA、密码重置 Token 流程、文章发布与修订、媒体库（Local / S3，含自动处理管道）、Markdown 导入与导出、评论与 Dashboard、Audit Log、页面 / 日志 / 图库 / 友链 / 导航、分组设置（appearance / email / integrations / ai / social / subscription / media / backup）、AI 编辑器助手、评论 AI 风险标记与整站定时备份 + S3 异地同步均已实现；公开端点覆盖文章、分类、标签、归档、关键词搜索、站点信息及扩展内容。
 - AI 检索（相关文章推荐 + 站内 AI 问答）：已实现，默认关闭；开启方式见 §9。
 - Admin：文章、页面、日志、图库、友链、导航、分类、标签、媒体库、评论、审计日志、各组设置页面均已接入真实 API；文章编辑保留 Dialog 形态并内置 AI 助手。
 - Public Web：已接入 `/api/public`，页面覆盖首页、文章详情（含评论与访问密码）、分类、标签、归档、搜索、日志、图库、友链、自定义页面，并提供 `sitemap.xml`、`rss.xml`、`robots.txt`。
 - 尚未实现：多用户管理、Twikoo Adapter、旧图床 Provider 重写、Legacy 301 精确映射表（切换彩排时按迁移数据填充）、Semantic Search / RAG 的配额与评估项（Phase 08）。
 - 已完成现代化升级（P0 + P1）：`appearance`/`integrations` 字段已接通公开站（含 GA4 / Umami / Plausible 受控统计与可插拔 Altcha/Turnstile 人机验证）；JSON-LD `Person` 作者与 Twitter Card；RSS 2.0（全文开关、XSL、分类/标签独立源）+ Atom + JSON Feed + `/llms.txt` + `/llms-full.txt` + `/articles/{slug}.md`；Markdown GitHub Alerts、标题锚点与外链安全属性；代码块 Shiki 亮/暗双主题高亮，主题配对可在 Admin「设置 → 外观」通过 `appearance.code_theme` 配置，也可开启 `appearance.code_theme_always_dark` 让代码块在亮色模式下固定使用暗色子主题；封面宽高元数据、过时提示与版权声明卡；定时发布与草稿临时预览链接；文章 Reactions、日志点赞与评论、专栏（Series）；友链自助申请、探活与朋友圈 RSS 聚合；隐私友好阅读趋势/来源/搜索热词分析看板；出站 Webhook 通知（generic HMAC / Telegram / 飞书 / Discord / Bark）。
+- 2026-12-27 新增增强：媒体自动处理管道（`setting_groups.media`，默认无损剥离 EXIF/XMP/tEXt 等隐私元数据、可选智能 WebP 转换带体积守卫、大图限宽与本地缩略图预生成；支持 `?w=<width>&format=webp` 响应且物理清理资产时同步删缓存）；整站备份闭环（`setting_groups.backup`，定时自动备份调度、S3 兼容异地同步与独立保留策略、连通性测试与失败隔离重试）；个人访问令牌 PAT（`/api/admin/tokens`，支持 `media:upload` / `content:manage` 等最小权限 Scope 与免 Origin Bearer 调用，打通 Obsidian/PicGo 工作流）；TOTP 双因素认证 2FA（`/api/admin/profile/totp*` + `/api/admin/auth/login/totp`，RFC 6238 HMAC-SHA1、静态加密存储、防重放与 8 枚一次性恢复码）。
 
 ## 3. 旧博客功能清单
 
 | 领域 | 旧版能力 | Aries Next 处理策略 | 状态 |
 | --- | --- | --- | --- |
-| Authentication | 初始化注册、Captcha 登录、JWT、忘记密码、邮件重置 | 改为一次性 Bootstrap + Server Session；Captcha 按风险启用（未实现）；忘记密码邮件已接入（内联发送，投递结果记审计） | 🚧 |
+| Authentication | 初始化注册、Captcha 登录、JWT、忘记密码、邮件重置 | 改为一次性 Bootstrap + Server Session + 可选 TOTP 2FA（RFC 6238，8 枚一次性恢复码）+ PAT 个人访问令牌（最小权限 Scope，打通 Obsidian / PicGo）；忘记密码邮件已接入，投递结果记审计 | ✅ |
 | 用户 | 个人资料、头像、签名、修改密码 | 保留；已增加 Role、Session 和 Audit；多用户管理（`users:manage`）权限已定义，API 与页面未实现 | 🚧 |
 | 文章 | CRUD、分页、关键词与状态筛选 | 保留；稳定 Pagination、统一状态机，另有 Markdown Preview 与 Revision 历史 | ✅ |
 | 发布状态 | 草稿、发布、回收站 | 统一为 `draft`、`published`、`recycled`（`backend/core/src/content.rs`） | ✅ |
@@ -57,7 +58,7 @@
 | 扩展页面 | 友链、日志、图库、自定义页 | 全部保留 | ✅ |
 | SEO | Go Template SSR、Sitemap | 已扩展为 SSR + Canonical + Open Graph + `sitemap.xml` + `rss.xml` + `robots.txt`；Structured Data 与完整 Redirect 表未完成 | 🚧 |
 | 统计 | Visit Count、Comment Count | 保留；Visit 经 `/api/public/articles/{slug}/views` 上报，按客户端指纹去重，不接受客户端写入 Count | ✅ |
-| API 文档 | Swagger | 改为手工维护的 OpenAPI 契约 `docs/openapi.yaml`（唯一权威来源，不引入 Utoipa 生成）；Production 不提供 Swagger UI | ✅ |
+| API 文档 | Swagger | 由 `utoipa` 代码注解自动生成 `docs/openapi.yaml`（经 `pnpm sync:api` 同步至 `@aries/api-client`，CI 漂移检查防脱节）；非 production 默认挂载 Scalar UI `/api/docs`，production 需显式设 `OPENAPI_DOCS=true` | ✅ |
 | 前端日志 | D2 Admin 本地日志页面 | 不原样迁移；使用统一 Error Boundary（`error.vue`）与后端 Tracing，可选 Error Provider 未接 | 🚧 |
 
 ## 4. 公开站页面地图
@@ -95,30 +96,45 @@ Legacy Route 必须在 Phase 07 形成完整 `301 Redirect` 表，不能仅依�
 └── 概览  /dashboard
 
 内容
-├── 文章  /articles
+├── 文章管理
+│   ├── 全部文章  /articles
+│   ├── 专栏系列  /series
+│   ├── 文章分类  /categories
+│   └── 标签  /tags
+├── 内容健康  /content-health
 ├── 页面  /pages
 ├── 日志  /journals
-├── 图库  /galleries
-├── 友情链接  /links
-├── 导航菜单  /navigation
-├── 分类  /categories
-├── 标签  /tags
 ├── 媒体库  /media
-└── 评论  /comments
+├── 外观与展示
+│   ├── 首页策划  /homepage
+│   ├── 导航菜单  /navigation
+│   └── 图库  /galleries
+└── 互动
+    ├── 评论  /comments
+    └── 友情链接  /links
 
 系统
+├── 任务中心  /jobs
 ├── 审计日志  /audit-logs
+├── 运行日志  /logs
+├── 系统监控  /system
+├── 整站备份  /system/backups
 └── 设置
-    ├── 个人资料  /settings
+    ├── 个人资料  /settings/
+    ├── 安全与令牌  /settings/security
     ├── 外观  /settings/appearance
     ├── 站点设置  /settings/site
+    ├── 媒体处理  /settings/media
     ├── 邮件设置  /settings/email
+    ├── 邮件投递  /settings/deliveries
+    ├── 邮件订阅  /settings/subscriptions
     ├── 第三方集成  /settings/integrations
+    ├── Webhooks  /settings/webhooks
     ├── 社交链接  /settings/social
     └── AI 设置  /settings/ai
 ```
 
-与原规划的差异：AI 没有独立的 Sidebar 分组——写作助手在文章编辑 Dialog 内（`ArticleAiAssistDialog.vue`），评论 AI 审核结论展示在评论列表，配置在「AI 设置」，用量数据经 `/api/admin/ai/usage` 提供；「用户与权限」和「Background Job」页面尚未实现。文章创建和编辑继续使用 Dialog，Media Library、Setting 和 Audit 使用独立 Route。
+与原规划的差异：AI 没有独立的 Sidebar 分组——写作助手与内链建议在文章编辑 Dialog 内（`ArticleAiAssistDialog.vue`），内容巡检在「内容健康」（`/content-health`），评论 AI 审核结论展示在评论列表，配置在「AI 设置」，用量数据经 `/api/admin/ai/usage` 提供；「用户与权限」页面尚未实现。文章创建和编辑继续使用 Dialog，Media Library、Setting、Jobs、Logs、System、Backups 和 Audit 使用独立 Route。
 
 ## 6. 核心业务规则
 
@@ -129,7 +145,7 @@ Legacy Route 必须在 Phase 07 形成完整 `301 Redirect` 表，不能仅依�
 5. Comment 默认进入 `pending` 或按站点策略审核，客户端不能直接指定审核状态；AI 审核结论仅作标记，不自动通过或删除。
 6. Visit Count、Comment Count 和 Tag Count 不接受客户端提交。
 7. 所有管理写操作必须记录 Operator、Action、Target 和 Timestamp（`audit_logs`）。
-8. Secret 不得通过普通 Setting API 明文返回（`smtp_password`、AI `api_key` 等只回 `*_set: bool`）。
+8. Secret 不得通过普通 Setting API 明文返回（`smtp_password`、AI `api_key`、`turnstile_secret_key`、`s3_secret_key` 等只回 `*_set: bool`）。
 9. Public API 只返回 Published、可见且未删除的数据。
 10. Legacy 数据迁移失败时必须输出 Report，不得静默丢弃。
 

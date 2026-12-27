@@ -1,6 +1,6 @@
 # Docker Compose 生产部署
 
-> 最后验证日期：2026-10-03（对照 `deploy/` 下 Compose、Dockerfile、Caddyfile、`apps/web/nuxt.config.ts`、`apps/admin/src/router/index.ts`、`backend/server/src/http/admin_spa.rs`、`.env.example`、`backend/server/src/config.rs` 与 `logging.rs` 核对；Admin SPA 自本日期起由 aries-server 编入 Binary 在 `/admin/` 下直出，不再使用单独域名与静态目录挂载）
+> 最后验证日期：2026-12-27（对照 `deploy/` 下 Compose、Dockerfile、Caddyfile、`apps/web/nuxt.config.ts`、`apps/admin/src/router/index.ts`、`backend/server/src/http/admin_spa.rs`、`.env.example`、`backend/server/src/config.rs`、`backend/server/src/totp.rs`、`backend/server/src/backup.rs` 与 `logging.rs` 核对；Admin SPA 自 2026-10-03 起由 aries-server 编入 Binary 在 `/admin/` 下直出，不再使用单独域名与静态目录挂载）
 
 **回答什么问题**：如何用 `deploy/` 下的 Docker Compose 编排，在一台 Linux 主机上从零部署完整生产环境——**要做的事按什么顺序做、每一步怎么做**；两个产物（Server 镜像——内含 Admin SPA、Web 镜像）分别怎么构建——全部产物构建期不含任何域名，镜像一次构建、任意域名部署；`.env` 每个变量的含义、约束与容器内覆盖关系；HTTPS、安全加固、上线验收、备份与回滚。
 **写给谁**：部署与运维人员。所有步骤可直接照做；环境变量的权威来源是 `.env.example` 与各模块的 `from_env` 实现，本文解释含义与取值约束。Bare-metal（Systemd + Nginx）拓扑见 `production-deployment.md`，其环境变量与安全约定与本文一致。
@@ -239,7 +239,7 @@ MEDIA_PUBLIC_BASE_URL=/api/media/files
 | `APP_ENV` | `development` | `production` 时控制台日志切为 JSON，`SESSION_COOKIE_SECURE` 默认改为 `true` |
 | `SERVER_ADDR` | `0.0.0.0:8088` | 监听地址，必须是合法的 `host:port`；容器内必须 `0.0.0.0`（Compose 已覆盖） |
 | `ADMIN_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | 逗号分隔的精确 Origin 白名单；每项只能包含 Scheme 与 Authority，不允许 Path、Query；至少一项；生产必须含站点域名的 HTTPS Origin（Admin 挂在 `/admin/` 下后浏览器 Origin 即主站，如 `https://www.example.com`）；兼容别名 `ADMIN_ORIGIN` |
-| `BOOTSTRAP_SECRET` | 无（**必填**） | 少于 24 字符时启动失败；只通过 Secret Manager 或部署环境注入，不写入 Image、Repository 或部署日志 |
+| `BOOTSTRAP_SECRET` | 无（**必填**） | 少于 24 字符时启动失败；只通过 Secret Manager 或部署环境注入，不写入 Image、Repository 或部署日志。**注意**：同时用于派生 TOTP 2FA 密钥的静态加密密钥——任意用户启用 2FA 后切勿随意轮换该值（否则须先关闭并重新绑定 2FA） |
 | `SESSION_TTL_HOURS` | `12` | 整数，允许 1–720 |
 | `SESSION_COOKIE_SECURE` | `production` 为 `true`，否则 `false` | 只接受 `true` / `false` / `1` / `0`；`true` 要求 Admin 只通过 HTTPS 访问 |
 | `RUST_LOG` | `info,tower_http=info,sqlx::query=warn` | 标准 `tracing` Filter，最终覆盖入口 |
@@ -265,11 +265,12 @@ MEDIA_PUBLIC_BASE_URL=/api/media/files
 | --- | --- | --- |
 | `MEDIA_PROVIDER` | `local` | 只接受 `local` 或 `s3` |
 | `MEDIA_LOCAL_DIR` | `./data/media` | `local` 模式的上传落盘目录；容器内为 `/var/lib/aries/media`（`aries_data` Volume 的子目录，必须持久化并进备份） |
+| `MEDIA_THUMB_DIR` | `<MEDIA_LOCAL_DIR>/.thumbs` | 按需缩略图（`?w=` 及 `?w=&format=webp`）磁盘缓存目录；删除资产并物理清理时会同步清理对应缓存 |
 | `MEDIA_PUBLIC_BASE_URL` | `/api/media/files` | 公开 URL 前缀，必须以 `/` 或 `http` 开头；`local` 模式由 Backend 的 `/api/media/files/*path` 路由直接提供文件（经 Caddy 同源转发） |
 | `S3_ENDPOINT` / `S3_BUCKET` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_PUBLIC_BASE_URL` | 无 | `MEDIA_PROVIDER=s3` 时全部必填；Path Style 寻址，兼容 MinIO / R2 |
 | `S3_REGION` | `us-east-1` | 仅 `s3` 模式使用 |
 
-媒体存储要点：`local` 写盘由 `/api/media/files/*path` 匿名路由提供访问；`s3` 公开访问走 `S3_PUBLIC_BASE_URL`（通常是 CDN 或 Bucket 公开域名），且 `MEDIA_PUBLIC_BASE_URL` 必须与存储后端的公开 Base URL 一致，否则正文引用解析会出错。删除为软删除，物理清理由后台任务 `media_cleanup` 在零引用后执行；切换 Provider 不会自动搬迁历史文件。
+媒体存储要点：`local` 写盘由 `/api/media/files/*path` 匿名路由提供访问；`s3` 公开访问走 `S3_PUBLIC_BASE_URL`（通常是 CDN 或 Bucket 公开域名），且 `MEDIA_PUBLIC_BASE_URL` 必须与存储后端的公开 Base URL 一致，否则正文引用解析会出错。上传自动处理管道（默认无损剥离 EXIF/XMP/tEXt 等隐私元数据、可选智能 WebP 转换、大图限宽与本地缩略图预生成）不在环境变量中配置，而是在 Admin「设置 → 媒体处理」（`setting_groups.media`）管理。删除为软删除，物理清理由后台任务 `media_cleanup` 在零引用后执行；切换 Provider 不会自动搬迁历史文件。
 
 **日志**
 
@@ -493,7 +494,7 @@ Reverse Proxy 通用要求（Caddy 默认满足，改用其他 Proxy 时逐项�
 
 **HSTS**（可选，全站 HTTPS 稳定运行一段时间后开启）：取消 `deploy/Caddyfile` 底部注释，建议先用 `max-age=300` 验证，确认无 HTTP 资源依赖后再加大。HSTS 一旦下发，浏览器在 `max-age` 内会拒绝该域名的 HTTP 访问，开启前务必确认 HTTPS 配置正确。
 
-**Cookie 与 CSRF**：Session Cookie 名为 `aries_admin_session`，属性为 `HttpOnly`、`SameSite=Lax`、Path 限定 `/api/admin`，`Secure` 由 `SESSION_COOKIE_SECURE` 控制。所有 Admin 写请求（非 GET / HEAD / OPTIONS）校验 `Origin` 必须精确匹配 `ADMIN_ORIGINS` 中的一项（见 `backend/server/src/http/mod.rs` 的 `enforce_origin`）；CORS 使用同一白名单并允许 Credentials。登录会先撤销旧 Session 再签发新 Session；修改密码、重置密码或禁用 User 时撤销该 User 全部 Session。
+**Cookie 与 CSRF**：Session Cookie 名为 `aries_admin_session`，属性为 `HttpOnly`、`SameSite=Lax`、Path 限定 `/api/admin`，`Secure` 由 `SESSION_COOKIE_SECURE` 控制。所有 Admin 写请求（非 GET / HEAD / OPTIONS）校验 `Origin` 必须精确匹配 `ADMIN_ORIGINS` 中的一项（见 `backend/server/src/http/mod.rs` 的 `enforce_origin`）；CORS 使用同一白名单并允许 Credentials。唯一例外是非浏览器 Bearer PAT 客户端（如 Obsidian / PicGo）：仅当 `Origin` 缺失且携带 `Authorization: Bearer ` 时放行 Origin 检查，且携带 `Authorization` Header 时禁止回退至 Cookie Session。登录支持可选 TOTP 2FA（RFC 6238，密钥由 `BOOTSTRAP_SECRET` 派生加密并原子防重放）；登录会先撤销旧 Session 再签发新 Session；修改密码、重置密码或禁用 User 时撤销该 User 全部 Session。
 
 ## 上线验收清单
 
@@ -512,7 +513,7 @@ Reverse Proxy 通用要求（Caddy 默认满足，改用其他 Proxy 时逐项�
 
 需要备份的是 `pgdata`（经 `pg_dump` 导出）与 `aries_data` Volume 里的 `media/` 子目录；`caddy_data` 丢了只是重新签证书（有速率限制风险），`logs/` 可舍弃。
 
-Admin「系统 → 整站备份」另提供 Owner 主动触发的应用级 ZIP：全表 JSON、Migration、媒体与 SHA-256 Manifest。`BACKUP_DIR` 默认 `./data/backups`（容器 WORKDIR 下的持久化 Volume），`BACKUP_RETENTION` 默认 5、允许 1–20。该归档含 SMTP、AI 和个人数据，下载禁止缓存并记录 Audit；首版不提供一键 Restore，不能替代下述离线备份与恢复演练。
+Admin「系统 → 整站备份」提供 Owner 主动触发与定时自动调度的应用级 ZIP：全表 JSON、Migration、媒体与 SHA-256 Manifest，并支持 S3 兼容对象存储异地同步（配置存于 `setting_groups.backup`，`s3_secret_key` 为 write-only Secret）、连通性测试、独立本地/远端保留策略与同步失败隔离重试。`BACKUP_DIR` 默认 `./data/backups`（容器 WORKDIR 下的持久化 Volume），`BACKUP_RETENTION` 默认 5、允许 1–20（后台 `setting_groups.backup` 中的本地保留份数范围为 1–50、远端保留份数为 1–100）。该归档含 SMTP、AI 和个人数据，仅限 Owner 交互式 Cookie Session 访问与下载（拒绝 PAT），下载禁止缓存并记录 Audit；当前不提供一键 Restore，不能替代下述离线 `pg_dump` 备份与恢复演练。
 
 **备份**（每日 cron 直接用 `deploy/scripts/backup.sh`，见「自动化脚本」；手工命令等价如下，并记得异地复制归档文件）：
 
