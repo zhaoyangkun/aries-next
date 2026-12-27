@@ -400,7 +400,8 @@ impl MetricsCollector {
                 ProcessRefreshKind::nothing()
                     .with_cpu()
                     .with_memory()
-                    .with_cmd(UpdateKind::OnlyIfNotSet),
+                    // 使用 Always 确保进程 execve() 后（如 runc:[2:INIT] → node）命令行能及时更新。
+                    .with_cmd(UpdateKind::Always),
             );
         let mut system =
             System::new_with_specifics(kind).expect("sysinfo system initialization failed");
@@ -664,7 +665,8 @@ impl MetricsCollector {
         let kind = ProcessRefreshKind::nothing()
             .with_cpu()
             .with_memory()
-            .with_cmd(UpdateKind::OnlyIfNotSet);
+            // 避免 PID 在 execve() 前被捕获（如 runc:[2:INIT] → 实际容器进程）后命令行永久冻结。
+            .with_cmd(UpdateKind::Always);
         let fresh = {
             let mut system = self.system.lock().unwrap_or_else(|e| e.into_inner());
             system.refresh_processes_specifics(sysinfo::ProcessesToUpdate::All, true, kind);
@@ -686,6 +688,19 @@ impl MetricsCollector {
                     }
                 })
                 .collect::<Vec<_>>()
+        };
+        // sysinfo 在 Linux 上仅在首次发现 PID 或 start_time 变化时写入 name；
+        // execve()（如 runc:[2:INIT] → node、entrypoint → aries-server）不改变 PID 与 start_time，
+        // 需在锁外从 /proc/<pid>/comm 刷新实时进程名。
+        #[cfg(target_os = "linux")]
+        let fresh = {
+            let mut list = fresh;
+            for process in &mut list {
+                if let Some(comm) = read_linux_proc_comm(process.pid) {
+                    process.name = comm;
+                }
+            }
+            list
         };
         self.cached_process_count
             .store(fresh.len(), Ordering::Relaxed);
@@ -1033,6 +1048,20 @@ fn filter_valid_disks(disks: impl IntoIterator<Item = DiskSnapshot>) -> Vec<Disk
     result
 }
 
+/// 解析 Linux `/proc/<pid>/comm` 内容（去除首尾空白与换行，空串返回 None）。
+#[cfg(any(target_os = "linux", test))]
+fn parse_proc_comm(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// 读取 Linux `/proc/<pid>/comm` 获取实时进程名，规避 `sysinfo` 在 `execve()` 后缓存旧名称的问题。
+#[cfg(target_os = "linux")]
+fn read_linux_proc_comm(pid: u32) -> Option<String> {
+    let raw = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+    parse_proc_comm(&raw)
+}
+
 /// 格式化进程命令行摘要并截断至 `MAX_PROCESS_CMD_CHARS`。
 fn format_process_cmd(args: &[std::ffi::OsString]) -> Option<String> {
     if args.is_empty() {
@@ -1212,6 +1241,20 @@ mod tests {
             load_avg_one: 0.5,
             http_rps: 2.0,
         }
+    }
+
+    #[test]
+    fn parse_proc_comm_trims_newline_and_rejects_blank() {
+        assert_eq!(
+            parse_proc_comm("MainThread\n"),
+            Some("MainThread".to_owned())
+        );
+        assert_eq!(
+            parse_proc_comm("  aries-server\r\n"),
+            Some("aries-server".to_owned())
+        );
+        assert_eq!(parse_proc_comm(" \n "), None);
+        assert_eq!(parse_proc_comm(""), None);
     }
 
     #[test]
