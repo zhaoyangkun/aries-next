@@ -1,21 +1,39 @@
 <script setup lang="ts">
 // 左下角迷你音乐播放器：
 // - 挂载在 default.vue 根布局，Nuxt 客户端切换路由时天然不断流。
-// - 默认折叠为极简唱片圆形按钮，绝不自动播放。
-// - 歌单保存在当前浏览器 localStorage，支持添加任意 HTTPS 音频直链（避免第三方接口失效或混合内容报错）。
+// - 默认折叠为极简唱片圆形按钮（可在后台切换默认展开），绝不自动播放。
+// - 优先加载后台「外观 → 迷你音乐播放器」预设歌单，访客仍可在浏览器本地追加自定义 HTTPS 音频直链。
+import type { PublicSite } from '~/composables/usePublicApi'
+
 interface MusicTrack {
   id: string
   title: string
   artist: string
   url: string
+  coverUrl?: string | null
+  preset?: boolean
 }
 
 const STORAGE_KEY = 'aries_music_tracks_v1'
 const route = useRoute()
+const siteState = useState<PublicSite | null>('public-site')
+const musicConfig = computed(() => siteState.value?.music_player)
+const playerEnabled = computed(() => Boolean(musicConfig.value?.enabled))
 const isArticlePage = computed(() => route.path.startsWith('/articles/'))
 
 const open = ref(false)
-const tracks = ref<MusicTrack[]>([])
+const localTracks = ref<MusicTrack[]>([])
+const tracks = computed<MusicTrack[]>(() => {
+  const presets: MusicTrack[] = (musicConfig.value?.tracks ?? []).map((track, idx) => ({
+    id: `preset-${idx}-${track.url}`,
+    title: track.title,
+    artist: track.artist || '站点歌单',
+    url: track.url,
+    coverUrl: track.cover_url,
+    preset: true,
+  }))
+  return [...presets, ...localTracks.value]
+})
 const currentIndex = ref(0)
 const playing = ref(false)
 const muted = ref(false)
@@ -41,20 +59,20 @@ function loadTracks() {
     if (!raw) return
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed)) {
-      tracks.value = parsed.filter(
+      localTracks.value = parsed.filter(
         (item): item is MusicTrack =>
           Boolean(item && typeof item.url === 'string' && /^https:\/\//.test(item.url)),
       )
     }
   } catch {
-    tracks.value = []
+    localTracks.value = []
   }
 }
 
 function saveTracks() {
   if (!import.meta.client) return
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(tracks.value))
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(localTracks.value))
   } catch {
     // 隐私模式禁用存储时忽略
   }
@@ -124,7 +142,7 @@ function addTrack() {
   }
   const title = newTitle.value.trim() || url.split('/').pop()?.split('?')[0] || '未命名曲目'
   const artist = newArtist.value.trim() || '自定义歌单'
-  tracks.value.push({
+  localTracks.value.push({
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     title,
     artist,
@@ -139,9 +157,10 @@ function addTrack() {
   if (tracks.value.length === 1) currentIndex.value = 0
 }
 
-function removeTrack(index: number) {
+function removeTrack(track: MusicTrack, index: number) {
+  if (track.preset) return
   const wasCurrent = index === currentIndex.value
-  tracks.value.splice(index, 1)
+  localTracks.value = localTracks.value.filter(item => item.id !== track.id)
   saveTracks()
   if (tracks.value.length === 0) {
     playing.value = false
@@ -162,6 +181,7 @@ function removeTrack(index: number) {
 
 onMounted(() => {
   loadTracks()
+  if (musicConfig.value?.default_expanded) open.value = true
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && open.value) open.value = false
   }
@@ -172,7 +192,7 @@ onMounted(() => {
 
 <template>
   <ClientOnly>
-    <div class="player-root" :class="{ 'is-article': isArticlePage, 'is-open': open }">
+    <div v-if="playerEnabled" class="player-root" :class="{ 'is-article': isArticlePage, 'is-open': open }">
       <audio
         ref="audioRef"
         :src="currentTrack?.url"
@@ -193,7 +213,14 @@ onMounted(() => {
         >
           <header class="flex items-center justify-between border-b border-border/70 px-3.5 py-2.5">
             <div class="flex min-w-0 items-center gap-2">
-              <span class="player-disc-mini" :class="{ 'is-spinning': playing }" aria-hidden="true" />
+              <img
+                v-if="currentTrack?.coverUrl"
+                :src="currentTrack.coverUrl"
+                :alt="currentTrack.title"
+                class="size-6 shrink-0 rounded-full object-cover"
+                :class="{ 'player-spin': playing }"
+              >
+              <span v-else class="player-disc-mini" :class="{ 'is-spinning': playing }" aria-hidden="true" />
               <div class="min-w-0">
                 <p class="m-0 truncate text-xs font-semibold text-title">
                   {{ currentTrack ? currentTrack.title : '迷你唱片机' }}
@@ -286,13 +313,15 @@ onMounted(() => {
                   {{ idx + 1 }}. {{ track.title }}
                 </button>
                 <button
+                  v-if="!track.preset"
                   type="button"
                   class="shrink-0 cursor-pointer text-[11px] opacity-70 hover:text-destructive hover:opacity-100"
                   aria-label="移除曲目"
-                  @click="removeTrack(idx)"
+                  @click="removeTrack(track, idx)"
                 >
                   移除
                 </button>
+                <span v-else class="shrink-0 text-[10px] text-muted-foreground/70">站长</span>
               </div>
             </div>
 
@@ -406,7 +435,8 @@ onMounted(() => {
     radial-gradient(circle, var(--card) 0 3px, var(--primary) 3.5px 5.5px, #23262e 6px 12px);
 }
 
-.player-disc-mini.is-spinning {
+.player-disc-mini.is-spinning,
+.player-spin {
   animation: player-spin 5s linear infinite;
 }
 
@@ -484,7 +514,8 @@ onMounted(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .player-fab.is-playing svg,
-  .player-disc-mini.is-spinning {
+  .player-disc-mini.is-spinning,
+  .player-spin {
     animation: none;
   }
 

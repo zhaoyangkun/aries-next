@@ -27,7 +27,24 @@ const siteState = useState<PublicSite | null>('public-site')
 const { open, hide, toggle, consumePendingQuestion } = useBubuAssistant()
 const { show: showSearch } = useSearchPalette()
 
-const aiReady = computed(() => Boolean(siteState.value?.related_articles_enabled))
+const assistantConfig = computed(() => siteState.value?.assistant)
+const assistantEnabled = computed(() => assistantConfig.value?.enabled ?? true)
+const assistantName = computed(() => assistantConfig.value?.name?.trim() || '布布')
+const assistantGreeting = computed(
+  () => assistantConfig.value?.greeting?.trim() || `嗨～我是${assistantName.value}！想找哪篇文章、去哪个页面，或者直接问我问题都可以哦。`,
+)
+const avatarPreset = computed(() => assistantConfig.value?.avatar_preset || 'bubu')
+const avatarUrl = computed(() => assistantConfig.value?.avatar_url?.trim() || '')
+const avatarLoadFailed = ref(false)
+watch(avatarUrl, () => {
+  avatarLoadFailed.value = false
+})
+const showCustomAvatar = computed(() => Boolean(avatarUrl.value) && !avatarLoadFailed.value)
+
+const aiReady = computed(() => Boolean(assistantConfig.value?.ai_qa_enabled))
+const assistantSubtitle = computed(
+  () => assistantConfig.value?.subtitle?.trim() || (aiReady.value ? 'AI 问答 + 站内快捷导航' : '站内快捷导航与文章检索'),
+)
 const askCaptchaRequired = computed(() => {
   const scopes = siteState.value?.captcha?.scopes ?? []
   return Boolean(siteState.value?.captcha && scopes.some(scope => scope === 'search' || scope === 'ask'))
@@ -49,9 +66,16 @@ const messages = ref<BubuMessage[]>([
   {
     id: 1,
     role: 'assistant',
-    text: '嗨～我是布布！想找哪篇文章、去哪个页面，或者直接问我问题都可以哦。',
+    text: assistantGreeting.value,
   },
 ])
+
+watch(assistantGreeting, (greeting) => {
+  const first = messages.value[0]
+  if (messages.value.length === 1 && first?.id === 1) {
+    first.text = greeting
+  }
+})
 
 function scrollToLatest() {
   nextTick(() => {
@@ -265,6 +289,7 @@ onMounted(() => {
 <template>
   <ClientOnly>
     <div
+      v-if="assistantEnabled"
       class="bubu-root"
       :class="{
         'is-raised': scrolled,
@@ -278,12 +303,38 @@ onMounted(() => {
           class="bubu-panel"
           role="dialog"
           aria-modal="false"
-          aria-label="布布 AI 导航助手"
+          :aria-label="`${assistantName}导航助手`"
         >
           <header class="bubu-header">
             <div class="flex items-center gap-2.5">
-              <span class="bubu-avatar" aria-hidden="true">
-                <svg viewBox="0 0 32 32" width="20" height="20" fill="none">
+              <span class="bubu-avatar overflow-hidden" aria-hidden="true">
+                <img
+                  v-if="showCustomAvatar"
+                  :src="avatarUrl"
+                  :alt="assistantName"
+                  class="size-full object-cover"
+                  @error="avatarLoadFailed = true"
+                >
+                <svg v-else-if="avatarPreset === 'cat'" viewBox="0 0 32 32" width="20" height="20" fill="none">
+                  <path d="M8 12 10 5l5 5h2l5-5 2 7c1 1.7 1.5 3.6 1.5 5.6 0 5.5-4.3 9.4-9.5 9.4S6.5 23.1 6.5 17.6C6.5 15.6 7 13.7 8 12Z" fill="currentColor" />
+                  <circle cx="12.5" cy="17" r="1.6" fill="var(--background)" />
+                  <circle cx="19.5" cy="17" r="1.6" fill="var(--background)" />
+                  <path d="M14 21.2 16 22.4 18 21.2" stroke="var(--background)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <svg v-else-if="avatarPreset === 'robot'" viewBox="0 0 32 32" width="20" height="20" fill="none">
+                  <path d="M16 5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                  <circle cx="16" cy="5" r="1.8" fill="currentColor" />
+                  <rect x="6" y="10" width="20" height="15" rx="5" fill="currentColor" />
+                  <circle cx="12.5" cy="17" r="2" fill="var(--background)" />
+                  <circle cx="19.5" cy="17" r="2" fill="var(--background)" />
+                  <path d="M12.5 21.5h7" stroke="var(--background)" stroke-width="1.7" stroke-linecap="round" />
+                </svg>
+                <svg v-else-if="avatarPreset === 'sparkle'" viewBox="0 0 32 32" width="20" height="20" fill="none">
+                  <path d="M16 4c1.4 6.2 5.8 10.6 12 12-6.2 1.4-10.6 5.8-12 12-1.4-6.2-5.8-10.6-12-12 6.2-1.4 10.6-5.8 12-12Z" fill="currentColor" />
+                  <circle cx="13.5" cy="15.8" r="1.3" fill="var(--background)" />
+                  <circle cx="18.5" cy="15.8" r="1.3" fill="var(--background)" />
+                </svg>
+                <svg v-else viewBox="0 0 32 32" width="20" height="20" fill="none">
                   <circle cx="9.5" cy="8.5" r="3.2" fill="currentColor" opacity="0.9" />
                   <circle cx="22.5" cy="8.5" r="3.2" fill="currentColor" opacity="0.9" />
                   <rect x="6" y="8" width="20" height="18" rx="9" fill="currentColor" />
@@ -293,16 +344,16 @@ onMounted(() => {
                 </svg>
               </span>
               <div>
-                <p class="m-0 text-sm font-semibold text-title">布布导航助手</p>
+                <p class="m-0 text-sm font-semibold text-title">{{ assistantName }}</p>
                 <p class="m-0 text-[11px] text-muted-foreground">
-                  {{ aiReady ? 'AI 问答 + 站内快捷导航' : '站内快捷导航与文章检索' }}
+                  {{ assistantSubtitle }}
                 </p>
               </div>
             </div>
             <button
               type="button"
               class="grid size-7 cursor-pointer place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              aria-label="收起布布"
+              :aria-label="`收起${assistantName}`"
               @click="hide"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -394,12 +445,38 @@ onMounted(() => {
 
       <button
         type="button"
-        class="bubu-fab"
-        :aria-label="open ? '收起布布导航助手' : '打开布布导航助手'"
+        class="bubu-fab overflow-hidden"
+        :aria-label="open ? `收起${assistantName}` : `打开${assistantName}`"
         :aria-expanded="open"
         @click="toggle"
       >
-        <svg viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+        <img
+          v-if="showCustomAvatar"
+          :src="avatarUrl"
+          :alt="assistantName"
+          class="size-full rounded-full object-cover"
+          @error="avatarLoadFailed = true"
+        >
+        <svg v-else-if="avatarPreset === 'cat'" viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M8 12 10 5l5 5h2l5-5 2 7c1 1.7 1.5 3.6 1.5 5.6 0 5.5-4.3 9.4-9.5 9.4S6.5 23.1 6.5 17.6C6.5 15.6 7 13.7 8 12Z" fill="currentColor" />
+          <circle cx="12.5" cy="17" r="1.6" fill="var(--card)" />
+          <circle cx="19.5" cy="17" r="1.6" fill="var(--card)" />
+          <path d="M14 21.2 16 22.4 18 21.2" stroke="var(--card)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <svg v-else-if="avatarPreset === 'robot'" viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M16 5v4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <circle cx="16" cy="5" r="1.8" fill="currentColor" />
+          <rect x="6" y="10" width="20" height="15" rx="5" fill="currentColor" />
+          <circle cx="12.5" cy="17" r="2" fill="var(--card)" />
+          <circle cx="19.5" cy="17" r="2" fill="var(--card)" />
+          <path d="M12.5 21.5h7" stroke="var(--card)" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+        <svg v-else-if="avatarPreset === 'sparkle'" viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
+          <path d="M16 4c1.4 6.2 5.8 10.6 12 12-6.2 1.4-10.6 5.8-12 12-1.4-6.2-5.8-10.6-12-12 6.2-1.4 10.6-5.8 12-12Z" fill="currentColor" />
+          <circle cx="13.5" cy="15.8" r="1.3" fill="var(--card)" />
+          <circle cx="18.5" cy="15.8" r="1.3" fill="var(--card)" />
+        </svg>
+        <svg v-else viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true">
           <circle cx="9.5" cy="8.5" r="3.2" fill="currentColor" opacity="0.92" />
           <circle cx="22.5" cy="8.5" r="3.2" fill="currentColor" opacity="0.92" />
           <rect x="6" y="8" width="20" height="18" rx="9" fill="currentColor" />

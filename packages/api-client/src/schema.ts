@@ -5330,6 +5330,22 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        /**
+         * PublicAssistantConfig
+         * @description 公开站右下角 AI 虚拟导航助手配置。
+         */
+        PublicAssistantConfig: {
+            /** @description 助手是否可调用 AI RAG 问答（后台开关与底层 Embedding/AI 均就绪时为 true）。 */
+            ai_qa_enabled: boolean;
+            /** @description 内置形象预设：`bubu` / `cat` / `robot` / `sparkle`。 */
+            avatar_preset: string;
+            /** @description 自定义头像 URL（优先于内置形象预设）。 */
+            avatar_url?: string | null;
+            enabled: boolean;
+            greeting: string;
+            name: string;
+            subtitle?: string | null;
+        };
         /** @description 公开作者投影：仅含展示名与头像，供文章详情页 JSON-LD `Person` 与版权卡使用。 */
         PublicAuthorRef: {
             avatar_url?: string | null;
@@ -5619,6 +5635,25 @@ export interface components {
             url: string;
         };
         /**
+         * PublicMusicPlayerConfig
+         * @description 公开站左下角迷你音乐播放器配置；绝不自动播放。
+         */
+        PublicMusicPlayerConfig: {
+            default_expanded: boolean;
+            enabled: boolean;
+            tracks: components["schemas"]["PublicMusicTrack"][];
+        };
+        /**
+         * PublicMusicTrack
+         * @description 公开迷你音乐播放器曲目条目。
+         */
+        PublicMusicTrack: {
+            artist?: string | null;
+            cover_url?: string | null;
+            title: string;
+            url: string;
+        };
+        /**
          * @description 公开导航节点：两级树，children 为一级节点的子菜单。
          *     `href` 为服务端解析后的路由地址，前端直接用于 NuxtLink，无需关心 target 拼路由规则。
          */
@@ -5728,6 +5763,8 @@ export interface components {
          */
         PublicSiteResponse: {
             analytics?: components["schemas"]["PublicAnalyticsConfig"] | null;
+            /** @description 公开站右下角 AI 虚拟导航助手配置。 */
+            assistant: components["schemas"]["PublicAssistantConfig"];
             captcha?: components["schemas"]["PublicCaptchaConfig"] | null;
             /** @description Markdown 代码高亮主题配对标识（未配置时为 null，前端回退默认 `github` 配对）。 */
             code_theme?: string | null;
@@ -5753,6 +5790,8 @@ export interface components {
             /** @description 默认列表密度：`comfortable` / `compact`。 */
             list_density?: string | null;
             logo_url: string;
+            /** @description 公开站左下角迷你音乐播放器配置。 */
+            music_player: components["schemas"]["PublicMusicPlayerConfig"];
             /**
              * Format: int32
              * @description 文章过时提示天数阈值（0 表示关闭）。

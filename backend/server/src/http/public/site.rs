@@ -60,6 +60,50 @@ struct PublicAnalyticsConfig {
     script_url: Option<String>,
 }
 
+/// 公开迷你音乐播放器预设曲目投影。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(
+    title = "PublicMusicTrack",
+    description = "公开迷你音乐播放器曲目条目。"
+)]
+struct PublicMusicTrack {
+    title: String,
+    artist: Option<String>,
+    url: String,
+    cover_url: Option<String>,
+}
+
+/// 公开迷你音乐播放器配置投影。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(
+    title = "PublicMusicPlayerConfig",
+    description = "公开站左下角迷你音乐播放器配置；绝不自动播放。"
+)]
+struct PublicMusicPlayerConfig {
+    enabled: bool,
+    default_expanded: bool,
+    tracks: Vec<PublicMusicTrack>,
+}
+
+/// 公开 AI 虚拟导航助手配置投影。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(
+    title = "PublicAssistantConfig",
+    description = "公开站右下角 AI 虚拟导航助手配置。"
+)]
+struct PublicAssistantConfig {
+    enabled: bool,
+    name: String,
+    subtitle: Option<String>,
+    greeting: String,
+    /// 内置形象预设：`bubu` / `cat` / `robot` / `sparkle`。
+    avatar_preset: String,
+    /// 自定义头像 URL（优先于内置形象预设）。
+    avatar_url: Option<String>,
+    /// 助手是否可调用 AI RAG 问答（后台开关与底层 Embedding/AI 均就绪时为 true）。
+    ai_qa_enabled: bool,
+}
+
 /// 只投影公开安全的字段；`site_settings` 表未来新增的内部配置默认不出现在这里。
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 #[schema(
@@ -106,6 +150,10 @@ struct PublicSiteResponse {
     license_url: String,
     /// 邮件订阅与 SMTP 均已就绪时为 true。
     subscription_enabled: bool,
+    /// 公开站左下角迷你音乐播放器配置。
+    music_player: PublicMusicPlayerConfig,
+    /// 公开站右下角 AI 虚拟导航助手配置。
+    assistant: PublicAssistantConfig,
     /// 建站时间（展示端 footer「本站已运行 X 天」）。
     #[serde(with = "time::serde::rfc3339")]
     created_at: time::OffsetDateTime,
@@ -251,6 +299,30 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
                         .as_deref()
                         .is_some_and(|value| !value.is_empty())
             });
+    let music_player = PublicMusicPlayerConfig {
+        enabled: appearance.music_player.enabled,
+        default_expanded: appearance.music_player.default_expanded,
+        tracks: appearance
+            .music_player
+            .tracks
+            .into_iter()
+            .map(|track| PublicMusicTrack {
+                title: track.title,
+                artist: track.artist,
+                url: track.url,
+                cover_url: track.cover_url,
+            })
+            .collect(),
+    };
+    let assistant = PublicAssistantConfig {
+        enabled: appearance.assistant.enabled,
+        name: appearance.assistant.name,
+        subtitle: appearance.assistant.subtitle,
+        greeting: appearance.assistant.greeting,
+        avatar_preset: appearance.assistant.avatar_preset.as_str().to_owned(),
+        avatar_url: appearance.assistant.avatar_url,
+        ai_qa_enabled: appearance.assistant.ai_qa_enabled && related_articles_enabled,
+    };
     Ok(json_with_cache(
         &PublicSiteResponse {
             site_name: settings.site_name,
@@ -276,6 +348,8 @@ async fn get_public_site(State(state): State<AppState>) -> Result<Response, ApiE
             license_text: settings.license_text,
             license_url: settings.license_url,
             subscription_enabled,
+            music_player,
+            assistant,
             created_at: settings.created_at,
         },
         CACHE_AGGREGATE,

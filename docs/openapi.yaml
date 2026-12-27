@@ -12539,6 +12539,38 @@ components:
         total:
           type: integer
           format: int64
+    PublicAssistantConfig:
+      type: object
+      title: PublicAssistantConfig
+      description: 公开站右下角 AI 虚拟导航助手配置。
+      required:
+      - enabled
+      - name
+      - greeting
+      - avatar_preset
+      - ai_qa_enabled
+      properties:
+        ai_qa_enabled:
+          type: boolean
+          description: 助手是否可调用 AI RAG 问答（后台开关与底层 Embedding/AI 均就绪时为 true）。
+        avatar_preset:
+          type: string
+          description: 内置形象预设：`bubu` / `cat` / `robot` / `sparkle`。
+        avatar_url:
+          type:
+          - string
+          - 'null'
+          description: 自定义头像 URL（优先于内置形象预设）。
+        enabled:
+          type: boolean
+        greeting:
+          type: string
+        name:
+          type: string
+        subtitle:
+          type:
+          - string
+          - 'null'
     PublicAuthorRef:
       type: object
       description: 公开作者投影：仅含展示名与头像，供文章详情页 JSON-LD `Person` 与版权卡使用。
@@ -13058,6 +13090,43 @@ components:
         url:
           type: string
           description: 友链 URL。
+    PublicMusicPlayerConfig:
+      type: object
+      title: PublicMusicPlayerConfig
+      description: 公开站左下角迷你音乐播放器配置；绝不自动播放。
+      required:
+      - enabled
+      - default_expanded
+      - tracks
+      properties:
+        default_expanded:
+          type: boolean
+        enabled:
+          type: boolean
+        tracks:
+          type: array
+          items:
+            $ref: '#/components/schemas/PublicMusicTrack'
+    PublicMusicTrack:
+      type: object
+      title: PublicMusicTrack
+      description: 公开迷你音乐播放器曲目条目。
+      required:
+      - title
+      - url
+      properties:
+        artist:
+          type:
+          - string
+          - 'null'
+        cover_url:
+          type:
+          - string
+          - 'null'
+        title:
+          type: string
+        url:
+          type: string
     PublicNavigationNode:
       type: object
       description: |-
@@ -13299,6 +13368,8 @@ components:
       - license_text
       - license_url
       - subscription_enabled
+      - music_player
+      - assistant
       - created_at
       properties:
         analytics:
@@ -13306,6 +13377,9 @@ components:
           - $ref: '#/components/schemas/PublicAnalyticsConfig'
             description: 受控统计配置（未配置时为 null）。
           - type: 'null'
+        assistant:
+          $ref: '#/components/schemas/PublicAssistantConfig'
+          description: 公开站右下角 AI 虚拟导航助手配置。
         captcha:
           oneOf:
           - $ref: '#/components/schemas/PublicCaptchaConfig'
@@ -13353,6 +13427,9 @@ components:
           description: 默认列表密度：`comfortable` / `compact`。
         logo_url:
           type: string
+        music_player:
+          $ref: '#/components/schemas/PublicMusicPlayerConfig'
+          description: 公开站左下角迷你音乐播放器配置。
         outdated_notice_days:
           type: integer
           format: int32

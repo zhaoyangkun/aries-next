@@ -112,6 +112,194 @@ impl CodeHighlightTheme {
     }
 }
 
+/// 单首背景音乐条目（公开站迷你音乐播放器预设歌单）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MusicTrackSetting {
+    /// 曲目标题（1–60 字符）。
+    pub title: String,
+    /// 歌手/艺术家（可选，≤ 60 字符）。
+    pub artist: Option<String>,
+    /// 音频绝对 http/https URL（≤ 512 字符）。
+    pub url: String,
+    /// 封面图片绝对 http/https URL（可选，≤ 512 字符）。
+    pub cover_url: Option<String>,
+}
+
+/// 公开站左下角迷你音乐播放器设置。
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MusicPlayerSettings {
+    /// 是否在公开站显示迷你音乐播放器（默认 false）。
+    pub enabled: bool,
+    /// 默认是否展开播放面板（默认 false 折叠为圆形按钮；绝不自动播放）。
+    pub default_expanded: bool,
+    /// 后台预设歌单（最多 30 首）。
+    pub tracks: Vec<MusicTrackSetting>,
+}
+
+impl MusicPlayerSettings {
+    pub const MAX_TRACKS: usize = 30;
+    pub const MAX_TEXT_CHARS: usize = 60;
+    pub const MAX_URL_CHARS: usize = 512;
+
+    /// 归一化字符串字段（trim 空白，可选字段空串转 None）。
+    pub fn normalize(&mut self) {
+        for track in &mut self.tracks {
+            track.title = track.title.trim().to_owned();
+            track.artist = normalize_opt_string(track.artist.take());
+            track.url = track.url.trim().to_owned();
+            track.cover_url = normalize_opt_string(track.cover_url.take());
+        }
+    }
+
+    /// 校验歌单数量、标题长度与音频/封面 URL 安全性。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        if self.tracks.len() > Self::MAX_TRACKS {
+            return Err(SettingError::Validation);
+        }
+        for track in &self.tracks {
+            let title_len = track.title.trim().chars().count();
+            if title_len == 0 || title_len > Self::MAX_TEXT_CHARS {
+                return Err(SettingError::Validation);
+            }
+            if let Some(artist) = track.artist.as_deref()
+                && artist.trim().chars().count() > Self::MAX_TEXT_CHARS
+            {
+                return Err(SettingError::Validation);
+            }
+            let url = track.url.trim();
+            if url.chars().count() > Self::MAX_URL_CHARS || !is_absolute_http_url(url) {
+                return Err(SettingError::Validation);
+            }
+            if let Some(cover_url) = track.cover_url.as_deref()
+                && !cover_url.trim().is_empty()
+                && (cover_url.chars().count() > Self::MAX_URL_CHARS
+                    || !is_absolute_http_url(cover_url))
+            {
+                return Err(SettingError::Validation);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// AI 虚拟导航助手内置形象预设（前端映射为对应矢量形象）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AssistantAvatarPreset {
+    #[default]
+    Bubu,
+    Cat,
+    Robot,
+    Sparkle,
+}
+
+impl AssistantAvatarPreset {
+    /// 返回形象预设的小写字符串标识。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bubu => "bubu",
+            Self::Cat => "cat",
+            Self::Robot => "robot",
+            Self::Sparkle => "sparkle",
+        }
+    }
+}
+
+/// 公开站右下角 AI 虚拟导航助手设置。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AssistantSettings {
+    /// 是否在公开站展示导航助手悬浮按钮（默认 true）。
+    pub enabled: bool,
+    /// 助手昵称（1–16 字符，默认「布布」）。
+    pub name: String,
+    /// 面板副标题（可选，≤ 40 字符）。
+    pub subtitle: Option<String>,
+    /// 首次打开面板时的欢迎语（1–200 字符）。
+    pub greeting: String,
+    /// 内置形象预设。
+    pub avatar_preset: AssistantAvatarPreset,
+    /// 自定义头像 URL（可选，支持同源相对路径 `/...` 或绝对 http/https URL，优先于预设）。
+    pub avatar_url: Option<String>,
+    /// 是否允许助手调用 AI RAG 问答（仍受 AI 总开关、`smart_search` 与 Embedding 就绪态制约）。
+    pub ai_qa_enabled: bool,
+}
+
+impl Default for AssistantSettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            name: "布布".to_owned(),
+            subtitle: None,
+            greeting: "嗨～我是布布！想找哪篇文章、去哪个页面，或者直接问我问题都可以哦。"
+                .to_owned(),
+            avatar_preset: AssistantAvatarPreset::Bubu,
+            avatar_url: None,
+            ai_qa_enabled: true,
+        }
+    }
+}
+
+impl AssistantSettings {
+    pub const MAX_NAME_CHARS: usize = 16;
+    pub const MAX_SUBTITLE_CHARS: usize = 40;
+    pub const MAX_GREETING_CHARS: usize = 200;
+    pub const MAX_AVATAR_URL_CHARS: usize = 512;
+
+    /// 归一化字符串字段（trim 空白，可选字段空串转 None）。
+    pub fn normalize(&mut self) {
+        let name = self.name.trim();
+        self.name = if name.is_empty() {
+            "布布".to_owned()
+        } else {
+            name.to_owned()
+        };
+        self.subtitle = normalize_opt_string(self.subtitle.take());
+        let greeting = self.greeting.trim();
+        self.greeting = if greeting.is_empty() {
+            Self::default().greeting
+        } else {
+            greeting.to_owned()
+        };
+        self.avatar_url = normalize_opt_string(self.avatar_url.take());
+    }
+
+    /// 校验助手昵称、副标题、欢迎语与自定义头像 URL 合法性。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        let name_len = self.name.trim().chars().count();
+        if name_len == 0 || name_len > Self::MAX_NAME_CHARS {
+            return Err(SettingError::Validation);
+        }
+        if let Some(subtitle) = self.subtitle.as_deref()
+            && subtitle.trim().chars().count() > Self::MAX_SUBTITLE_CHARS
+        {
+            return Err(SettingError::Validation);
+        }
+        let greeting_len = self.greeting.trim().chars().count();
+        if greeting_len == 0 || greeting_len > Self::MAX_GREETING_CHARS {
+            return Err(SettingError::Validation);
+        }
+        if let Some(avatar_url) = self.avatar_url.as_deref()
+            && !avatar_url.trim().is_empty()
+            && (avatar_url.chars().count() > Self::MAX_AVATAR_URL_CHARS
+                || !is_safe_media_or_http_url(avatar_url))
+        {
+            return Err(SettingError::Validation);
+        }
+        Ok(())
+    }
+}
+
+/// 允许绝对 http/https URL 或单斜杠同源相对路径（拒绝 `//host` 与 `javascript:`）。
+fn is_safe_media_or_http_url(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.starts_with('/') && !trimmed.starts_with("//") {
+        return !trimmed.contains(char::is_whitespace);
+    }
+    is_absolute_http_url(trimmed)
+}
+
 /// 外观设置：只存结构化字段，禁止任意 Script/head_content 注入（Phase 06 §6）。
 /// `#[serde(default)]` 允许 jsonb 中缺省字段，便于增量演进。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,6 +312,25 @@ pub struct AppearanceSettings {
     pub code_theme: Option<CodeHighlightTheme>,
     /// 代码块是否始终使用暗色高亮主题（即使站点处于亮色模式），默认 false。
     pub code_theme_always_dark: bool,
+    /// 公开站左下角迷你音乐播放器设置。
+    pub music_player: MusicPlayerSettings,
+    /// 公开站右下角 AI 虚拟导航助手设置。
+    pub assistant: AssistantSettings,
+}
+
+impl AppearanceSettings {
+    /// 归一化嵌套的音乐播放器与助手设置。
+    pub fn normalize(&mut self) {
+        self.music_player.normalize();
+        self.assistant.normalize();
+    }
+
+    /// 校验嵌套的音乐播放器与助手设置。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        self.music_player.validate()?;
+        self.assistant.validate()?;
+        Ok(())
+    }
 }
 
 /// 邮件设置：`smtp_password` 为 write-only secret——
@@ -704,6 +911,52 @@ pub trait SettingRepository: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_player_and_assistant_settings_validate() {
+        let mut music = MusicPlayerSettings {
+            enabled: true,
+            default_expanded: false,
+            tracks: vec![MusicTrackSetting {
+                title: "  City Lights  ".to_owned(),
+                artist: Some("  Lofi Artist  ".to_owned()),
+                url: " https://cdn.example.com/music/track.mp3 ".to_owned(),
+                cover_url: Some("  ".to_owned()),
+            }],
+        };
+        music.normalize();
+        assert_eq!(music.tracks[0].title, "City Lights");
+        assert_eq!(music.tracks[0].artist.as_deref(), Some("Lofi Artist"));
+        assert_eq!(music.tracks[0].cover_url, None);
+        assert_eq!(music.validate(), Ok(()));
+
+        let bad_music = MusicPlayerSettings {
+            enabled: true,
+            default_expanded: false,
+            tracks: vec![MusicTrackSetting {
+                title: "Bad".to_owned(),
+                artist: None,
+                url: "javascript:alert(1)".to_owned(),
+                cover_url: None,
+            }],
+        };
+        assert_eq!(bad_music.validate(), Err(SettingError::Validation));
+
+        let mut assistant = AssistantSettings {
+            name: "  小熊布布  ".to_owned(),
+            avatar_url: Some("/api/media/files/bubu.png".to_owned()),
+            ..AssistantSettings::default()
+        };
+        assistant.normalize();
+        assert_eq!(assistant.name, "小熊布布");
+        assert_eq!(assistant.validate(), Ok(()));
+
+        let bad_assistant = AssistantSettings {
+            avatar_url: Some("//evil.example.com/a.png".to_owned()),
+            ..AssistantSettings::default()
+        };
+        assert_eq!(bad_assistant.validate(), Err(SettingError::Validation));
+    }
 
     #[test]
     fn setting_group_parses_only_known_values() {

@@ -3,6 +3,8 @@
 // 背景取站点默认封面，未配置时用冷调深色渐变兜底
 const site = await useSite()
 const { show: showBubu } = useBubuAssistant()
+const assistantEnabled = computed(() => site.value.assistant?.enabled ?? true)
+const assistantName = computed(() => site.value.assistant?.name || '布布')
 
 const coverUrl = computed(() => site.value.default_cover_url || '')
 </script>
@@ -36,8 +38,8 @@ const coverUrl = computed(() => site.value.default_cover_url || '')
           </svg>
         </a>
         <NuxtLink to="/series" class="hero-action-secondary">浏览专栏</NuxtLink>
-        <button type="button" class="hero-action-secondary cursor-pointer" @click="showBubu()">
-          问布布
+        <button v-if="assistantEnabled" type="button" class="hero-action-secondary cursor-pointer" @click="showBubu()">
+          问{{ assistantName }}
         </button>
       </div>
     </div>

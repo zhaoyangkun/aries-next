@@ -94,6 +94,30 @@ export interface BackupSettingsUpdate {
 export type ColorSchemePreference = 'system' | 'light' | 'dark'
 export type ListDensity = 'comfortable' | 'compact'
 export type CodeHighlightTheme = 'github' | 'vitesse' | 'atom' | 'catppuccin' | 'solarized' | 'rose_pine' | 'ayu' | 'material'
+export type AssistantAvatarPreset = 'bubu' | 'cat' | 'robot' | 'sparkle'
+
+export interface MusicTrackSetting {
+  title: string
+  artist: string | null
+  url: string
+  cover_url: string | null
+}
+
+export interface MusicPlayerSettings {
+  enabled: boolean
+  default_expanded: boolean
+  tracks: MusicTrackSetting[]
+}
+
+export interface AssistantSettings {
+  enabled: boolean
+  name: string
+  subtitle: string | null
+  greeting: string
+  avatar_preset: AssistantAvatarPreset
+  avatar_url: string | null
+  ai_qa_enabled: boolean
+}
 
 // 与 backend/core/src/settings.rs 的结构化字段一一对应；Optional 字段允许 jsonb 缺省。
 export interface AppearanceSettings {
@@ -103,6 +127,8 @@ export interface AppearanceSettings {
   list_density: ListDensity | null
   code_theme: CodeHighlightTheme | null
   code_theme_always_dark: boolean
+  music_player?: MusicPlayerSettings
+  assistant?: AssistantSettings
 }
 
 // 邮件设置的读取视图：smtp_password 永不回读，只回是否已设置。

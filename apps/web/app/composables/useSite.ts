@@ -26,6 +26,20 @@ const FALLBACK_SITE: PublicSite = {
   license_text: 'CC BY-NC-SA 4.0',
   license_url: 'https://creativecommons.org/licenses/by-nc-sa/4.0/',
   subscription_enabled: false,
+  music_player: {
+    enabled: false,
+    default_expanded: false,
+    tracks: [],
+  },
+  assistant: {
+    enabled: true,
+    name: '布布',
+    subtitle: null,
+    greeting: '嗨～我是布布！想找哪篇文章、去哪个页面，或者直接问我问题都可以哦。',
+    avatar_preset: 'bubu',
+    avatar_url: null,
+    ai_qa_enabled: false,
+  },
   // 后端暂不可用时没有建站时间，空串让 footer「已运行 X 天」按缺失处理（隐藏）
   created_at: '',
 }

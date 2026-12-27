@@ -10,9 +10,10 @@ use aries_core::{
     ai::AiSettings,
     auth::{AuditEvent, Permission, Role},
     settings::{
-        AppearanceSettings, BackupSettings, EmailSettings, IntegrationSettings,
-        MediaProcessingSettings, SettingError, SettingGroup, SettingGroupRecord,
-        SettingGroupUpdate, SocialSettings,
+        AppearanceSettings, AssistantSettings, BackupSettings, CodeHighlightTheme,
+        ColorSchemePreference, EmailSettings, IntegrationSettings, ListDensity,
+        MediaProcessingSettings, MusicPlayerSettings, SettingError, SettingGroup,
+        SettingGroupRecord, SettingGroupUpdate, SocialSettings,
     },
 };
 use axum::{
@@ -328,6 +329,21 @@ impl From<BackupSettings> for BackupSettingsView {
     }
 }
 
+/// 外观设置更新体：基础外观字段沿用覆盖语义；`music_player` / `assistant` 缺省时保留原值，
+/// 避免旧客户端保存基础外观时误清空歌单或助手形象配置。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct AppearanceSettingsPatch {
+    logo_url: Option<String>,
+    favicon_url: Option<String>,
+    color_scheme: Option<ColorSchemePreference>,
+    list_density: Option<ListDensity>,
+    code_theme: Option<CodeHighlightTheme>,
+    code_theme_always_dark: bool,
+    music_player: Option<MusicPlayerSettings>,
+    assistant: Option<AssistantSettings>,
+}
+
 /// 备份设置更新体（部分合并语义）；`s3_secret_key` 三态：省略/null 保持，空串清除，非空更新。
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -506,8 +522,22 @@ async fn update_setting_group(
     // secret 三态——null/缺省保持，空串清除，非空覆盖。
     let payload = match group {
         SettingGroup::Appearance => {
-            let parsed: AppearanceSettings = parse_payload(request.settings)?;
-            serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
+            let patch: AppearanceSettingsPatch = parse_payload(request.settings)?;
+            let current_record = state.settings.get_group(group).await?;
+            let existing: AppearanceSettings = parse_payload(current_record.payload)?;
+            let mut merged = AppearanceSettings {
+                logo_url: patch.logo_url,
+                favicon_url: patch.favicon_url,
+                color_scheme: patch.color_scheme,
+                list_density: patch.list_density,
+                code_theme: patch.code_theme,
+                code_theme_always_dark: patch.code_theme_always_dark,
+                music_player: patch.music_player.unwrap_or(existing.music_player),
+                assistant: patch.assistant.unwrap_or(existing.assistant),
+            };
+            merged.normalize();
+            merged.validate()?;
+            serde_json::to_value(merged).map_err(|_| ApiError::internal())?
         }
         SettingGroup::Email => {
             let patch: EmailSettingsPatch = parse_payload(request.settings)?;
