@@ -66,6 +66,7 @@ const newArtist = ref('')
 const newUrl = ref('')
 const failedCoverUrls = ref(new Set<string>())
 
+const rootRef = ref<HTMLElement | null>(null)
 const audioRef = ref<HTMLAudioElement | null>(null)
 const progressBarRef = ref<HTMLElement | null>(null)
 
@@ -438,7 +439,14 @@ onMounted(() => {
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && open.value) open.value = false
   }
+  const onOutsidePointerDown = (event: PointerEvent) => {
+    if (!open.value) return
+    const target = event.target as Node | null
+    if (target && rootRef.value?.contains(target)) return
+    open.value = false
+  }
   window.addEventListener('keydown', onKeydown)
+  document.addEventListener('pointerdown', onOutsidePointerDown)
 
   if ('mediaSession' in navigator) {
     try {
@@ -460,13 +468,16 @@ onMounted(() => {
     }
   }
 
-  onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKeydown)
+    document.removeEventListener('pointerdown', onOutsidePointerDown)
+  })
 })
 </script>
 
 <template>
   <ClientOnly>
-    <div v-if="playerEnabled" class="player-root" :class="{ 'is-article': isArticlePage, 'is-open': open }">
+    <div v-if="playerEnabled" ref="rootRef" class="player-root" :class="{ 'is-article': isArticlePage, 'is-open': open }">
       <audio
         ref="audioRef"
         :src="currentTrack?.url"
