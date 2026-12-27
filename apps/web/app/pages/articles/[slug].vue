@@ -556,15 +556,16 @@ useHead(
                 v-if="resolveRelatedCover(item.cover_url)"
                 class="h-14 w-20 shrink-0 overflow-hidden rounded-lg ring-1 ring-border/60"
               >
-                <img
+                <SmoothImage
                   :src="thumbUrl(resolveRelatedCover(item.cover_url), 160)"
                   :srcset="thumbSrcset(resolveRelatedCover(item.cover_url), [160, 320])"
                   sizes="80px"
                   :alt="item.title"
                   loading="lazy"
-                  class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
+                  wrapper-class="h-full w-full"
+                  img-class="h-full w-full object-cover group-hover:scale-105 motion-reduce:transition-none motion-reduce:transform-none"
                   @error="onRelatedCoverError(resolveRelatedCover(item.cover_url))"
-                >
+                />
               </div>
               <div class="min-w-0 flex-1">
                 <span class="line-clamp-2 text-sm font-medium leading-snug text-title transition-colors group-hover:text-primary">{{ item.title }}</span>

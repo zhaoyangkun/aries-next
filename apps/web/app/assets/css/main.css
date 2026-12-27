@@ -1707,9 +1707,89 @@
   opacity: 0;
 }
 
+/* 渐进式图片加载骨架微光与平滑淡入（仅使用 transform / opacity 合成层属性，避免大图卡顿） */
+.image-shimmer {
+  position: relative;
+  background-color: var(--muted);
+  background-image: linear-gradient(
+    105deg,
+    transparent 20%,
+    color-mix(in oklab, var(--card) 52%, transparent) 50%,
+    transparent 80%
+  );
+  background-size: 220% 100%;
+  animation: image-shimmer-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.dark .image-shimmer {
+  background-image: linear-gradient(
+    105deg,
+    transparent 20%,
+    rgb(255 255 255 / 0.075) 50%,
+    transparent 80%
+  );
+}
+
+/* 仅在未加载完成时应用微放大，加载完毕后交还给 Tailwind / hover 缩放过渡，避免特异性冲突 */
+.smooth-img:not(.is-loaded) {
+  opacity: 0;
+  transform: scale(1.028);
+  will-change: opacity, transform;
+}
+
+.smooth-img {
+  transition:
+    opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.smooth-img.is-loaded {
+  opacity: 1;
+}
+
+/* 正文 Markdown 图片：默认可见以保证无 JS / SSR / 缓存场景不闪烁，
+   仅对挂载时仍未完成加载的大图挂载 is-loading 做渐进淡入 */
+.article-content img.img-pending {
+  opacity: 0;
+  transform: translateY(6px) scale(0.99);
+}
+
+.article-content img.img-fade-ready {
+  transition:
+    opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease;
+}
+
+@keyframes image-shimmer-sweep {
+  0% {
+    background-position: 150% 0;
+  }
+  100% {
+    background-position: -70% 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .share-modal-enter-active,
-  .share-modal-leave-active {
+  .share-modal-leave-active,
+  .smooth-img,
+  .article-content img.img-fade-ready {
     transition: none;
+  }
+
+  .image-shimmer {
+    animation: none;
+    background-image: none;
+  }
+
+  .smooth-img {
+    opacity: 1;
+    transform: none;
+  }
+
+  .article-content img.img-pending {
+    opacity: 1;
+    transform: none;
   }
 }

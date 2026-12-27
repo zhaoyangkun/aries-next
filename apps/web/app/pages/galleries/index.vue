@@ -62,16 +62,17 @@ useCanonical(computed(() => (page.value > 1 ? `/galleries?page=${page.value}` : 
         class="group overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
       >
         <div class="overflow-hidden">
-          <img
+          <SmoothImage
             v-if="gallery.cover_url && !failedCovers.has(gallery.cover_url)"
             :src="thumbUrl(gallery.cover_url, 768)"
             :srcset="thumbSrcset(gallery.cover_url, [480, 768, 1200])"
             sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 330px"
             :alt="gallery.title"
             loading="lazy"
-            class="aspect-[3/2] w-full object-cover transition-transform duration-300 group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:transform-none"
+            wrapper-class="aspect-[3/2] w-full"
+            img-class="h-full w-full object-cover group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:transform-none"
             @error="onCoverError(gallery.cover_url!)"
-          >
+          />
           <!-- 未设置封面时用渐变底 + 标题首字占位，保持网格高度一致 -->
           <div
             v-else

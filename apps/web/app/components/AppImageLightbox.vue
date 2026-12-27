@@ -55,6 +55,13 @@ const settling = ref(false)
 const containerRef = ref<HTMLDivElement | null>(null)
 const dialogRef = ref<HTMLDivElement | null>(null)
 const closeBtnRef = ref<HTMLButtonElement | null>(null)
+const fullImgRef = ref<HTMLImageElement | null>(null)
+const fullLoaded = ref(false)
+const fullFailed = ref(false)
+const showSpinner = ref(false)
+const retrySeed = ref(0)
+let spinnerTimer: ReturnType<typeof setTimeout> | null = null
+let loadToken = 0
 let lastActiveElement: HTMLElement | null = null
 
 // 手势状态机：idle →（单指）undecided → swipe / close-swipe / pan / locked
@@ -83,6 +90,74 @@ let lastTapY = 0
 const current = computed(() => slides.value[props.index])
 const scalePercent = computed(() => Math.round(scale.value * 100))
 const caption = computed(() => current.value?.caption ?? '')
+// 图库大图优先展示已缓存的 768px 缩略图做虚化垫底，原图解码完成后平滑交叉淡入
+const previewThumbUrl = computed(() => {
+  const url = current.value?.url
+  if (!url) return ''
+  const thumb = thumbUrl(url, 768)
+  return thumb && thumb !== url ? thumb : ''
+})
+const currentSrc = computed(() => {
+  const url = current.value?.url ?? ''
+  if (!url || retrySeed.value === 0) return url
+  return `${url}${url.includes('?') ? '&' : '?'}_retry=${retrySeed.value}`
+})
+
+function clearSpinnerTimer() {
+  if (spinnerTimer !== null) {
+    clearTimeout(spinnerTimer)
+    spinnerTimer = null
+  }
+  showSpinner.value = false
+}
+
+function beginFullLoad() {
+  loadToken += 1
+  fullLoaded.value = false
+  fullFailed.value = false
+  clearSpinnerTimer()
+  const token = loadToken
+  spinnerTimer = setTimeout(() => {
+    if (token === loadToken && !fullLoaded.value && !fullFailed.value) {
+      showSpinner.value = true
+    }
+  }, 180)
+  nextTick(() => {
+    const el = fullImgRef.value
+    if (el && el.complete && el.naturalWidth > 0) {
+      void finishFullLoad(token)
+    }
+  })
+}
+
+async function finishFullLoad(token: number) {
+  const el = fullImgRef.value
+  if (el && typeof el.decode === 'function') {
+    try {
+      await el.decode()
+    }
+    catch {
+      // 忽略解码中断/SVG 异常，直接显示
+    }
+  }
+  if (token !== loadToken) return
+  clearSpinnerTimer()
+  fullLoaded.value = true
+}
+
+function onFullLoad() {
+  void finishFullLoad(loadToken)
+}
+
+function onFullError() {
+  clearSpinnerTimer()
+  fullFailed.value = true
+}
+
+function retryLoad() {
+  retrySeed.value += 1
+  beginFullLoad()
+}
 
 /** 统一后的播放列表：图库条目取 url/alt，caption 拼 alt · location；通用图片原样使用 */
 const slides = computed<LightboxImage[]>(() => {
@@ -417,7 +492,11 @@ function preloadNeighbors(centerIndex: number) {
 // 切换图片时恢复默认视图，避免上一张的缩放/位移带到下一张，并预加载相邻图片
 watch(() => props.index, (nextIndex) => {
   resetView()
-  if (props.open) preloadNeighbors(nextIndex)
+  retrySeed.value = 0
+  if (props.open) {
+    beginFullLoad()
+    preloadNeighbors(nextIndex)
+  }
 })
 
 // 灯箱打开时锁定页面滚动、移入焦点并在关闭后归还焦点；immediate 覆盖懒加载后首次即为打开状态的场景
@@ -425,12 +504,15 @@ watch(() => props.open, async (open) => {
   if (!import.meta.client) return
   document.body.style.overflow = open ? 'hidden' : ''
   if (open) {
+    retrySeed.value = 0
+    beginFullLoad()
     preloadNeighbors(props.index)
     lastActiveElement = document.activeElement instanceof HTMLElement ? document.activeElement : null
     await nextTick()
     closeBtnRef.value?.focus()
   }
   else {
+    clearSpinnerTimer()
     resetGesture()
     lastActiveElement?.focus()
     lastActiveElement = null
@@ -442,6 +524,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearSpinnerTimer()
   window.removeEventListener('keydown', handleKeyDown)
   document.body.style.overflow = ''
 })
@@ -476,7 +559,7 @@ onBeforeUnmount(() => {
              touch-none 关闭浏览器原生触摸滚动/缩放，手势全由 Pointer Events 处理 -->
         <div
           ref="containerRef"
-          class="h-full w-full touch-none overflow-hidden"
+          class="relative h-full w-full touch-none overflow-hidden"
           :class="isDragging ? 'cursor-grabbing' : 'cursor-grab'"
           @wheel.prevent="handleWheel"
           @pointerdown="handlePointerDown"
@@ -484,17 +567,64 @@ onBeforeUnmount(() => {
           @pointerup="handlePointerEnd"
           @pointercancel="handlePointerEnd"
         >
+          <!-- 缩略图垫底：打开瞬间立即可见，原图就绪后淡出，避免大黑屏卡顿 -->
           <img
-            :src="current.url"
+            v-if="previewThumbUrl && !fullFailed"
+            :src="previewThumbUrl"
+            alt=""
+            aria-hidden="true"
+            :style="{
+              transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`,
+              transformOrigin: 'center center',
+            }"
+            class="lightbox-thumb pointer-events-none absolute inset-0 mx-auto h-full w-full select-none object-contain"
+            :class="{ 'is-settling': settling, 'is-hidden': fullLoaded }"
+            draggable="false"
+          >
+
+          <img
+            v-if="!fullFailed"
+            ref="fullImgRef"
+            :key="currentSrc"
+            :src="currentSrc"
             :alt="current.alt || ''"
             :style="{
               transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`,
               transformOrigin: 'center center',
             }"
-            class="lightbox-img pointer-events-none mx-auto h-full w-full select-none object-contain"
-            :class="{ 'is-settling': settling }"
+            class="lightbox-img pointer-events-none relative mx-auto h-full w-full select-none object-contain"
+            :class="{ 'is-settling': settling, 'is-loaded': fullLoaded }"
             draggable="false"
+            @load="onFullLoad"
+            @error="onFullError"
           >
+
+          <!-- 原图加载指示器：仅在超过 180ms 未就绪时出现，缓存命中不闪烁 -->
+          <Transition name="lightbox">
+            <div
+              v-if="showSpinner && !fullLoaded && !fullFailed"
+              class="pointer-events-none absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full bg-black/65 px-3.5 py-2 text-xs text-white/85 backdrop-blur-md ring-1 ring-white/15"
+              role="status"
+            >
+              <span class="size-3.5 animate-spin rounded-full border-2 border-white/30 border-t-white" aria-hidden="true" />
+              <span>原图加载中…</span>
+            </div>
+          </Transition>
+
+          <div
+            v-if="fullFailed"
+            class="absolute left-1/2 top-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-3 rounded-2xl bg-black/75 px-6 py-5 text-center text-white/85 backdrop-blur-md ring-1 ring-white/15"
+          >
+            <span class="text-sm">原图加载失败</span>
+            <button
+              type="button"
+              class="rounded-full bg-white/15 px-4 py-1.5 text-xs font-medium text-white transition-colors hover:bg-white/25"
+              @pointerdown.stop
+              @click.stop="retryLoad"
+            >
+              重试加载
+            </button>
+          </div>
         </div>
 
         <!-- 左右切换（多图时显示） -->
@@ -573,23 +703,50 @@ onBeforeUnmount(() => {
 <style scoped>
 .lightbox-enter-active,
 .lightbox-leave-active {
-  transition: opacity 0.2s ease;
+  transition: opacity 0.22s ease;
 }
 .lightbox-enter-from,
 .lightbox-leave-to {
   opacity: 0;
 }
 
+.lightbox-thumb {
+  opacity: 1;
+  filter: blur(8px);
+  transition: opacity 0.35s ease;
+}
+
+.lightbox-thumb.is-hidden {
+  opacity: 0;
+}
+
+.lightbox-img {
+  opacity: 0;
+  transition: opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.lightbox-img.is-loaded {
+  opacity: 1;
+}
+
 /* 手势松手后的回弹/切换/双击缩放过渡；跟手阶段（无 is-settling）不加 transition，避免拖拽滞后 */
-.lightbox-img.is-settling {
-  transition: transform 0.18s ease;
+.lightbox-img.is-settling,
+.lightbox-thumb.is-settling {
+  transition: transform 0.18s ease, opacity 0.32s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .lightbox-enter-active,
   .lightbox-leave-active,
-  .lightbox-img.is-settling {
+  .lightbox-img,
+  .lightbox-thumb,
+  .lightbox-img.is-settling,
+  .lightbox-thumb.is-settling {
     transition: none;
+  }
+
+  .lightbox-thumb {
+    filter: none;
   }
 }
 </style>

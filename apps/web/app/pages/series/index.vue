@@ -54,16 +54,17 @@ useCanonical('/series')
       class="group flex flex-col overflow-hidden rounded-xl border border-border/80 bg-card no-underline shadow-xs transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
     >
       <div class="overflow-hidden">
-        <img
+        <SmoothImage
           v-if="item.cover_url && !failedCovers.has(item.cover_url)"
           :src="thumbUrl(item.cover_url, 640)"
           :srcset="thumbSrcset(item.cover_url, [480, 768, 1200])"
           sizes="(max-width: 639px) 100vw, 50vw"
           :alt="item.title"
           loading="lazy"
-          class="aspect-[16/7] w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
+          wrapper-class="aspect-[16/7] w-full"
+          img-class="h-full w-full object-cover group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
           @error="onCoverError(item.cover_url!)"
-        >
+        />
         <div
           v-else
           class="grid aspect-[16/7] w-full place-items-center bg-gradient-to-br from-neutral-700 via-neutral-800 to-neutral-900 text-2xl font-semibold text-white/75"

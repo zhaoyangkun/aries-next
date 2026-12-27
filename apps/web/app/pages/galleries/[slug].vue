@@ -13,8 +13,19 @@ const lightboxOpen = ref(false)
 const lightboxIndex = ref(0)
 
 const failedUrls = ref(new Set<string>())
+const loadedUrls = ref(new Set<string>())
 function onImgError(url: string) {
   failedUrls.value = new Set([...failedUrls.value, url])
+}
+function onImgLoad(url: string) {
+  loadedUrls.value = new Set([...loadedUrls.value, url])
+}
+
+function itemAspectStyle(item: { width?: number | null, height?: number | null }) {
+  if (item.width && item.height && item.width > 0 && item.height > 0) {
+    return { aspectRatio: `${item.width} / ${item.height}` }
+  }
+  return undefined
 }
 
 function openLightbox(index: number) {
@@ -76,14 +87,21 @@ useHead(
 
   <!-- CSS columns 瀑布流：按自然高度排列，不引布局依赖；点击开灯箱预览 -->
   <div v-else class="mt-10 columns-1 gap-4 sm:columns-2 lg:columns-3">
-    <figure v-for="(item, index) in gallery.items" :key="index" class="mb-4 break-inside-avoid">
+    <figure
+      v-for="(item, index) in gallery.items"
+      :key="item.url || index"
+      class="gallery-masonry-item mb-4 break-inside-avoid"
+      :style="{ animationDelay: `${Math.min(index, 12) * 35}ms` }"
+    >
       <button
         type="button"
-        class="group relative block w-full cursor-zoom-in overflow-hidden rounded-xl border-0 bg-muted p-0 shadow-xs ring-1 ring-border/70 transition-shadow hover:shadow-md"
+        class="group relative block w-full cursor-zoom-in overflow-hidden rounded-xl border-0 bg-muted p-0 shadow-xs ring-1 ring-border/70 transition-[box-shadow,transform] duration-300 hover:-translate-y-0.5 hover:shadow-lg motion-reduce:transition-none motion-reduce:transform-none"
+        :class="{ 'min-h-[180px]': !item.width && !item.height && !loadedUrls.has(item.url) && !failedUrls.has(item.url) }"
+        :style="itemAspectStyle(item)"
         :aria-label="`预览图片：${item.alt || gallery.title}`"
         @click="openLightbox(index)"
       >
-        <img
+        <SmoothImage
           v-if="!failedUrls.has(item.url)"
           :src="thumbUrl(item.url, 768)"
           :srcset="thumbSrcset(item.url, [480, 768, 1200])"
@@ -92,16 +110,19 @@ useHead(
           :width="item.width ?? undefined"
           :height="item.height ?? undefined"
           loading="lazy"
-          class="block w-full transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
+          :reveal-delay-ms="Math.min(index, 8) * 35"
+          :wrapper-class="item.width && item.height ? 'h-full w-full' : (loadedUrls.has(item.url) ? 'w-full' : 'min-h-[180px] w-full')"
+          img-class="block w-full h-full object-cover group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
+          @load="onImgLoad(item.url)"
           @error="onImgError(item.url)"
-        >
+        />
         <span
           v-else
           class="grid aspect-[4/3] w-full place-items-center bg-muted text-xs text-muted-foreground"
         >图片加载失败</span>
         <span
-          v-if="!failedUrls.has(item.url)"
-          class="pointer-events-none absolute right-2.5 bottom-2.5 grid size-8 place-items-center rounded-full bg-black/55 text-white opacity-85 backdrop-blur-sm transition-opacity duration-200 sm:opacity-0 sm:group-hover:opacity-100"
+          v-if="!failedUrls.has(item.url) && loadedUrls.has(item.url)"
+          class="pointer-events-none absolute right-2.5 bottom-2.5 grid size-8 place-items-center rounded-full bg-black/55 text-white opacity-85 backdrop-blur-sm transition-[opacity,transform] duration-200 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100"
           aria-hidden="true"
         >
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -129,3 +150,26 @@ useHead(
     :items="gallery.items"
   />
 </template>
+
+<style scoped>
+.gallery-masonry-item {
+  animation: gallery-card-rise 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes gallery-card-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gallery-masonry-item {
+    animation: none;
+  }
+}
+</style>

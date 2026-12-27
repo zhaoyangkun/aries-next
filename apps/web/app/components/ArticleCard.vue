@@ -146,18 +146,19 @@ const {
     >
       <!-- 列表展示面小（桌面 w-52）：本地托管图片走 ?w= 按需缩略图 + srcset 响应式，
            外部地址与内置默认图用原图；view-transition-name 与详情页封面配对，实现共享元素过渡 -->
-      <img
+      <SmoothImage
         :src="thumbUrl(resolvedCoverUrl, 480)"
         :srcset="thumbSrcset(resolvedCoverUrl, [480, 768, 1200])"
         sizes="(max-width: 639px) 100vw, 208px"
         :alt="article.title"
         :width="isOwnCover ? (article.cover_width ?? undefined) : (isBuiltinDefault ? 1200 : undefined)"
         :height="isOwnCover ? (article.cover_height ?? undefined) : (isBuiltinDefault ? 800 : undefined)"
-        :style="{ viewTransitionName: `cover-${article.id}` }"
+        wrapper-class="aspect-[3/2] w-full"
+        :img-style="{ viewTransitionName: `cover-${article.id}` }"
         loading="lazy"
         decoding="async"
         @error="onCoverError"
-      >
+      />
     </NuxtLink>
     <!-- 全部候选封面（含内置默认图）均加载失败时的最终兜底，保持列表行高稳定 -->
     <div

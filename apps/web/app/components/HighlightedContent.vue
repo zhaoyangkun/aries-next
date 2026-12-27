@@ -365,6 +365,24 @@ function bindImageZoom() {
     alt: img.alt || '',
   }))
   imgs.forEach((img, index) => {
+    // 为尚未完成解码的正文大图挂平滑渐入，已缓存图片保持直接可见避免闪烁
+    if (!img.dataset.fadeBound) {
+      img.dataset.fadeBound = '1'
+      if (!img.complete) {
+        img.classList.add('img-fade-ready', 'img-pending')
+        const reveal = () => {
+          const finish = () => img.classList.remove('img-pending')
+          if (typeof img.decode === 'function') {
+            img.decode().then(finish, finish)
+          }
+          else {
+            finish()
+          }
+        }
+        img.addEventListener('load', reveal, { once: true })
+        img.addEventListener('error', () => img.classList.remove('img-pending'), { once: true })
+      }
+    }
     if (img.dataset.zoomBound) return
     img.dataset.zoomBound = '1'
     img.addEventListener('click', () => {
