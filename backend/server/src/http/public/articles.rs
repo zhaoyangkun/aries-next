@@ -1,5 +1,6 @@
 //! 公开文章端点：列表、详情（密码解锁）、浏览计数、全文搜索与归档聚合。
 
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use aries_core::content::{ArchiveMonth, Article, ArticleNeighbors, PublicArticleQuery};
@@ -981,13 +982,40 @@ const CACHE_NO_STORE_PRIVATE: &str = "private, no-store";
 // AI 检索：相关文章与对话式搜索（features.smart_search 开关，默认关闭）
 // ============================================================
 
-/// 对话式搜索限流：同一客户端 5 次/分钟 + 50 次/天（内存滑动窗口）。
+/// 对话式搜索限流：同一客户端 5 次/分钟 + 50 次/天；全站总配额 300 次/天，最多 3 路并发。
 const ASK_RATE_LIMIT_PER_MINUTE: usize = 5;
 const ASK_RATE_WINDOW: Duration = Duration::from_secs(60);
 const ASK_RATE_LIMIT_PER_DAY: usize = 50;
+const ASK_GLOBAL_LIMIT_PER_DAY: usize = 300;
 const ASK_DAY_WINDOW: Duration = Duration::from_secs(24 * 60 * 60);
+const ASK_MAX_CONCURRENT_STREAMS: usize = 3;
+const ASK_CONCURRENCY_RETRY_AFTER: Duration = Duration::from_secs(2);
 const ASK_MAX_QUESTION_CHARS: usize = 300;
+const ASK_MAX_OUTPUT_TOKENS: u32 = 700;
 const ASK_CHUNK_LIMIT: usize = 8;
+const ASK_EMPTY_CONTEXT_REPLY: &str =
+    "站内暂时没有找到足够相关的内容来回答这个问题，你可以换个关键词试试，或前往搜索页检索。";
+
+/// 进程级并发信号量：限制同一时刻进行中的 AI 检索与 SSE 问答数量，防止多 IP 并发耗尽供应商配额。
+fn ask_concurrency_limiter() -> &'static Arc<tokio::sync::Semaphore> {
+    static LIMITER: OnceLock<Arc<tokio::sync::Semaphore>> = OnceLock::new();
+    LIMITER.get_or_init(|| Arc::new(tokio::sync::Semaphore::new(ASK_MAX_CONCURRENT_STREAMS)))
+}
+
+/// 判定检索结果是否为空，命中时短路直接返回提示而不调用 LLM。
+fn should_short_circuit_ask(context: &str, sources: &[AskSource]) -> bool {
+    context.trim().is_empty() || sources.is_empty()
+}
+
+/// 构造空检索短路时的 SSE 事件序列（保持 start → delta → sources → done 契约）。
+fn build_empty_ask_events(model: &str) -> Vec<axum::response::sse::Event> {
+    vec![
+        AskOut::Start.into_event(model),
+        AskOut::Delta(ASK_EMPTY_CONTEXT_REPLY.to_owned()).into_event(model),
+        AskOut::Sources(Vec::new()).into_event(model),
+        AskOut::Done.into_event(model),
+    ]
+}
 
 #[derive(Debug, Deserialize, utoipa::IntoParams)]
 struct RelatedParams {
@@ -1162,7 +1190,7 @@ impl AskOut {
     tag = "Public Articles",
     operation_id = "searchAsk",
     summary = "对话式站内搜索（AI 问答）",
-    description = "检索已发布文章内容块（配置 Embedding 时取向量近邻，否则降级为关键词搜索摘要），由 LLM 流式生成带引用序号的回答。SSE 事件序列：`start` → `delta` × N → `sources`（引用文章列表，`done` 之前）→ `usage` → `done`；失败以 `error` 事件终止。`features.smart_search` 未开启或 AI 未启用时返回 404 `AI_RETRIEVAL_DISABLED`；匿名限流 5 次/分钟 + 50 次/天（按客户端指纹）。",
+    description = "检索已发布文章内容块（配置 Embedding 时取向量近邻，否则降级为关键词搜索摘要），由 LLM 流式生成带引用序号的回答（单次输出上限 700 token；无相关内容时短路返回提示不调用 LLM）。SSE 事件序列：`start` → `delta` × N → `sources`（引用文章列表，`done` 之前）→ `usage` → `done`；失败以 `error` 事件终止。`features.smart_search` 未开启或 AI 未启用时返回 404 `AI_RETRIEVAL_DISABLED`；匿名限流 5 次/分钟 + 50 次/天（单 IP）、全站总配额 300 次/天且最多 3 路并发。",
     request_body(content = AskRequest, description = "用户问题"),
     responses(
         (status = 200, description = "SSE 流（`text/event-stream`）", content_type = "text/event-stream"),
@@ -1211,6 +1239,24 @@ async fn search_ask(
         Some(&ip),
     )
     .await?;
+
+    // 全站日配额放在 Captcha 通过之后，防止未过验证的脚本耗尽正常访客的共享配额。
+    let global_decision = state.rate_limiter.check(
+        "ai-ask:global:day",
+        ASK_GLOBAL_LIMIT_PER_DAY,
+        ASK_DAY_WINDOW,
+    );
+    if !global_decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(
+            global_decision.retry_after(),
+        ));
+    }
+
+    // 并发槽位在检索与 SSE 流结束（含断连）前一直持有，避免多 IP 并发打满后端与供应商配额。
+    let permit = ask_concurrency_limiter()
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::rate_limited_retry_after(ASK_CONCURRENCY_RETRY_AFTER))?;
 
     // 检索：配置 embedding 时取向量近邻内容块；未配置时降级为关键词搜索命中文章摘要。
     let (context, sources) = if settings.is_embedding_configured() {
@@ -1274,13 +1320,23 @@ async fn search_ask(
         (context, sources)
     };
 
-    let messages = aries_core::ai_prompts::search_ask_messages(&question, &context);
     let model = settings.model.clone().unwrap_or_default();
+    // 空检索短路：没有命中相关内容时直接返回提示，不调用 LLM 消耗 Token。
+    if should_short_circuit_ask(&context, &sources) {
+        drop(permit);
+        let events: Vec<Result<axum::response::sse::Event, std::convert::Infallible>> =
+            build_empty_ask_events(&model).into_iter().map(Ok).collect();
+        return Ok(
+            axum::response::sse::Sse::new(futures_util::stream::iter(events)).into_response(),
+        );
+    }
+
+    let messages = aries_core::ai_prompts::search_ask_messages(&question, &context);
     let (tx, mut rx) = tokio::sync::mpsc::channel::<
         Result<axum::response::sse::Event, std::convert::Infallible>,
     >(64);
     tokio::spawn(run_ask_stream(
-        state, settings, messages, sources, model, tx,
+        state, settings, messages, sources, model, tx, permit,
     ));
     Ok(
         axum::response::sse::Sse::new(futures_util::stream::poll_fn(move |cx| rx.poll_recv(cx)))
@@ -1289,6 +1345,7 @@ async fn search_ask(
 }
 
 /// 驱动 ask 流：start → delta 转发 → sources → usage/done → 落审计。
+/// 持有并发信号量 permit，任务结束或客户端断连丢弃任务时自动归还槽位。
 async fn run_ask_stream(
     state: AppState,
     settings: aries_core::ai::AiSettings,
@@ -1296,6 +1353,7 @@ async fn run_ask_stream(
     sources: Vec<AskSource>,
     model: String,
     sender: tokio::sync::mpsc::Sender<Result<axum::response::sse::Event, std::convert::Infallible>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
 ) {
     let started = std::time::Instant::now();
     let send = |event: AskOut| {
@@ -1316,6 +1374,7 @@ async fn run_ask_stream(
                 &settings,
                 aries_core::ai::AiChatRequest {
                     messages,
+                    max_tokens: Some(ASK_MAX_OUTPUT_TOKENS),
                     ..aries_core::ai::AiChatRequest::default()
                 },
                 inner_tx,
@@ -1744,5 +1803,42 @@ mod tests {
         assert_ne!(first, access_credential("secret-0123456789", 2, "hash-a"));
         assert_ne!(first, access_credential("secret-0123456789", 1, "hash-b"));
         assert_ne!(first, access_credential("other-secret", 1, "hash-a"));
+    }
+
+    #[test]
+    fn should_short_circuit_ask_on_empty_context_or_sources() {
+        let sample = vec![AskSource {
+            slug: "rust-notes".to_owned(),
+            title: "Rust Notes".to_owned(),
+        }];
+        assert!(should_short_circuit_ask("", &sample));
+        assert!(should_short_circuit_ask("   \n\t ", &sample));
+        assert!(should_short_circuit_ask("[1] some context", &[]));
+        assert!(!should_short_circuit_ask("[1] some context", &sample));
+    }
+
+    #[test]
+    fn ask_empty_events_follow_stream_contract() {
+        let events = build_empty_ask_events("gpt-4o-mini");
+        assert_eq!(events.len(), 4);
+        // 确认单次输出上限为有限正值，避免无上限烧 Token。
+        const { assert!(ASK_MAX_OUTPUT_TOKENS > 0 && ASK_MAX_OUTPUT_TOKENS <= 1024) };
+    }
+
+    #[test]
+    fn ask_concurrency_limiter_caps_and_releases_permits() {
+        let limiter = ask_concurrency_limiter().clone();
+        let mut permits = Vec::new();
+        for _ in 0..ASK_MAX_CONCURRENT_STREAMS {
+            permits.push(
+                limiter
+                    .clone()
+                    .try_acquire_owned()
+                    .expect("permit available"),
+            );
+        }
+        assert!(limiter.clone().try_acquire_owned().is_err());
+        drop(permits);
+        assert!(limiter.try_acquire_owned().is_ok());
     }
 }

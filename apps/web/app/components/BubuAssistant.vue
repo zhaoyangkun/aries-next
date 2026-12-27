@@ -46,8 +46,9 @@ const assistantSubtitle = computed(
   () => assistantConfig.value?.subtitle?.trim() || (aiReady.value ? 'AI 问答 + 站内快捷导航' : '站内快捷导航与文章检索'),
 )
 const askCaptchaRequired = computed(() => {
-  const scopes = siteState.value?.captcha?.scopes ?? []
-  return Boolean(siteState.value?.captcha && scopes.some(scope => scope === 'search' || scope === 'ask'))
+  const c = siteState.value?.captcha
+  if (!c || c.provider === 'none' || !Array.isArray(c.scopes)) return false
+  return c.scopes.includes('search_ask')
 })
 
 // 与 AppToolbar 的出现阈值（300px）保持一致，避免两个圆形按钮重叠
