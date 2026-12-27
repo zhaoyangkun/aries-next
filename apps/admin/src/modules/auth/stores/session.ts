@@ -10,6 +10,10 @@ import {
 
 type SessionStatus = 'unknown' | 'loading' | 'authenticated' | 'anonymous' | 'unavailable'
 
+export type LoginResult =
+  | { requiresTotp: false }
+  | { requiresTotp: true; challengeToken: string; challengeExpiresAt: string }
+
 export const useSessionStore = defineStore('session', () => {
   const user = ref<AuthUser | null>(null)
   const status = ref<SessionStatus>('unknown')
@@ -37,9 +41,29 @@ export const useSessionStore = defineStore('session', () => {
     return isAuthenticated.value
   }
 
-  async function login(loginName: string, password: string) {
+  async function login(loginName: string, password: string): Promise<LoginResult> {
     error.value = ''
     const response = await authApi.login({ login: loginName, password })
+    if (response.requires_totp && response.challenge_token) {
+      return {
+        requiresTotp: true,
+        challengeToken: response.challenge_token,
+        challengeExpiresAt: response.challenge_expires_at ?? '',
+      }
+    }
+    if (response.user) {
+      user.value = response.user
+      status.value = 'authenticated'
+    }
+    return { requiresTotp: false }
+  }
+
+  async function verifyTotpLogin(challengeToken: string, code: string) {
+    error.value = ''
+    const response = await authApi.verifyTotpLogin({
+      challenge_token: challengeToken,
+      code,
+    })
     user.value = response.user
     status.value = 'authenticated'
   }
@@ -79,6 +103,7 @@ export const useSessionStore = defineStore('session', () => {
     hasPermission,
     restore,
     login,
+    verifyTotpLogin,
     bootstrap,
     logout,
     reset,

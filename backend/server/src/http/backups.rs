@@ -1,7 +1,7 @@
-//! Owner 专属整站备份入口。
+//! Owner 专属整站备份入口：创建、查询、下载、删除、手动同步到 S3 与 S3 连通性测试。
 use aries_core::{
     auth::{AuditEvent, Permission, Role},
-    backups::{BackupStatus, SiteBackup},
+    backups::{BackupStatus, BackupTrigger, SiteBackup},
     jobs::{JobKind, NewBackgroundJob},
 };
 use axum::{
@@ -10,7 +10,7 @@ use axum::{
     extract::{Path, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -23,19 +23,27 @@ use crate::state::AppState;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/backups", get(list_backups).post(create_backup))
+        .route("/backups/s3/test", post(test_backup_s3))
         .route("/backups/{id}", axum::routing::delete(delete_backup))
         .route("/backups/{id}/download", get(download_backup))
+        .route("/backups/{id}/sync", post(sync_backup))
 }
 
 #[derive(Debug, Serialize, utoipa::ToSchema)]
 struct BackupResponse {
     id: i64,
     status: String,
+    trigger_source: String,
     file_name: String,
     size_bytes: i64,
     sha256: String,
     table_count: i32,
     media_count: i32,
+    remote_status: String,
+    remote_key: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    remote_synced_at: Option<OffsetDateTime>,
+    remote_error: Option<String>,
     error: Option<String>,
     #[serde(with = "time::serde::rfc3339")]
     started_at: OffsetDateTime,
@@ -45,16 +53,26 @@ struct BackupResponse {
     created_at: OffsetDateTime,
 }
 
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct BackupTestResponse {
+    message: &'static str,
+}
+
 impl From<SiteBackup> for BackupResponse {
     fn from(backup: SiteBackup) -> Self {
         Self {
             id: backup.id,
             status: backup.status.as_str().to_owned(),
+            trigger_source: backup.trigger_source.as_str().to_owned(),
             file_name: backup.file_name,
             size_bytes: backup.size_bytes,
             sha256: backup.sha256,
             table_count: backup.table_count,
             media_count: backup.media_count,
+            remote_status: backup.remote_status.as_str().to_owned(),
+            remote_key: backup.remote_key,
+            remote_synced_at: backup.remote_synced_at,
+            remote_error: backup.remote_error,
             error: backup.error,
             started_at: backup.started_at,
             completed_at: backup.completed_at,
@@ -63,7 +81,9 @@ impl From<SiteBackup> for BackupResponse {
     }
 }
 
-fn require_owner(current: &CurrentUser) -> Result<(), ApiError> {
+/// 备份管理仅允许 Owner 的浏览器 Session 调用（防止泄露的 PAT 下载/删除整站归档）。
+fn require_owner_session(current: &CurrentUser) -> Result<(), ApiError> {
+    current.require_session()?;
     current.require(Permission::ManageSettings)?;
     if current.user.role != Role::Owner {
         return Err(ApiError::forbidden(
@@ -82,7 +102,7 @@ async fn list_backups(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> Result<Json<Vec<BackupResponse>>, ApiError> {
-    require_owner(&current)?;
+    require_owner_session(&current)?;
     Ok(Json(
         state
             .backups
@@ -102,8 +122,11 @@ async fn create_backup(
     State(state): State<AppState>,
     current: CurrentUser,
 ) -> Result<Response, ApiError> {
-    require_owner(&current)?;
-    let backup = state.backups.create(current.user.id).await?;
+    require_owner_session(&current)?;
+    let backup = state
+        .backups
+        .create(Some(current.user.id), BackupTrigger::Manual)
+        .await?;
     if let Err(error) = state
         .jobs
         .enqueue(NewBackgroundJob::new(
@@ -131,7 +154,7 @@ async fn download_backup(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<Response, ApiError> {
-    require_owner(&current)?;
+    require_owner_session(&current)?;
     let backup = state
         .backups
         .find(id)
@@ -168,7 +191,103 @@ async fn download_backup(
         .into_response())
 }
 
-/// 删除 Ready/Failed 备份；仅 Owner 可用，Running 不可删除。
+/// 手动同步（或重试同步）指定 Ready 备份到 S3 异地存储。
+#[utoipa::path(post, path = "/api/admin/backups/{id}/sync", tag = "Admin Backups",
+    operation_id = "syncSiteBackup", summary = "同步整站备份到 S3", security(("cookieAuth" = [])),
+    params(("id" = i64, Path)),
+    responses(
+        (status = 200, body = BackupResponse),
+        (status = 400, body = crate::openapi::ErrorResponse),
+        (status = 404, body = crate::openapi::ErrorResponse),
+        (status = 502, body = crate::openapi::ErrorResponse),
+    ))]
+async fn sync_backup(
+    State(state): State<AppState>,
+    current: CurrentUser,
+    Path(id): Path<i64>,
+) -> Result<Json<BackupResponse>, ApiError> {
+    require_owner_session(&current)?;
+    let backup = state
+        .backups
+        .find(id)
+        .await?
+        .ok_or(aries_core::backups::BackupError::NotFound)?;
+    if backup.status != BackupStatus::Ready {
+        return Err(ApiError::bad_request(
+            "BACKUP_NOT_READY",
+            "Only ready backups can be synced to remote storage",
+        ));
+    }
+    let settings = crate::backup::load_backup_settings(&state).await;
+    if !settings.s3_enabled || settings.s3_target().is_none() {
+        return Err(ApiError::bad_request(
+            "BACKUP_S3_NOT_CONFIGURED",
+            "S3 offsite backup sync is not enabled or configured",
+        ));
+    }
+    crate::backup::sync_backup_to_remote(&state, backup.id, &backup.file_name)
+        .await
+        .map_err(|_| {
+            ApiError::bad_gateway(
+                "BACKUP_S3_SYNC_FAILED",
+                "Failed to sync backup to S3 storage",
+            )
+        })?;
+    write_audit(&state, &current, "backup.remote_synced", id).await?;
+    let updated = state
+        .backups
+        .find(id)
+        .await?
+        .ok_or(aries_core::backups::BackupError::NotFound)?;
+    Ok(Json(BackupResponse::from(updated)))
+}
+
+/// 测试当前已保存的 S3 异地备份连接（不写入测试对象）。
+#[utoipa::path(post, path = "/api/admin/backups/s3/test", tag = "Admin Backups",
+    operation_id = "testBackupS3Connection", summary = "测试备份 S3 连通性", security(("cookieAuth" = [])),
+    responses(
+        (status = 200, body = BackupTestResponse),
+        (status = 400, body = crate::openapi::ErrorResponse),
+        (status = 502, body = crate::openapi::ErrorResponse),
+    ))]
+async fn test_backup_s3(
+    State(state): State<AppState>,
+    current: CurrentUser,
+) -> Result<Json<BackupTestResponse>, ApiError> {
+    require_owner_session(&current)?;
+    let settings = crate::backup::load_backup_settings(&state).await;
+    let target = settings.s3_target().ok_or_else(|| {
+        ApiError::bad_request(
+            "BACKUP_S3_NOT_CONFIGURED",
+            "S3 offsite backup configuration is incomplete",
+        )
+    })?;
+    state
+        .backup_remote
+        .test_connection(&target)
+        .await
+        .map_err(|_| {
+            ApiError::bad_gateway(
+                "BACKUP_S3_TEST_FAILED",
+                "Failed to connect to S3 backup bucket",
+            )
+        })?;
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(current.user.id),
+            action: "backup.s3_tested".to_owned(),
+            target_type: "setting_group".to_owned(),
+            target_id: Some("backup".to_owned()),
+            metadata: serde_json::json!({}),
+        })
+        .await?;
+    Ok(Json(BackupTestResponse {
+        message: "S3 connection succeeded",
+    }))
+}
+
+/// 删除 Ready/Failed 备份；仅 Owner 可用，Running 不可删除；若存在远端副本则尽力清理。
 #[utoipa::path(delete, path = "/api/admin/backups/{id}", tag = "Admin Backups",
     operation_id = "deleteSiteBackup", summary = "删除整站备份", security(("cookieAuth" = [])),
     params(("id" = i64, Path)), responses((status = 204), (status = 404, body = crate::openapi::ErrorResponse)))]
@@ -177,13 +296,21 @@ async fn delete_backup(
     current: CurrentUser,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    require_owner(&current)?;
+    require_owner_session(&current)?;
     let backup = state.backups.delete(id).await?;
     if let Err(error) =
         tokio::fs::remove_file(state.config.backup_dir.join(&backup.file_name)).await
         && error.kind() != std::io::ErrorKind::NotFound
     {
         tracing::warn!(backup_id = id, error = %error, "backup metadata deleted but file removal failed");
+    }
+    if let Some(remote_key) = backup.remote_key.as_deref() {
+        let settings = crate::backup::load_backup_settings(&state).await;
+        if let Some(target) = settings.s3_target()
+            && let Err(error) = state.backup_remote.delete_object(&target, remote_key).await
+        {
+            tracing::warn!(backup_id = id, error = %error, "backup metadata deleted but remote S3 removal failed");
+        }
     }
     write_audit(&state, &current, "backup.deleted", id).await?;
     Ok(StatusCode::NO_CONTENT)

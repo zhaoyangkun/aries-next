@@ -144,6 +144,7 @@ async fn update_password(
     current: CurrentUser,
     Json(request): Json<UpdatePasswordRequest>,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
+    current.require_session()?;
     current.require(Permission::ManageProfile)?;
     validate_password(&request.new_password)?;
     // 重取凭据并确认仍是当前且 Active 的用户（收窄 Session 过期窗口内的状态变更）。

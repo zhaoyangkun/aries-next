@@ -35,12 +35,17 @@ pub mod site_settings;
 pub mod subscriptions;
 pub mod system;
 pub mod taxonomy;
+pub mod tokens;
+pub mod totp;
 pub mod webhooks;
 
 use axum::{
     Router,
     extract::{Request, State},
-    http::{Method, StatusCode, header::ORIGIN},
+    http::{
+        Method, StatusCode,
+        header::{AUTHORIZATION, ORIGIN},
+    },
     middleware::{self, Next},
     response::Response,
 };
@@ -89,6 +94,8 @@ pub fn admin_router(state: AppState) -> Router<AppState> {
         .merge(email::router())
         .merge(logs::router())
         .merge(system::router())
+        .merge(tokens::router())
+        .merge(totp::router())
         .merge(series::router())
         .merge(analytics::router())
         .merge(webhooks::router())
@@ -117,6 +124,25 @@ async fn enforce_origin(
         .headers()
         .get(ORIGIN)
         .and_then(|value| value.to_str().ok());
+    let has_bearer_auth = request
+        .headers()
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.starts_with("Bearer "));
+
+    // 非浏览器 Bearer PAT 客户端（如 Obsidian/PicGo/CLI）通常不携带 Origin；
+    // 仅在缺失 Origin 且携带 Bearer Token 时放行，浏览器带 Origin 的请求仍须精确匹配白名单。
+    if origin.is_none() && has_bearer_auth {
+        let response = next.run(request).await;
+        if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+            return Err(ApiError::bad_request(
+                "METHOD_NOT_ALLOWED",
+                "Method is not allowed",
+            ));
+        }
+        return Ok(response);
+    }
+
     if !origin.is_some_and(|origin| {
         state
             .config

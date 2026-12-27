@@ -1,10 +1,15 @@
 //! 整站逻辑备份：一致性数据库导出、媒体复制、Manifest 与原子 ZIP 归档。
 use std::{io::Read, path::Path};
 
-use aries_core::{backups::BackupCompletion, jobs::BackgroundJob};
+use aries_core::{
+    backups::{BackupCompletion, BackupError, BackupRemoteStatus, BackupStatus, BackupTrigger},
+    jobs::{BackgroundJob, JobKind, NewBackgroundJob},
+    settings::{BackupSettings, SettingGroup},
+};
 use include_dir::{Dir, include_dir};
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
+use time::{Duration, OffsetDateTime};
 
 use crate::state::AppState;
 
@@ -30,6 +35,173 @@ struct FileManifest {
     sha256: String,
 }
 
+/// 读取备份设置分组；缺失或损坏时回退安全默认值（关闭定时与 S3）。
+pub async fn load_backup_settings(state: &AppState) -> BackupSettings {
+    match state.settings.get_group(SettingGroup::Backup).await {
+        Ok(record) => serde_json::from_value(record.payload).unwrap_or_default(),
+        Err(error) => {
+            tracing::debug!(error = %error, "backup settings unavailable; using defaults");
+            BackupSettings::default()
+        }
+    }
+}
+
+/// 纯函数调度判定：判断当前时刻是否应触发一次定时备份。
+///
+/// - 间隔 `< 24h`：距离上次定时备份 ≥ `interval`（或从未运行过）即触发。
+/// - 间隔 `≥ 24h`：在目标 UTC 小时触发且距离上次 ≥ `interval - 1h`（避免同一小时重复）；
+///   若错过目标窗口导致距上次 ≥ `interval + 1h`，自动补跑一次。
+pub fn is_scheduled_backup_due(
+    settings: &BackupSettings,
+    last_scheduled: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> bool {
+    if !settings.schedule_enabled {
+        return false;
+    }
+    let interval = i64::from(settings.schedule_interval_hours.max(1));
+    if interval < 24 {
+        return last_scheduled.is_none_or(|last| now - last >= Duration::hours(interval));
+    }
+    let Some(last) = last_scheduled else {
+        return now.hour() == settings.schedule_hour_utc;
+    };
+    let elapsed = now - last;
+    (elapsed >= Duration::hours(interval - 1) && now.hour() == settings.schedule_hour_utc)
+        || elapsed >= Duration::hours(interval + 1)
+}
+
+/// 检查并在到期时创建定时备份任务（由 Worker 周期调用）。
+pub async fn trigger_scheduled_backup_if_due(state: &AppState) {
+    let settings = load_backup_settings(state).await;
+    if !settings.schedule_enabled {
+        return;
+    }
+    let now = OffsetDateTime::now_utc();
+    let last = match state.backups.last_scheduled_started_at().await {
+        Ok(last) => last,
+        Err(error) => {
+            tracing::error!(error = %error, "failed to read last scheduled backup timestamp");
+            return;
+        }
+    };
+    if !is_scheduled_backup_due(&settings, last, now) {
+        return;
+    }
+    match state.backups.create(None, BackupTrigger::Scheduled).await {
+        Ok(backup) => {
+            if let Err(error) = state
+                .jobs
+                .enqueue(NewBackgroundJob::new(
+                    JobKind::SiteBackup,
+                    serde_json::json!({ "backup_id": backup.id }),
+                ))
+                .await
+            {
+                let _ = state
+                    .backups
+                    .fail(backup.id, "Failed to enqueue scheduled backup job")
+                    .await;
+                tracing::error!(backup_id = backup.id, error = %error, "failed to enqueue scheduled backup");
+                return;
+            }
+            let _ = state
+                .auth
+                .write_audit(aries_core::auth::AuditEvent {
+                    actor_user_id: None,
+                    action: "backup.scheduled_created".to_owned(),
+                    target_type: "site_backup".to_owned(),
+                    target_id: Some(backup.id.to_string()),
+                    metadata: serde_json::json!({ "interval_hours": settings.schedule_interval_hours }),
+                })
+                .await;
+            tracing::info!(backup_id = backup.id, "scheduled site backup enqueued");
+        }
+        Err(BackupError::AlreadyRunning) => {
+            tracing::info!("scheduled site backup skipped: another backup is running");
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "failed to create scheduled site backup record");
+        }
+    }
+}
+
+/// 将指定本地 Ready 备份同步至配置的 S3 远端存储；失败时记录错误并触发告警 Webhook。
+pub async fn sync_backup_to_remote(
+    state: &AppState,
+    backup_id: i64,
+    file_name: &str,
+) -> Result<String, String> {
+    let settings = load_backup_settings(state).await;
+    if !settings.s3_enabled {
+        return Err("S3 offsite backup sync is disabled".to_owned());
+    }
+    let Some(target) = settings.s3_target() else {
+        let msg = "S3 offsite backup configuration is incomplete".to_owned();
+        let _ = state
+            .backups
+            .update_remote_sync(backup_id, BackupRemoteStatus::Failed, None, Some(&msg))
+            .await;
+        return Err(msg);
+    };
+    let remote_key = settings.remote_key_for(file_name);
+    let local_path = state.config.backup_dir.join(file_name);
+    state
+        .backups
+        .update_remote_sync(
+            backup_id,
+            BackupRemoteStatus::Pending,
+            Some(&remote_key),
+            None,
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    match state
+        .backup_remote
+        .upload_file(&target, &remote_key, &local_path)
+        .await
+    {
+        Ok(()) => {
+            state
+                .backups
+                .update_remote_sync(
+                    backup_id,
+                    BackupRemoteStatus::Synced,
+                    Some(&remote_key),
+                    None,
+                )
+                .await
+                .map_err(|error| error.to_string())?;
+            tracing::info!(backup_id, remote_key = %remote_key, "site backup synced to S3");
+            Ok(remote_key)
+        }
+        Err(error) => {
+            let msg = error.to_string();
+            let _ = state
+                .backups
+                .update_remote_sync(
+                    backup_id,
+                    BackupRemoteStatus::Failed,
+                    Some(&remote_key),
+                    Some(&msg),
+                )
+                .await;
+            crate::http::webhooks::enqueue_event(
+                state,
+                "backup.remote_sync_failed",
+                serde_json::json!({
+                    "title": "整站备份 S3 同步失败",
+                    "summary": format!("备份 #{backup_id}（{file_name}）同步到远端失败"),
+                    "backup_id": backup_id,
+                }),
+            )
+            .await;
+            tracing::error!(backup_id, error = %msg, "site backup S3 sync failed");
+            Err(msg)
+        }
+    }
+}
+
 /// 执行一个备份 Job；所有失败都清理临时文件并写 Failed 状态。
 pub async fn run_backup(state: &AppState, job: &BackgroundJob) -> Result<(), String> {
     let backup_id = job
@@ -53,7 +225,12 @@ pub async fn run_backup(state: &AppState, job: &BackgroundJob) -> Result<(), Str
                 .complete(backup_id, completion)
                 .await
                 .map_err(|error| error.to_string())?;
-            enforce_retention(state).await;
+            let settings = load_backup_settings(state).await;
+            // S3 远端同步失败不得回滚或污染本地 Ready 备份，可在管理端单独重试。
+            if settings.s3_enabled {
+                let _ = sync_backup_to_remote(state, backup_id, &backup.file_name).await;
+            }
+            enforce_retention(state, &settings).await;
             Ok(())
         }
         Err(error) => {
@@ -369,19 +546,59 @@ fn io_error(error: std::io::Error) -> String {
     error.to_string()
 }
 
-async fn enforce_retention(state: &AppState) {
+async fn enforce_retention(state: &AppState, settings: &BackupSettings) {
     let Ok(mut backups) = state.backups.list().await else {
         return;
     };
-    backups.retain(|backup| backup.status == aries_core::backups::BackupStatus::Ready);
-    for backup in backups
-        .into_iter()
-        .skip(state.config.backup_retention as usize)
-    {
+    backups.retain(|backup| backup.status == BackupStatus::Ready);
+    let local_keep = settings.retention_count.max(1) as usize;
+    let remote_keep = settings.s3_retention_count.max(1) as usize;
+    let target = settings.s3_target();
+
+    // 远端保留策略：仅保留最新的 s3_retention_count 份已同步远端对象。
+    if let Some(target) = target.as_ref() {
+        let mut synced_seen = 0_usize;
+        for backup in &backups {
+            if backup.remote_status == BackupRemoteStatus::Synced
+                && let Some(key) = backup.remote_key.as_deref()
+            {
+                synced_seen += 1;
+                if synced_seen > remote_keep {
+                    match state.backup_remote.delete_object(target, key).await {
+                        Ok(()) => {
+                            let _ = state
+                                .backups
+                                .update_remote_sync(backup.id, BackupRemoteStatus::None, None, None)
+                                .await;
+                        }
+                        Err(error) => {
+                            tracing::warn!(backup_id = backup.id, error = %error, "failed to prune remote backup object");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 本地保留策略：超过 local_keep 的旧备份清理本地文件与元数据；若远端对象已同步且也超出保留期则一并删远端。
+    for (index, backup) in backups.into_iter().enumerate() {
+        if index < local_keep {
+            continue;
+        }
         if state.backups.delete(backup.id).await.is_ok() {
-            let path = state.config.backup_dir.join(backup.file_name);
-            if let Err(error) = tokio::fs::remove_file(path).await {
+            let path = state.config.backup_dir.join(&backup.file_name);
+            if let Err(error) = tokio::fs::remove_file(path).await
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
                 tracing::warn!(backup_id = backup.id, error = %error, "failed to remove retained backup file");
+            }
+            if let Some(target) = target.as_ref()
+                && let Some(key) = backup.remote_key.as_deref()
+                && backup.remote_status == BackupRemoteStatus::Synced
+                && index >= remote_keep
+                && let Err(error) = state.backup_remote.delete_object(target, key).await
+            {
+                tracing::warn!(backup_id = backup.id, error = %error, "failed to remove remote backup object during local prune");
             }
         }
     }
@@ -390,6 +607,7 @@ async fn enforce_retention(state: &AppState) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::macros::datetime;
 
     #[test]
     fn identifiers_are_limited_to_simple_postgres_names() {
@@ -397,5 +615,61 @@ mod tests {
         assert!(validate_identifier("_sqlx_migrations").is_ok());
         assert!(validate_identifier("articles; DROP TABLE users").is_err());
         assert!(validate_identifier("").is_err());
+    }
+
+    #[test]
+    fn scheduled_backup_respects_enabled_flag_and_hourly_interval() {
+        let now = datetime!(2026-12-27 10:00 UTC);
+        let disabled = BackupSettings::default();
+        assert!(!is_scheduled_backup_due(&disabled, None, now));
+
+        let hourly = BackupSettings {
+            schedule_enabled: true,
+            schedule_interval_hours: 6,
+            ..BackupSettings::default()
+        };
+        assert!(is_scheduled_backup_due(&hourly, None, now));
+        assert!(!is_scheduled_backup_due(
+            &hourly,
+            Some(now - Duration::hours(5)),
+            now
+        ));
+        assert!(is_scheduled_backup_due(
+            &hourly,
+            Some(now - Duration::hours(6)),
+            now
+        ));
+    }
+
+    #[test]
+    fn scheduled_backup_daily_triggers_at_target_hour_and_catches_up() {
+        let daily = BackupSettings {
+            schedule_enabled: true,
+            schedule_interval_hours: 24,
+            schedule_hour_utc: 2,
+            ..BackupSettings::default()
+        };
+        let wrong_hour = datetime!(2026-12-27 05:00 UTC);
+        let target_hour = datetime!(2026-12-27 02:15 UTC);
+        assert!(!is_scheduled_backup_due(&daily, None, wrong_hour));
+        assert!(is_scheduled_backup_due(&daily, None, target_hour));
+        // 同一小时内不重复触发。
+        assert!(!is_scheduled_backup_due(
+            &daily,
+            Some(datetime!(2026-12-27 02:01 UTC)),
+            target_hour
+        ));
+        // 次日目标小时触发。
+        assert!(is_scheduled_backup_due(
+            &daily,
+            Some(datetime!(2026-12-26 02:05 UTC)),
+            target_hour
+        ));
+        // 停机错过窗口超过 interval + 1h 后自动补跑。
+        assert!(is_scheduled_backup_due(
+            &daily,
+            Some(datetime!(2026-12-25 20:00 UTC)),
+            datetime!(2026-12-27 05:00 UTC)
+        ));
     }
 }

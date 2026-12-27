@@ -24,6 +24,8 @@ const LINK_HEALTH_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const FRIEND_FEED_INTERVAL: Duration = Duration::from_secs(2 * 60 * 60);
 /// ERROR 尖峰检测周期：窗口与周期一致（最近 5 分钟的 ERROR 数）。
 const SPIKE_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// 定时整站备份检查周期：每分钟检查一次是否到达计划窗口。
+const BACKUP_SCHEDULE_CHECK_INTERVAL: Duration = Duration::from_secs(60);
 
 /// 启动周期轮询任务；只在 `main.rs` 调用，集成测试直接驱动 `run_pending_jobs`。
 pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
@@ -35,10 +37,17 @@ pub fn spawn(state: AppState) -> tokio::task::JoinHandle<()> {
         let mut last_friend_feed = Instant::now();
         // 尖峰检测同样跳过启动即时点：首个 5 分钟窗口从启动后算起。
         let mut last_spike_check = Instant::now();
+        let mut last_backup_check = Instant::now();
         loop {
             ticker.tick().await;
             promote_scheduled_articles(&state).await;
             run_pending_jobs(&state).await;
+            if last_backup_check.elapsed() >= BACKUP_SCHEDULE_CHECK_INTERVAL {
+                async { crate::backup::trigger_scheduled_backup_if_due(&state).await }
+                    .instrument(tracing::info_span!(QUIET_INTERNAL_SPAN))
+                    .await;
+                last_backup_check = Instant::now();
+            }
             if last_session_cleanup.elapsed() >= SESSION_CLEANUP_INTERVAL {
                 cleanup_expired_sessions(&state).await;
                 let _ = state.analytics.purge_old_search_logs(90).await;
@@ -261,6 +270,16 @@ pub async fn cleanup_expired_sessions(state: &AppState) {
         }
         Err(error) => {
             tracing::error!(error = %error, "failed to clean up expired admin sessions");
+        }
+    }
+    match state.totp.delete_expired_challenges().await {
+        Ok(deleted) => {
+            if deleted > 0 {
+                tracing::info!(deleted, "expired TOTP login challenges removed");
+            }
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "failed to clean up expired TOTP login challenges");
         }
     }
 }
@@ -516,6 +535,17 @@ async fn media_cleanup(state: &AppState) -> Result<(), String> {
                 object_key = %asset.object_key,
                 "media asset purged from database but storage object deletion failed; orphan file left behind"
             );
+        }
+        // 同步清理本地缩略图磁盘缓存（含各宽度与 webp 变体），避免孤儿缩略图持续累积。
+        if state.storage.serves_files_locally() {
+            let thumb_key = asset.object_key.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                aries_infra::thumbnail::remove_cached_thumbnails(
+                    &aries_infra::thumbnail::cache_root(),
+                    &thumb_key,
+                );
+            })
+            .await;
         }
     }
     Ok(())

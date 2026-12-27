@@ -43,14 +43,14 @@ describe('command-pages', () => {
     expect(comments?.tone).toBe('emerald')
 
     const settingsGroup = groups.find(group => group.title === '设置')!
-    expect(settingsGroup.items.length).toBe(10)
+    expect(settingsGroup.items.length).toBe(12)
     expect(settingsGroup.items.every(item => item.parentTitle === undefined)).toBe(true)
   })
 
   it('filters out unauthorized items and drops empty groups', () => {
     const groups = buildCommandPageGroups(navData, permission => permission === 'profile:manage')
     expect(groups.map(group => group.title)).toEqual(['设置'])
-    expect(groups[0].items.map(item => item.url)).toEqual(['/settings/', '/settings/appearance'])
+    expect(groups[0].items.map(item => item.url)).toEqual(['/settings/', '/settings/security', '/settings/appearance'])
   })
 
   it('normalizes trailing slashes when matching active routes', () => {

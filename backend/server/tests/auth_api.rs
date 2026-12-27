@@ -785,6 +785,156 @@ fn test_app(repository: Arc<MockAuthRepository>) -> Router {
     test_app_with_hasher(repository, Arc::new(MockPasswordHasher))
 }
 
+struct NoopBackupRemoteClient;
+
+#[async_trait]
+impl aries_core::backups::BackupRemoteClient for NoopBackupRemoteClient {
+    async fn upload_file(
+        &self,
+        _target: &aries_core::settings::BackupS3Target,
+        _remote_key: &str,
+        _local_path: &std::path::Path,
+    ) -> Result<(), aries_core::backups::BackupRemoteError> {
+        Ok(())
+    }
+
+    async fn delete_object(
+        &self,
+        _target: &aries_core::settings::BackupS3Target,
+        _remote_key: &str,
+    ) -> Result<(), aries_core::backups::BackupRemoteError> {
+        Ok(())
+    }
+
+    async fn test_connection(
+        &self,
+        _target: &aries_core::settings::BackupS3Target,
+    ) -> Result<(), aries_core::backups::BackupRemoteError> {
+        Ok(())
+    }
+}
+
+struct NoopPatRepository;
+
+#[async_trait]
+impl aries_core::auth::PersonalAccessTokenRepository for NoopPatRepository {
+    async fn create(
+        &self,
+        _token: aries_core::auth::NewPersonalAccessToken,
+    ) -> Result<aries_core::auth::PersonalAccessToken, AuthError> {
+        Err(AuthError::StoreUnavailable)
+    }
+
+    async fn list_by_user(
+        &self,
+        _user_id: i64,
+    ) -> Result<Vec<aries_core::auth::PersonalAccessToken>, AuthError> {
+        Ok(Vec::new())
+    }
+
+    async fn find_active_by_hash(
+        &self,
+        _token_hash: &[u8],
+    ) -> Result<Option<aries_core::auth::AuthenticatedPat>, AuthError> {
+        Ok(None)
+    }
+
+    async fn touch_last_used(&self, _token_id: i64) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn revoke(&self, _user_id: i64, _token_id: i64) -> Result<bool, AuthError> {
+        Ok(false)
+    }
+}
+
+struct NoopTotpRepository;
+
+#[async_trait]
+impl aries_core::auth::TotpRepository for NoopTotpRepository {
+    async fn find_factor(
+        &self,
+        _user_id: i64,
+    ) -> Result<Option<aries_core::auth::UserTotpFactor>, AuthError> {
+        Ok(None)
+    }
+
+    async fn upsert_pending_factor(
+        &self,
+        _user_id: i64,
+        _secret_ciphertext: &str,
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn enable_factor(
+        &self,
+        _user_id: i64,
+        _step: i64,
+        _recovery_code_hashes: &[Vec<u8>],
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn record_used_step(&self, _user_id: i64, _step: i64) -> Result<bool, AuthError> {
+        Ok(false)
+    }
+
+    async fn consume_recovery_code(
+        &self,
+        _user_id: i64,
+        _code_hash: &[u8],
+    ) -> Result<bool, AuthError> {
+        Ok(false)
+    }
+
+    async fn replace_recovery_codes(
+        &self,
+        _user_id: i64,
+        _recovery_code_hashes: &[Vec<u8>],
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn count_remaining_recovery_codes(&self, _user_id: i64) -> Result<i64, AuthError> {
+        Ok(0)
+    }
+
+    async fn disable_factor(&self, _user_id: i64) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn create_challenge(
+        &self,
+        _challenge: aries_core::auth::NewTotpChallenge,
+    ) -> Result<(), AuthError> {
+        Ok(())
+    }
+
+    async fn find_active_challenge(
+        &self,
+        _token_hash: &[u8],
+    ) -> Result<Option<aries_core::auth::TotpChallenge>, AuthError> {
+        Ok(None)
+    }
+
+    async fn increment_challenge_attempts(
+        &self,
+        _challenge_id: Uuid,
+        _max_attempts: i16,
+    ) -> Result<i16, AuthError> {
+        Ok(0)
+    }
+
+    async fn consume_challenge(&self, _challenge_id: Uuid) -> Result<bool, AuthError> {
+        Ok(false)
+    }
+
+    async fn delete_expired_challenges(&self) -> Result<u64, AuthError> {
+        Ok(0)
+    }
+}
+
 fn test_app_with_hasher(
     repository: Arc<MockAuthRepository>,
     hasher: Arc<dyn PasswordHasher>,
@@ -795,10 +945,13 @@ fn test_app_with_hasher(
     build_app(AppState {
         database: database.clone(),
         backups: Arc::new(aries_infra::PostgresBackupRepository::new(database.clone())),
+        backup_remote: Arc::new(NoopBackupRemoteClient),
         admin_search: Arc::new(aries_infra::PostgresAdminSearchRepository::new(
             database.clone(),
         )),
         auth: repository,
+        tokens: Arc::new(NoopPatRepository),
+        totp: Arc::new(NoopTotpRepository),
         content: Arc::new(UnusedContentRepository),
         suggestions: Arc::new(aries_infra::PostgresContentSuggestionRepository::new(
             database.clone(),

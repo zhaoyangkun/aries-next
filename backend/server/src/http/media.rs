@@ -13,6 +13,7 @@ use aries_core::{
         MediaAsset, MediaListQuery, MediaProvider, MediaStatus, MediaUpdate, NewMediaAsset,
         extract_media_usage_refs,
     },
+    settings::{MediaProcessingSettings, SettingGroup},
 };
 use aries_infra::upload::{
     self, MAX_BATCH_FILES, MAX_FILE_BYTES, generate_object_key, validate_upload,
@@ -211,7 +212,7 @@ async fn list_media(
     current: CurrentUser,
     Query(params): Query<MediaListParams>,
 ) -> Result<Json<MediaPageResponse>, ApiError> {
-    current.require(Permission::ManageContent)?;
+    current.require_media_upload()?;
     let provider = params
         .provider
         .as_deref()
@@ -267,7 +268,7 @@ async fn get_media(
     current: CurrentUser,
     Path(asset_id): Path<i64>,
 ) -> Result<Json<MediaAssetResponse>, ApiError> {
-    current.require(Permission::ManageContent)?;
+    current.require_media_upload()?;
     let asset = find_active_asset(&state, asset_id).await?;
     Ok(Json(MediaAssetResponse::from_asset(asset, None)))
 }
@@ -536,7 +537,7 @@ async fn upload_media(
     current: CurrentUser,
     multipart: Multipart,
 ) -> Result<(StatusCode, Json<Vec<MediaAssetResponse>>), ApiError> {
-    current.require(Permission::ManageContent)?;
+    current.require_media_upload()?;
     let files = collect_multipart_files(multipart, MAX_BATCH_FILES).await?;
     // 先完成全部校验再写存储，避免校验失败留下半批文件。
     let mut responses = Vec::with_capacity(files.len());
@@ -581,7 +582,7 @@ async fn upload_remote(
     current: CurrentUser,
     ApiJson(request): ApiJson<RemoteUploadRequest>,
 ) -> Result<(StatusCode, Json<MediaAssetResponse>), ApiError> {
-    current.require(Permission::ManageContent)?;
+    current.require_media_upload()?;
     let file = fetch_remote(&request.url).await?;
     let response = store_incoming(&state, current.user.id, file).await?;
     state
@@ -597,7 +598,7 @@ async fn upload_remote(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
-/// 校验、写入存储、入库的共用管线；本地与远端上传行为必须一致。
+/// 校验、自动处理（EXIF 剥离 / 方向校正 / 限宽 / 智能 WebP）、写入存储、入库的共用管线。
 async fn store_incoming(
     state: &AppState,
     actor_id: i64,
@@ -609,16 +610,67 @@ async fn store_incoming(
         &file.bytes,
     )
     .map_err(upload_error_to_api)?;
-    // 先过上传校验（扩展名白名单 + Magic Bytes 双重检查），再生成 object_key 写入存储。
-    let object_key = generate_object_key(validated.kind.extension());
+    let processing_settings = load_media_processing_settings(state).await;
+    let process_options = aries_infra::image_process::ImageProcessOptions {
+        strip_exif: processing_settings.strip_exif,
+        auto_webp: processing_settings.auto_webp,
+        jpeg_quality: processing_settings.jpeg_quality,
+        max_width: processing_settings.max_width,
+    };
+    let raw_bytes = file.bytes;
+    let detected_kind = validated.kind;
+    // 解码/剥离/缩放/WebP 转码为 CPU 密集操作，放阻塞线程池执行。
+    let processed = tokio::task::spawn_blocking(move || {
+        aries_infra::image_process::process_uploaded_image(
+            &raw_bytes,
+            detected_kind,
+            &process_options,
+        )
+    })
+    .await
+    .map_err(ApiError::internal_logged)?
+    .map_err(|error| {
+        tracing::warn!(error = %error, "image processing failed during upload");
+        ApiError::bad_request("INVALID_IMAGE", "Uploaded image could not be processed")
+    })?;
+
+    // 先过上传校验（扩展名白名单 + Magic Bytes 双重检查），再按处理后真实格式生成 object_key。
+    let object_key = generate_object_key(processed.kind.extension());
+    let size_bytes = i64::try_from(processed.bytes.len()).map_err(|_| ApiError::internal())?;
     let url = state
         .storage
-        .put(&object_key, &file.bytes, &validated.mime)
+        .put(&object_key, &processed.bytes, processed.mime)
         .await?;
+
+    // 本地存储时可选预生成常用宽度缩略图缓存（best-effort，不阻断上传）。
+    if state.storage.serves_files_locally()
+        && processing_settings.pregenerate_thumbnails
+        && aries_infra::thumbnail::is_resizable_image(processed.mime)
+        && !processing_settings.thumbnail_widths.is_empty()
+    {
+        let thumb_key = object_key.clone();
+        let thumb_bytes = processed.bytes.clone();
+        let thumb_mime = processed.mime;
+        let thumb_widths = processing_settings.thumbnail_widths.clone();
+        if let Err(error) = tokio::task::spawn_blocking(move || {
+            aries_infra::thumbnail::pregenerate(
+                &aries_infra::thumbnail::cache_root(),
+                &thumb_key,
+                &thumb_bytes,
+                thumb_mime,
+                &thumb_widths,
+            );
+        })
+        .await
+        {
+            tracing::warn!(object_key = %object_key, error = %error, "thumbnail pregeneration task failed");
+        }
+    }
+
     // 同 Hash 资产仅作重复提示（duplicate_of），不阻断入库：同名文件可能合法重复上传。
     let duplicate_of = state
         .media
-        .find_by_hash(&validated.sha256)
+        .find_by_hash(&processed.sha256)
         .await?
         .map(|asset| asset.id);
     let provider =
@@ -630,11 +682,11 @@ async fn store_incoming(
             object_key,
             url,
             original_name: file.original_name,
-            mime: validated.mime,
-            size_bytes: validated.size_bytes,
-            width: validated.width,
-            height: validated.height,
-            sha256: validated.sha256,
+            mime: processed.mime.to_owned(),
+            size_bytes,
+            width: processed.width,
+            height: processed.height,
+            sha256: processed.sha256,
             alt: String::new(),
             uploaded_by: actor_id,
         })
@@ -643,11 +695,24 @@ async fn store_incoming(
         media_id = asset.id,
         original_name = %asset.original_name,
         size_bytes = asset.size_bytes,
+        mime = %asset.mime,
+        transformed = processed.transformed,
         provider = %state.config.media_provider,
         uploaded_by = actor_id,
         "media upload stored"
     );
     Ok(MediaAssetResponse::from_asset(asset, duplicate_of))
+}
+
+/// 读取媒体处理设置；表行缺失或解析失败时退回安全默认值（剥离 EXIF、不强转 WebP）。
+async fn load_media_processing_settings(state: &AppState) -> MediaProcessingSettings {
+    match state.settings.get_group(SettingGroup::Media).await {
+        Ok(record) => serde_json::from_value(record.payload).unwrap_or_default(),
+        Err(error) => {
+            tracing::debug!(error = %error, "media processing settings unavailable; using defaults");
+            MediaProcessingSettings::default()
+        }
+    }
 }
 
 /// 查找活跃资产；不存在或已软删除统一返回 404。
@@ -1626,14 +1691,16 @@ pub async fn serve_media_file(
         let original = bytes.to_vec();
         let mime = asset.mime.clone();
         let object_key = path.clone();
-        // 解码/缩放是 CPU 密集操作，放阻塞线程池，避免拖慢 async executor
+        let format = aries_infra::thumbnail::parse_format(params.format.as_deref());
+        // 解码/缩放/转码是 CPU 密集操作，放阻塞线程池，避免拖慢 async executor。
         let thumbnail = tokio::task::spawn_blocking(move || {
-            aries_infra::thumbnail::get_or_create(
+            aries_infra::thumbnail::get_or_create_with_format(
                 &aries_infra::thumbnail::cache_root(),
                 &object_key,
                 &original,
                 &mime,
                 width,
+                format,
             )
         })
         .await
@@ -1704,6 +1771,8 @@ fn is_unsafe_inline_mime(mime: &str) -> bool {
 pub struct MediaFileParams {
     /// 缩略图目标宽度（16–1200 的整数）；缺省或非法时返回原图。
     pub w: Option<String>,
+    /// 可选输出格式（传 `webp` 时返回 WebP 缩略图）；需配合 `w` 使用。
+    pub format: Option<String>,
 }
 
 #[cfg(test)]

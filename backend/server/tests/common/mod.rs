@@ -87,11 +87,29 @@ pub async fn maybe_app_with_ai(
     maybe_app_with_ai_and_email(ai_provider, None).await
 }
 
+/// 允许注入自定义 BackupRemoteClient（如测试用内存录制 Fake），供 S3 异地同步集成测试使用。
+#[allow(dead_code)] // 共享 Harness：仅 backups 相关测试 Target 使用
+pub async fn maybe_app_with_backup_remote(
+    backup_remote: std::sync::Arc<dyn aries_core::backups::BackupRemoteClient>,
+) -> anyhow::Result<Option<TestApp>> {
+    maybe_app_full(None, None, Some(backup_remote)).await
+}
+
 /// 同时注入 AI Provider 与 EmailSender 的完整形式。
 #[allow(dead_code)] // 共享 Harness：仅部分测试 Target 使用
 pub async fn maybe_app_with_ai_and_email(
     ai_provider: Option<std::sync::Arc<dyn aries_core::ai::AiProvider>>,
     email_sender: Option<std::sync::Arc<dyn aries_core::email::EmailSender>>,
+) -> anyhow::Result<Option<TestApp>> {
+    maybe_app_full(ai_provider, email_sender, None).await
+}
+
+/// 同时注入 AI Provider、EmailSender 与 BackupRemoteClient 的完整形式。
+#[allow(dead_code)] // 共享 Harness：仅部分测试 Target 使用
+pub async fn maybe_app_full(
+    ai_provider: Option<std::sync::Arc<dyn aries_core::ai::AiProvider>>,
+    email_sender: Option<std::sync::Arc<dyn aries_core::email::EmailSender>>,
+    backup_remote: Option<std::sync::Arc<dyn aries_core::backups::BackupRemoteClient>>,
 ) -> anyhow::Result<Option<TestApp>> {
     if std::env::var("ARIES_RUN_DATABASE_TESTS").as_deref() != Ok("1") {
         return Ok(None);
@@ -136,10 +154,14 @@ pub async fn maybe_app_with_ai_and_email(
             backups: std::sync::Arc::new(aries_infra::PostgresBackupRepository::new(
                 test_pool.clone(),
             )),
+            backup_remote: backup_remote
+                .unwrap_or_else(|| std::sync::Arc::new(aries_infra::S3BackupRemoteClient::new())),
             admin_search: std::sync::Arc::new(aries_infra::PostgresAdminSearchRepository::new(
                 test_pool.clone(),
             )),
             auth: std::sync::Arc::new(aries_infra::PostgresAuthRepository::new(test_pool.clone())),
+            tokens: std::sync::Arc::new(aries_infra::PostgresPatRepository::new(test_pool.clone())),
+            totp: std::sync::Arc::new(aries_infra::PostgresTotpRepository::new(test_pool.clone())),
             content: std::sync::Arc::new(aries_infra::PostgresContentRepository::new(
                 test_pool.clone(),
             )),
@@ -268,6 +290,15 @@ impl TestApp {
 // 以下 Helper 仅媒体相关测试使用；共享 Harness 在其他测试 Target 中保持静默。
 #[allow(dead_code)]
 impl TestApp {
+    /// 向内部 Router 直接发起任意 HTTP 请求（用于自定义 Bearer Header / 无 Origin 等测试）。
+    #[allow(dead_code)] // 共享 Harness：仅部分测试 Target 使用
+    pub async fn state_router_oneshot(
+        &self,
+        request: Request<Body>,
+    ) -> anyhow::Result<axum::response::Response> {
+        Ok(self.app.clone().oneshot(request).await?)
+    }
+
     /// Admin 认证 GET：带 Session Cookie，不带 Origin（GET 不过 Origin 校验）。
     pub async fn admin_get(&self, path: &str, cookie: &str) -> anyhow::Result<TestResponse> {
         self.request("GET", path, None, Some(cookie)).await
@@ -620,10 +651,13 @@ pub fn lazy_state(config: aries_server::config::ServerConfig) -> aries_server::s
     aries_server::state::AppState {
         database: database.clone(),
         backups: Arc::new(aries_infra::PostgresBackupRepository::new(database.clone())),
+        backup_remote: Arc::new(aries_infra::S3BackupRemoteClient::new()),
         admin_search: Arc::new(aries_infra::PostgresAdminSearchRepository::new(
             database.clone(),
         )),
         auth: Arc::new(aries_infra::PostgresAuthRepository::new(database.clone())),
+        tokens: Arc::new(aries_infra::PostgresPatRepository::new(database.clone())),
+        totp: Arc::new(aries_infra::PostgresTotpRepository::new(database.clone())),
         content: Arc::new(aries_infra::PostgresContentRepository::new(
             database.clone(),
         )),

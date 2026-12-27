@@ -8,10 +8,11 @@ use std::str::FromStr;
 
 use aries_core::{
     ai::AiSettings,
-    auth::{AuditEvent, Permission},
+    auth::{AuditEvent, Permission, Role},
     settings::{
-        AppearanceSettings, EmailSettings, IntegrationSettings, SettingError, SettingGroup,
-        SettingGroupRecord, SettingGroupUpdate, SocialSettings,
+        AppearanceSettings, BackupSettings, EmailSettings, IntegrationSettings,
+        MediaProcessingSettings, SettingError, SettingGroup, SettingGroupRecord,
+        SettingGroupUpdate, SocialSettings,
     },
 };
 use axum::{
@@ -282,6 +283,70 @@ struct AiSettingsPatch {
     embedding_model: Option<String>,
 }
 
+/// 备份设置的公开视图：`s3_secret_key` 永不回传明文，只回 `s3_secret_key_set`。
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+#[schema(
+    title = "BackupSettingsView",
+    description = "整站备份调度与 S3 异地同步设置视图；`s3_secret_key` 永不回传，只回 `s3_secret_key_set`。"
+)]
+struct BackupSettingsView {
+    schedule_enabled: bool,
+    schedule_interval_hours: u32,
+    schedule_hour_utc: u8,
+    retention_count: u32,
+    s3_enabled: bool,
+    s3_endpoint: Option<String>,
+    s3_bucket: Option<String>,
+    s3_region: String,
+    s3_prefix: String,
+    s3_access_key: Option<String>,
+    s3_secret_key_set: bool,
+    s3_path_style: bool,
+    s3_retention_count: u32,
+}
+
+impl From<BackupSettings> for BackupSettingsView {
+    fn from(settings: BackupSettings) -> Self {
+        Self {
+            schedule_enabled: settings.schedule_enabled,
+            schedule_interval_hours: settings.schedule_interval_hours,
+            schedule_hour_utc: settings.schedule_hour_utc,
+            retention_count: settings.retention_count,
+            s3_enabled: settings.s3_enabled,
+            s3_endpoint: settings.s3_endpoint,
+            s3_bucket: settings.s3_bucket,
+            s3_region: settings.s3_region,
+            s3_prefix: settings.s3_prefix,
+            s3_access_key: settings.s3_access_key,
+            s3_secret_key_set: settings
+                .s3_secret_key
+                .as_deref()
+                .is_some_and(|v| !v.is_empty()),
+            s3_path_style: settings.s3_path_style,
+            s3_retention_count: settings.s3_retention_count,
+        }
+    }
+}
+
+/// 备份设置更新体（部分合并语义）；`s3_secret_key` 三态：省略/null 保持，空串清除，非空更新。
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct BackupSettingsPatch {
+    schedule_enabled: Option<bool>,
+    schedule_interval_hours: Option<u32>,
+    schedule_hour_utc: Option<u8>,
+    retention_count: Option<u32>,
+    s3_enabled: Option<bool>,
+    s3_endpoint: Option<Option<String>>,
+    s3_bucket: Option<Option<String>>,
+    s3_region: Option<String>,
+    s3_prefix: Option<String>,
+    s3_access_key: Option<Option<String>>,
+    s3_secret_key: Option<Option<String>>,
+    s3_path_style: Option<bool>,
+    s3_retention_count: Option<u32>,
+}
+
 /// 邮件设置更新入参：全部字段可选——`None`（字段缺省或显式 null）表示保持不变，
 /// 只合并 `Some` 字段，部分 PATCH 不会重置未提交字段。
 /// `smtp_password` 用双层 Option 表达三种语义——
@@ -340,6 +405,15 @@ fn settings_view(record: &SettingGroupRecord) -> Result<serde_json::Value, ApiEr
                 parse_payload(record.payload.clone())?;
             serde_json::to_value(parsed).map_err(|_| SettingError::Validation.into())
         }
+        SettingGroup::Media => {
+            let parsed: MediaProcessingSettings = parse_payload(record.payload.clone())?;
+            serde_json::to_value(parsed).map_err(|_| SettingError::Validation.into())
+        }
+        SettingGroup::Backup => {
+            let parsed: BackupSettings = parse_payload(record.payload.clone())?;
+            serde_json::to_value(BackupSettingsView::from(parsed))
+                .map_err(|_| SettingError::Validation.into())
+        }
     }
 }
 
@@ -362,7 +436,7 @@ fn to_response(record: SettingGroupRecord) -> Result<SettingGroupResponse, ApiEr
     summary = "读取分组设置",
     description = "读取分组设置，需要 `settings:manage` 权限。email 组的 `smtp_password`、ai 组的 `api_key` 为 write-only，响应只携带 `*_set` 表示是否已设置。",
     security(("cookieAuth" = [])),
-    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription")),
+    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription / media / backup")),
     responses(
         (status = 200, description = "分组设置与乐观锁版本", body = SettingGroupResponse),
         (status = 401, description = "未认证", body = crate::openapi::ErrorResponse),
@@ -377,6 +451,15 @@ async fn get_setting_group(
 ) -> Result<Json<SettingGroupResponse>, ApiError> {
     current.require(Permission::ManageSettings)?;
     let group = SettingGroup::from_str(&group)?;
+    if group == SettingGroup::Backup {
+        current.require_session()?;
+        if current.user.role != Role::Owner {
+            return Err(ApiError::forbidden(
+                "PERMISSION_DENIED",
+                "Permission denied",
+            ));
+        }
+    }
     let record = state.settings.get_group(group).await?;
     Ok(Json(to_response(record)?))
 }
@@ -390,7 +473,7 @@ async fn get_setting_group(
     summary = "更新分组设置",
     description = "更新分组设置，需要 `settings:manage` 权限。乐观锁：`expected_version` 与当前版本不匹配返回 409 `SETTING_VERSION_CONFLICT`，成功后 `version` 递增。appearance / integrations / social 组为全量覆盖；email / ai 组为部分合并（PATCH 语义）：字段省略或 `null` 保持不变。email 组 `smtp_password`、ai 组 `api_key` 三态：省略或 `null` 保持不变、空字符串清除、非空字符串更新。",
     security(("cookieAuth" = [])),
-    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription")),
+    params(("group" = String, Path, description = "分组名：appearance / email / integrations / ai / social / subscription / media / backup")),
     request_body(content = SettingUpdateRequest, content_type = "application/json", description = "分组设置更新体"),
     responses(
         (status = 200, description = "返回更新后的分组设置", body = SettingGroupResponse),
@@ -409,6 +492,15 @@ async fn update_setting_group(
 ) -> Result<Json<SettingGroupResponse>, ApiError> {
     current.require(Permission::ManageSettings)?;
     let group = SettingGroup::from_str(&group)?;
+    if group == SettingGroup::Backup {
+        current.require_session()?;
+        if current.user.role != Role::Owner {
+            return Err(ApiError::forbidden(
+                "PERMISSION_DENIED",
+                "Permission denied",
+            ));
+        }
+    }
 
     // email / ai 组的合并需要读取当前值：只覆盖 Patch 中提交的字段，
     // secret 三态——null/缺省保持，空串清除，非空覆盖。
@@ -531,6 +623,59 @@ async fn update_setting_group(
             let parsed: aries_core::subscriptions::SubscriptionSettings =
                 parse_payload(request.settings)?;
             serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
+        }
+        SettingGroup::Media => {
+            let mut parsed: MediaProcessingSettings = parse_payload(request.settings)?;
+            parsed.normalize();
+            parsed.validate()?;
+            serde_json::to_value(parsed).map_err(|_| ApiError::internal())?
+        }
+        SettingGroup::Backup => {
+            let patch: BackupSettingsPatch = parse_payload(request.settings)?;
+            let current_record = state.settings.get_group(group).await?;
+            let mut merged: BackupSettings = parse_payload(current_record.payload)?;
+            if let Some(v) = patch.schedule_enabled {
+                merged.schedule_enabled = v;
+            }
+            if let Some(v) = patch.schedule_interval_hours {
+                merged.schedule_interval_hours = v;
+            }
+            if let Some(v) = patch.schedule_hour_utc {
+                merged.schedule_hour_utc = v;
+            }
+            if let Some(v) = patch.retention_count {
+                merged.retention_count = v;
+            }
+            if let Some(v) = patch.s3_enabled {
+                merged.s3_enabled = v;
+            }
+            if let Some(v) = patch.s3_endpoint {
+                merged.s3_endpoint = v;
+            }
+            if let Some(v) = patch.s3_bucket {
+                merged.s3_bucket = v;
+            }
+            if let Some(v) = patch.s3_region {
+                merged.s3_region = v;
+            }
+            if let Some(v) = patch.s3_prefix {
+                merged.s3_prefix = v;
+            }
+            if let Some(v) = patch.s3_access_key {
+                merged.s3_access_key = v;
+            }
+            if let Some(secret) = patch.s3_secret_key {
+                merged.s3_secret_key = secret.filter(|v| !v.is_empty());
+            }
+            if let Some(v) = patch.s3_path_style {
+                merged.s3_path_style = v;
+            }
+            if let Some(v) = patch.s3_retention_count {
+                merged.s3_retention_count = v;
+            }
+            merged.normalize();
+            merged.validate()?;
+            serde_json::to_value(merged).map_err(|_| ApiError::internal())?
         }
     };
 

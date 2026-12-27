@@ -288,6 +288,20 @@ declare module 'vue-router/auto-routes' {
       Record<never, never>,
       | never
     >,
+    '/settings/media': RouteRecordInfo<
+      '/settings/media',
+      '/settings/media',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
+    '/settings/security': RouteRecordInfo<
+      '/settings/security',
+      '/settings/security',
+      Record<never, never>,
+      Record<never, never>,
+      | never
+    >,
     '/settings/site': RouteRecordInfo<
       '/settings/site',
       '/settings/site',
@@ -640,6 +654,22 @@ declare module 'vue-router/auto-routes' {
     'src/pages/settings/integrations.vue': {
       routes:
         | '/settings/integrations'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/settings/media.vue': {
+      routes:
+        | '/settings/media'
+      views:
+        | never
+      pathParamNames:
+        | never
+    }
+    'src/pages/settings/security.vue': {
+      routes:
+        | '/settings/security'
       views:
         | never
       pathParamNames:

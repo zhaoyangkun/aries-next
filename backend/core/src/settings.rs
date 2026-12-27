@@ -19,6 +19,8 @@ pub enum SettingGroup {
     Ai,
     Social,
     Subscription,
+    Media,
+    Backup,
 }
 
 impl SettingGroup {
@@ -31,6 +33,8 @@ impl SettingGroup {
             Self::Ai => "ai",
             Self::Social => "social",
             Self::Subscription => "subscription",
+            Self::Media => "media",
+            Self::Backup => "backup",
         }
     }
 }
@@ -53,6 +57,8 @@ impl FromStr for SettingGroup {
             "ai" => Ok(Self::Ai),
             "social" => Ok(Self::Social),
             "subscription" => Ok(Self::Subscription),
+            "media" => Ok(Self::Media),
+            "backup" => Ok(Self::Backup),
             _ => Err(SettingError::InvalidGroup),
         }
     }
@@ -367,6 +373,268 @@ impl SocialSettings {
     }
 }
 
+/// 媒体上传自动处理配置：EXIF 剥离、智能 WebP 转换、大图限宽与缩略图预生成。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MediaProcessingSettings {
+    /// 上传时自动剥离 EXIF / XMP / tEXt 等元数据（保护拍摄 GPS 等隐私）。
+    pub strip_exif: bool,
+    /// 上传时尝试转为 WebP（仅当转换后体积更小时生效，避免无损 WebP 撑大 JPEG 照片）。
+    pub auto_webp: bool,
+    /// JPEG 重编码质量（60–95）。
+    pub jpeg_quality: u8,
+    /// 上传原图最大宽度限制（像素，320–8192）；None 表示不限制。
+    pub max_width: Option<u32>,
+    /// 本地存储时是否在上传完成后立即预生成常用宽度缩略图。
+    pub pregenerate_thumbnails: bool,
+    /// 预生成缩略图宽度列表（最多 5 档，范围 16–1200）。
+    pub thumbnail_widths: Vec<u32>,
+}
+
+impl Default for MediaProcessingSettings {
+    fn default() -> Self {
+        Self {
+            strip_exif: true,
+            auto_webp: false,
+            jpeg_quality: 85,
+            max_width: None,
+            pregenerate_thumbnails: true,
+            thumbnail_widths: vec![480, 768],
+        }
+    }
+}
+
+impl MediaProcessingSettings {
+    pub const MIN_JPEG_QUALITY: u8 = 60;
+    pub const MAX_JPEG_QUALITY: u8 = 95;
+    pub const MIN_MAX_WIDTH: u32 = 320;
+    pub const MAX_MAX_WIDTH: u32 = 8192;
+    pub const MIN_THUMB_WIDTH: u32 = 16;
+    pub const MAX_THUMB_WIDTH: u32 = 1200;
+    pub const MAX_THUMB_PRESETS: usize = 5;
+
+    /// 归一化缩略图宽度列表：升序排列并去重。
+    pub fn normalize(&mut self) {
+        self.thumbnail_widths.sort_unstable();
+        self.thumbnail_widths.dedup();
+    }
+
+    /// 校验参数范围；非法值返回 `SettingError::Validation`。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        if !(Self::MIN_JPEG_QUALITY..=Self::MAX_JPEG_QUALITY).contains(&self.jpeg_quality) {
+            return Err(SettingError::Validation);
+        }
+        if let Some(max_width) = self.max_width
+            && !(Self::MIN_MAX_WIDTH..=Self::MAX_MAX_WIDTH).contains(&max_width)
+        {
+            return Err(SettingError::Validation);
+        }
+        if self.thumbnail_widths.len() > Self::MAX_THUMB_PRESETS {
+            return Err(SettingError::Validation);
+        }
+        if self
+            .thumbnail_widths
+            .iter()
+            .any(|w| !(Self::MIN_THUMB_WIDTH..=Self::MAX_THUMB_WIDTH).contains(w))
+        {
+            return Err(SettingError::Validation);
+        }
+        Ok(())
+    }
+}
+
+/// 备份 S3 异地同步目标（已剥离空值校验）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BackupS3Target {
+    pub endpoint: String,
+    pub bucket: String,
+    pub region: String,
+    pub prefix: String,
+    pub access_key: String,
+    pub secret_key: String,
+    pub path_style: bool,
+}
+
+/// 整站备份调度与异地 S3 同步设置；`s3_secret_key` 为 write-only Secret。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BackupSettings {
+    /// 是否启用定时自动备份。
+    pub schedule_enabled: bool,
+    /// 自动备份间隔（小时，1–720）。
+    pub schedule_interval_hours: u32,
+    /// 间隔 ≥ 24 小时时的目标触发小时（UTC 0–23）。
+    pub schedule_hour_utc: u8,
+    /// 本地保留的 Ready 备份份数（1–50）。
+    pub retention_count: u32,
+    /// 是否启用 S3 兼容对象存储异地同步。
+    pub s3_enabled: bool,
+    /// S3 Endpoint URL（绝对 http/https 地址）。
+    pub s3_endpoint: Option<String>,
+    /// S3 Bucket 名称。
+    pub s3_bucket: Option<String>,
+    /// S3 Region，默认 `us-east-1`。
+    pub s3_region: String,
+    /// S3 对象前缀（相对路径，不得含 `..` 或前导 `/`）。
+    pub s3_prefix: String,
+    /// S3 Access Key ID。
+    pub s3_access_key: Option<String>,
+    /// S3 Secret Access Key（write-only，GET 永不回传明文）。
+    pub s3_secret_key: Option<String>,
+    /// 是否使用 Path-Style 访问（MinIO/自建 S3 通常需开启）。
+    pub s3_path_style: bool,
+    /// 远端 S3 保留的已同步备份份数（1–100）。
+    pub s3_retention_count: u32,
+}
+
+impl Default for BackupSettings {
+    fn default() -> Self {
+        Self {
+            schedule_enabled: false,
+            schedule_interval_hours: 24,
+            schedule_hour_utc: 2,
+            retention_count: 5,
+            s3_enabled: false,
+            s3_endpoint: None,
+            s3_bucket: None,
+            s3_region: "us-east-1".to_owned(),
+            s3_prefix: "aries-backups".to_owned(),
+            s3_access_key: None,
+            s3_secret_key: None,
+            s3_path_style: true,
+            s3_retention_count: 10,
+        }
+    }
+}
+
+impl BackupSettings {
+    pub const MIN_INTERVAL_HOURS: u32 = 1;
+    pub const MAX_INTERVAL_HOURS: u32 = 720;
+    pub const MIN_RETENTION: u32 = 1;
+    pub const MAX_LOCAL_RETENTION: u32 = 50;
+    pub const MAX_REMOTE_RETENTION: u32 = 100;
+
+    /// 归一化字符串字段（trim 空白与前缀斜杠）。
+    pub fn normalize(&mut self) {
+        self.s3_endpoint = normalize_opt_string(self.s3_endpoint.take());
+        self.s3_bucket = normalize_opt_string(self.s3_bucket.take());
+        self.s3_access_key = normalize_opt_string(self.s3_access_key.take());
+        self.s3_secret_key = normalize_opt_string(self.s3_secret_key.take());
+        let region = self.s3_region.trim();
+        self.s3_region = if region.is_empty() {
+            "us-east-1".to_owned()
+        } else {
+            region.to_owned()
+        };
+        self.s3_prefix = self.s3_prefix.trim().trim_matches('/').to_owned();
+    }
+
+    /// 校验调度周期、保留策略与 S3 目标配置。
+    pub fn validate(&self) -> Result<(), SettingError> {
+        if !(Self::MIN_INTERVAL_HOURS..=Self::MAX_INTERVAL_HOURS)
+            .contains(&self.schedule_interval_hours)
+        {
+            return Err(SettingError::Validation);
+        }
+        if self.schedule_hour_utc > 23 {
+            return Err(SettingError::Validation);
+        }
+        if !(Self::MIN_RETENTION..=Self::MAX_LOCAL_RETENTION).contains(&self.retention_count) {
+            return Err(SettingError::Validation);
+        }
+        if !(Self::MIN_RETENTION..=Self::MAX_REMOTE_RETENTION).contains(&self.s3_retention_count) {
+            return Err(SettingError::Validation);
+        }
+        if !is_safe_s3_prefix(&self.s3_prefix) {
+            return Err(SettingError::Validation);
+        }
+        if let Some(endpoint) = self.s3_endpoint.as_deref()
+            && !endpoint.trim().is_empty()
+            && !is_absolute_http_url(endpoint)
+        {
+            return Err(SettingError::Validation);
+        }
+        if self.s3_enabled && self.s3_target().is_none() {
+            return Err(SettingError::Validation);
+        }
+        Ok(())
+    }
+
+    /// 若 S3 配置完整且合法则构造同步目标；否则返回 `None`。
+    pub fn s3_target(&self) -> Option<BackupS3Target> {
+        let endpoint = self
+            .s3_endpoint
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        if !is_absolute_http_url(endpoint) {
+            return None;
+        }
+        let bucket = self
+            .s3_bucket
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let access_key = self
+            .s3_access_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let secret_key = self
+            .s3_secret_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())?;
+        let prefix = self.s3_prefix.trim().trim_matches('/');
+        if !is_safe_s3_prefix(prefix) {
+            return None;
+        }
+        let region = self.s3_region.trim();
+        let region = if region.is_empty() {
+            "us-east-1"
+        } else {
+            region
+        };
+        Some(BackupS3Target {
+            endpoint: endpoint.to_owned(),
+            bucket: bucket.to_owned(),
+            region: region.to_owned(),
+            prefix: prefix.to_owned(),
+            access_key: access_key.to_owned(),
+            secret_key: secret_key.to_owned(),
+            path_style: self.s3_path_style,
+        })
+    }
+
+    /// 构造远端对象 Key：`{prefix}/{file_name}` 或 `{file_name}`（前缀为空时）。
+    pub fn remote_key_for(&self, file_name: &str) -> String {
+        let prefix = self.s3_prefix.trim().trim_matches('/');
+        if prefix.is_empty() {
+            file_name.to_owned()
+        } else {
+            format!("{prefix}/{file_name}")
+        }
+    }
+}
+
+/// 可选字符串归一化：去除首尾空白，空串转 `None`。
+fn normalize_opt_string(value: Option<String>) -> Option<String> {
+    value.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty())
+}
+
+/// 校验 S3 前缀安全性：允许空串，非空时拒绝 `..`、前导 `/` 与非安全路径字符。
+fn is_safe_s3_prefix(prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return true;
+    }
+    if prefix.starts_with('/') || prefix.contains("..") || prefix.contains("//") {
+        return false;
+    }
+    prefix
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_' | '.'))
+}
+
 /// 保守的 http/https 绝对地址判断：显式 scheme + 非空 Host 段，
 /// 拒绝协议相对（//host）与含空白字符的输入；足够挡住 javascript: 等非 http Scheme。
 fn is_absolute_http_url(value: &str) -> bool {
@@ -444,10 +712,90 @@ mod tests {
         assert_eq!("integrations".parse(), Ok(SettingGroup::Integrations));
         assert_eq!("ai".parse(), Ok(SettingGroup::Ai));
         assert_eq!("social".parse(), Ok(SettingGroup::Social));
+        assert_eq!("media".parse(), Ok(SettingGroup::Media));
+        assert_eq!("backup".parse(), Ok(SettingGroup::Backup));
         assert_eq!(
             "site".parse::<SettingGroup>(),
             Err(SettingError::InvalidGroup)
         );
+    }
+
+    #[test]
+    fn media_processing_settings_defaults_normalize_and_validate() {
+        let mut settings = MediaProcessingSettings::default();
+        assert!(settings.strip_exif);
+        assert!(!settings.auto_webp);
+        assert_eq!(settings.jpeg_quality, 85);
+        assert_eq!(settings.validate(), Ok(()));
+
+        settings.thumbnail_widths = vec![768, 480, 768];
+        settings.normalize();
+        assert_eq!(settings.thumbnail_widths, vec![480, 768]);
+
+        let bad_quality = MediaProcessingSettings {
+            jpeg_quality: 50,
+            ..MediaProcessingSettings::default()
+        };
+        assert_eq!(bad_quality.validate(), Err(SettingError::Validation));
+
+        let bad_max_width = MediaProcessingSettings {
+            max_width: Some(100),
+            ..MediaProcessingSettings::default()
+        };
+        assert_eq!(bad_max_width.validate(), Err(SettingError::Validation));
+
+        let too_many_widths = MediaProcessingSettings {
+            thumbnail_widths: vec![160, 320, 480, 640, 768, 1200],
+            ..MediaProcessingSettings::default()
+        };
+        assert_eq!(too_many_widths.validate(), Err(SettingError::Validation));
+
+        let bad_width = MediaProcessingSettings {
+            thumbnail_widths: vec![8],
+            ..MediaProcessingSettings::default()
+        };
+        assert_eq!(bad_width.validate(), Err(SettingError::Validation));
+    }
+
+    #[test]
+    fn backup_settings_validate_schedule_prefix_and_s3_target() {
+        let defaults = BackupSettings::default();
+        assert!(!defaults.schedule_enabled);
+        assert!(!defaults.s3_enabled);
+        assert_eq!(defaults.validate(), Ok(()));
+        assert_eq!(defaults.s3_target(), None);
+        assert_eq!(
+            defaults.remote_key_for("backup.zip"),
+            "aries-backups/backup.zip"
+        );
+
+        let missing_creds = BackupSettings {
+            s3_enabled: true,
+            s3_endpoint: Some("https://s3.example.com".to_owned()),
+            ..BackupSettings::default()
+        };
+        assert_eq!(missing_creds.validate(), Err(SettingError::Validation));
+
+        let bad_prefix = BackupSettings {
+            s3_prefix: "../escape".to_owned(),
+            ..BackupSettings::default()
+        };
+        assert_eq!(bad_prefix.validate(), Err(SettingError::Validation));
+
+        let mut valid_s3 = BackupSettings {
+            s3_enabled: true,
+            s3_endpoint: Some(" https://r2.example.com ".to_owned()),
+            s3_bucket: Some(" blog-backups ".to_owned()),
+            s3_prefix: "/prod/aries/".to_owned(),
+            s3_access_key: Some("ak".to_owned()),
+            s3_secret_key: Some("sk".to_owned()),
+            ..BackupSettings::default()
+        };
+        valid_s3.normalize();
+        assert_eq!(valid_s3.validate(), Ok(()));
+        assert_eq!(valid_s3.s3_prefix, "prod/aries");
+        assert!(valid_s3.s3_target().is_some());
+        assert_eq!(valid_s3.remote_key_for("a.zip"), "prod/aries/a.zip");
     }
 
     #[test]

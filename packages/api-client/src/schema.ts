@@ -550,9 +550,26 @@ export interface paths {
         put?: never;
         /**
          * 管理员登录
-         * @description 用户名或邮箱 + 密码认证；成功后撤销旧 Session、签发新 Session Cookie（HttpOnly，Path 限定 /api/admin）。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流，未命中用户也执行一次 Argon2id 以掩盖账号枚举的时间差异。
+         * @description 用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。
          */
         post: operations["login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/auth/login/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 完成 TOTP 双因素登录验证 */
+        post: operations["verifyLoginTotp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -657,6 +674,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups/s3/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 测试备份 S3 连通性 */
+        post: operations["testBackupS3Connection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/backups/{id}": {
         parameters: {
             query?: never;
@@ -685,6 +719,23 @@ export interface paths {
         get: operations["downloadSiteBackup"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 同步整站备份到 S3 */
+        post: operations["syncSiteBackup"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1973,6 +2024,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/profile/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询 TOTP 2FA 状态 */
+        get: operations["getTotpStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/profile/totp/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 禁用 TOTP 2FA */
+        post: operations["disableTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/profile/totp/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重置 TOTP 恢复码 */
+        post: operations["regenerateTotpRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/profile/totp/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 初始化 TOTP 2FA 绑定 */
+        post: operations["setupTotp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/profile/totp/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认启用 TOTP 2FA */
+        post: operations["verifyTotpSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/search": {
         parameters: {
             query?: never;
@@ -2303,6 +2439,44 @@ export interface paths {
          * @description 仍被 Article 引用时返回 409，并在 `error.details` 携带引用信息。
          */
         delete: operations["deleteTag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出个人访问令牌 */
+        get: operations["listPersonalAccessTokens"];
+        put?: never;
+        /**
+         * 创建个人访问令牌
+         * @description 创建用于 Obsidian / PicGo / CLI 自动化的 Bearer PAT。原始令牌仅在创建响应中返回一次，服务端只存 SHA-256 Hash。仅允许浏览器 Session 调用。
+         */
+        post: operations["createPersonalAccessToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 吊销个人访问令牌 */
+        delete: operations["revokePersonalAccessToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3663,6 +3837,11 @@ export interface components {
             id: number;
             /** Format: int32 */
             media_count: number;
+            remote_error?: string | null;
+            remote_key?: string | null;
+            remote_status: string;
+            /** Format: date-time */
+            remote_synced_at?: string | null;
             sha256: string;
             /** Format: int64 */
             size_bytes: number;
@@ -3671,6 +3850,10 @@ export interface components {
             status: string;
             /** Format: int32 */
             table_count: number;
+            trigger_source: string;
+        };
+        BackupTestResponse: {
+            message: string;
         };
         BatchCommentActionResponse: {
             /**
@@ -4036,6 +4219,23 @@ export interface components {
             target_type: string;
             /** @description 个人主页，可选且仅允许 http/https。 */
             website?: string | null;
+        };
+        CreatePatRequest: {
+            /**
+             * Format: int32
+             * @description 有效天数（1–365）；留空表示不过期。
+             */
+            expires_in_days?: number | null;
+            /** @description 令牌名称（如 `Obsidian`、`PicGo`），1–80 字符。 */
+            name: string;
+            /** @description 授权范围：`content:manage` / `media:upload` / `dashboard:view` / `comments:moderate` / `settings:manage`。 */
+            scopes: string[];
+        };
+        CreatePatResponse: {
+            /** @description 令牌元数据。 */
+            item: components["schemas"]["PatItemResponse"];
+            /** @description 明文令牌（仅创建时返回一次，请立即保存）。 */
+            token: string;
         };
         CreatePreviewLinkRequest: {
             /**
@@ -4614,6 +4814,23 @@ export interface components {
             /** @description 密码。 */
             password: string;
         };
+        LoginResponse: {
+            /**
+             * Format: date-time
+             * @description 挑战过期时间。
+             */
+            challenge_expires_at?: string | null;
+            /** @description 需要 2FA 时返回的短期挑战令牌。 */
+            challenge_token?: string | null;
+            /**
+             * Format: date-time
+             * @description 无需 2FA 时返回 Session 过期时间。
+             */
+            expires_at?: string | null;
+            /** @description 是否需要完成 TOTP 双因素验证。 */
+            requires_totp: boolean;
+            user?: components["schemas"]["UserResponse"] | null;
+        };
         MediaAssetResponse: {
             alt: string;
             /** Format: date-time */
@@ -4845,6 +5062,21 @@ export interface components {
             title: string;
             /** Format: date-time */
             updated_at: string;
+        };
+        PatItemResponse: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            name: string;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            scopes: string[];
+            token_prefix: string;
         };
         /**
          * PgMetrics
@@ -6167,6 +6399,47 @@ export interface components {
             total_processes: number;
             /** @description 本次采样时刻，RFC 3339。 */
             ts: string;
+        };
+        TotpActionRequest: {
+            /** @description 6 位动态码或一次性恢复码。 */
+            code: string;
+            current_password: string;
+        };
+        TotpEnableResponse: {
+            enabled: boolean;
+            /** @description 8 枚一次性恢复码（仅返回一次，请妥善保存）。 */
+            recovery_codes: string[];
+        };
+        TotpLoginRequest: {
+            /** @description 第一步登录返回的短期挑战令牌。 */
+            challenge_token: string;
+            /** @description 6 位动态码或一次性恢复码。 */
+            code: string;
+        };
+        TotpRecoveryCodesResponse: {
+            recovery_codes: string[];
+        };
+        TotpSetupRequest: {
+            current_password: string;
+        };
+        TotpSetupResponse: {
+            account: string;
+            issuer: string;
+            /** @description 标准 `otpauth://` URI（前端本地渲染二维码）。 */
+            otpauth_uri: string;
+            /** @description Base32 编码密钥（供身份验证器手动录入）。 */
+            secret: string;
+        };
+        TotpStatusResponse: {
+            enabled: boolean;
+            /** Format: int64 */
+            recovery_codes_remaining: number;
+            /** Format: date-time */
+            verified_at?: string | null;
+        };
+        TotpVerifyRequest: {
+            /** @description 身份验证器生成的 6 位数字验证码。 */
+            code: string;
         };
         UnlockRequest: {
             /** @description 可选人机验证 token（启用 `article_unlock` 作用域时必填）。 */
@@ -7992,13 +8265,13 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 认证成功并签发 Session Cookie */
+            /** @description 认证成功（或返回 2FA 挑战） */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SessionResponse"];
+                    "application/json": components["schemas"]["LoginResponse"];
                 };
             };
             /** @description 用户名或密码错误，或账号已被禁用 */
@@ -8012,6 +8285,48 @@ export interface operations {
             };
             /** @description Origin 校验失败 */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description 触发限流 */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyLoginTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description 验证成功并签发 Session Cookie */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionResponse"];
+                };
+            };
+            /** @description 挑战无效、已过期或验证码错误 */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -8249,6 +8564,41 @@ export interface operations {
             };
         };
     };
+    testBackupS3Connection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupTestResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     deleteSiteBackup: {
         parameters: {
             query?: never;
@@ -8296,6 +8646,51 @@ export interface operations {
                 };
             };
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    syncSiteBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -13046,6 +13441,235 @@ export interface operations {
             };
         };
     };
+    getTotpStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpStatusResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    disableTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpActionRequest"];
+            };
+        };
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    regenerateTotpRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpActionRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpRecoveryCodesResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setupTotp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpSetupRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpSetupResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyTotpSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpVerifyRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnableResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     searchAdminContent: {
         parameters: {
             query?: never;
@@ -13303,7 +13927,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 分组名：appearance / email / integrations / ai / social / subscription */
+                /** @description 分组名：appearance / email / integrations / ai / social / subscription / media / backup */
                 group: string;
             };
             cookie?: never;
@@ -13353,7 +13977,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description 分组名：appearance / email / integrations / ai / social / subscription */
+                /** @description 分组名：appearance / email / integrations / ai / social / subscription / media / backup */
                 group: string;
             };
             cookie?: never;
@@ -14027,6 +14651,131 @@ export interface operations {
             };
         };
     };
+    listPersonalAccessTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatItemResponse"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPersonalAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePatRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatePatResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokePersonalAccessToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listWebhooks: {
         parameters: {
             query?: never;
@@ -14217,6 +14966,8 @@ export interface operations {
             query?: {
                 /** @description 缩略图目标宽度（16–1200 的整数）；缺省或非法时返回原图。 */
                 w?: string;
+                /** @description 可选输出格式（传 `webp` 时返回 WebP 缩略图）；需配合 `w` 使用。 */
+                format?: string;
             };
             header?: never;
             path: {

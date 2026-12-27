@@ -25,6 +25,55 @@ export interface SessionResponse {
   expires_at: string
 }
 
+export interface LoginResponse {
+  requires_totp: boolean
+  user?: AuthUser
+  expires_at?: string
+  challenge_token?: string
+  challenge_expires_at?: string
+}
+
+export type PatScope =
+  | 'content:manage'
+  | 'media:upload'
+  | 'dashboard:view'
+  | 'comments:moderate'
+  | 'settings:manage'
+
+export interface PersonalAccessTokenItem {
+  id: number
+  name: string
+  token_prefix: string
+  scopes: PatScope[]
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  created_at: string
+}
+
+export interface CreatePatResponse {
+  token: string
+  item: PersonalAccessTokenItem
+}
+
+export interface TotpStatusResponse {
+  enabled: boolean
+  verified_at: string | null
+  recovery_codes_remaining: number
+}
+
+export interface TotpSetupResponse {
+  secret: string
+  otpauth_uri: string
+  issuer: string
+  account: string
+}
+
+export interface TotpEnableResponse {
+  enabled: boolean
+  recovery_codes: string[]
+}
+
 export const authApi = {
   /** 一次性初始化：凭 BOOTSTRAP_SECRET 创建首个 Owner 并建立 Session。 */
   async bootstrap(payload: {
@@ -44,9 +93,15 @@ export const authApi = {
     return data
   },
 
-  /** 登录：Backend 先撤销旧 Session 再签发新 Session（防 Session Fixation），返回新会话。 */
+  /** 登录：未开启 2FA 时直接签发 Session；开启 2FA 时返回短期挑战令牌。 */
   async login(payload: { login: string; password: string }) {
-    const { data } = await api.post<SessionResponse>('/api/admin/auth/login', payload)
+    const { data } = await api.post<LoginResponse>('/api/admin/auth/login', payload)
+    return data
+  },
+
+  /** 登录第二步：提交 TOTP 6 位动态码或一次性恢复码完成登录。 */
+  async verifyTotpLogin(payload: { challenge_token: string; code: string }) {
+    const { data } = await api.post<SessionResponse>('/api/admin/auth/login/totp', payload)
     return data
   },
 
@@ -87,5 +142,62 @@ export const authApi = {
   /** 修改密码：需提供当前密码；成功后 Backend 撤销该用户全部 Session。 */
   async updatePassword(current_password: string, new_password: string) {
     await api.put('/api/admin/profile/password', { current_password, new_password })
+  },
+}
+
+/** 个人访问令牌（PAT）管理 API（仅浏览器 Session Cookie 可调用）。 */
+export const tokensApi = {
+  /** 列出当前用户的全部 PAT。 */
+  async list() {
+    const { data } = await api.get<PersonalAccessTokenItem[]>('/api/admin/tokens')
+    return data
+  },
+
+  /** 创建 PAT；原始明文仅返回一次。 */
+  async create(payload: { name: string; scopes: PatScope[]; expires_in_days: number | null }) {
+    const { data } = await api.post<CreatePatResponse>('/api/admin/tokens', payload)
+    return data
+  },
+
+  /** 吊销指定 PAT。 */
+  async revoke(id: number) {
+    await api.delete(`/api/admin/tokens/${id}`)
+  },
+}
+
+/** TOTP 双因素认证（2FA）管理 API（仅浏览器 Session Cookie 可调用）。 */
+export const totpApi = {
+  /** 查询当前用户 2FA 启用状态与剩余恢复码数量。 */
+  async status() {
+    const { data } = await api.get<TotpStatusResponse>('/api/admin/profile/totp')
+    return data
+  },
+
+  /** 校验当前密码并生成待绑定的 Base32 密钥与 otpauth URI。 */
+  async setup(current_password: string) {
+    const { data } = await api.post<TotpSetupResponse>('/api/admin/profile/totp/setup', {
+      current_password,
+    })
+    return data
+  },
+
+  /** 提交 6 位动态码确认启用 2FA，并返回一次性 8 枚恢复码。 */
+  async verify(code: string) {
+    const { data } = await api.post<TotpEnableResponse>('/api/admin/profile/totp/verify', { code })
+    return data
+  },
+
+  /** 校验密码与动态码/恢复码后禁用 2FA。 */
+  async disable(current_password: string, code: string) {
+    await api.post('/api/admin/profile/totp/disable', { current_password, code })
+  },
+
+  /** 校验密码与动态码后重置全部 8 枚恢复码。 */
+  async regenerateRecoveryCodes(current_password: string, code: string) {
+    const { data } = await api.post<{ recovery_codes: string[] }>(
+      '/api/admin/profile/totp/recovery-codes',
+      { current_password, code },
+    )
+    return data
   },
 }

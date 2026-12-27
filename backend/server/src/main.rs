@@ -12,8 +12,9 @@ use aries_infra::{
     PostgresEmailDeliveryRepository, PostgresGalleryRepository, PostgresHomepageRepository,
     PostgresJobRepository, PostgresJournalRepository, PostgresLinkRepository,
     PostgresLogRepository, PostgresMediaRepository, PostgresNavigationRepository,
-    PostgresPageRepository, PostgresSeriesRepository, PostgresSettingRepository,
-    PostgresSiteSettingsRepository, PostgresSubscriptionRepository, PostgresWebhookRepository,
+    PostgresPageRepository, PostgresPatRepository, PostgresSeriesRepository,
+    PostgresSettingRepository, PostgresSiteSettingsRepository, PostgresSubscriptionRepository,
+    PostgresTotpRepository, PostgresWebhookRepository, S3BackupRemoteClient,
 };
 use aries_server::{build_app, config::ServerConfig, log_store, logging, state::AppState, worker};
 use tracing::info;
@@ -56,7 +57,10 @@ async fn main() -> anyhow::Result<()> {
         database: database.clone(),
         admin_search: Arc::new(PostgresAdminSearchRepository::new(database.clone())),
         auth: Arc::new(PostgresAuthRepository::new(database.clone())),
+        tokens: Arc::new(PostgresPatRepository::new(database.clone())),
+        totp: Arc::new(PostgresTotpRepository::new(database.clone())),
         backups: Arc::new(PostgresBackupRepository::new(database.clone())),
+        backup_remote: Arc::new(S3BackupRemoteClient::new()),
         content: Arc::new(PostgresContentRepository::new(database.clone())),
         suggestions: Arc::new(PostgresContentSuggestionRepository::new(database.clone())),
         markdown: Arc::new(ComrakMarkdownRenderer),

@@ -1,6 +1,9 @@
 //! 整站备份元数据的 PostgreSQL 实现。
+use std::str::FromStr;
+
 use aries_core::backups::{
-    BackupCompletion, BackupError, BackupRepository, BackupStatus, SiteBackup,
+    BackupCompletion, BackupError, BackupRemoteStatus, BackupRepository, BackupStatus,
+    BackupTrigger, SiteBackup,
 };
 use async_trait::async_trait;
 use sqlx::{FromRow, PgPool};
@@ -25,11 +28,16 @@ impl PostgresBackupRepository {
 struct BackupRow {
     id: i64,
     status: String,
+    trigger_source: String,
     file_name: String,
     size_bytes: i64,
     sha256: String,
     table_count: i32,
     media_count: i32,
+    remote_status: String,
+    remote_key: Option<String>,
+    remote_synced_at: Option<OffsetDateTime>,
+    remote_error: Option<String>,
     error: Option<String>,
     created_by: Option<i64>,
     started_at: OffsetDateTime,
@@ -39,6 +47,7 @@ struct BackupRow {
 
 impl TryFrom<BackupRow> for SiteBackup {
     type Error = BackupError;
+
     fn try_from(row: BackupRow) -> Result<Self, Self::Error> {
         let status = match row.status.as_str() {
             "running" => BackupStatus::Running,
@@ -49,11 +58,16 @@ impl TryFrom<BackupRow> for SiteBackup {
         Ok(Self {
             id: row.id,
             status,
+            trigger_source: BackupTrigger::from_str(&row.trigger_source)?,
             file_name: row.file_name,
             size_bytes: row.size_bytes,
             sha256: row.sha256,
             table_count: row.table_count,
             media_count: row.media_count,
+            remote_status: BackupRemoteStatus::from_str(&row.remote_status)?,
+            remote_key: row.remote_key,
+            remote_synced_at: row.remote_synced_at,
+            remote_error: row.remote_error,
             error: row.error,
             created_by: row.created_by,
             started_at: row.started_at,
@@ -63,13 +77,18 @@ impl TryFrom<BackupRow> for SiteBackup {
     }
 }
 
-const COLUMNS: &str = "id, status, file_name, size_bytes, sha256, table_count, media_count, \
-    error, created_by, started_at, completed_at, created_at";
+const COLUMNS: &str = "id, status, trigger_source, file_name, size_bytes, sha256, table_count, \
+    media_count, remote_status, remote_key, remote_synced_at, remote_error, error, created_by, \
+    started_at, completed_at, created_at";
 
 #[async_trait]
 impl BackupRepository for PostgresBackupRepository {
     /// 短表锁保证并发请求只创建一个 Running 备份。
-    async fn create(&self, created_by: i64) -> Result<SiteBackup, BackupError> {
+    async fn create(
+        &self,
+        created_by: Option<i64>,
+        trigger: BackupTrigger,
+    ) -> Result<SiteBackup, BackupError> {
         let mut tx = self.pool.begin().await.map_err(map_sqlx)?;
         logged_query("LOCK TABLE site_backups IN SHARE ROW EXCLUSIVE MODE")
             .execute(&mut *tx)
@@ -86,10 +105,12 @@ impl BackupRepository for PostgresBackupRepository {
         }
         let file_name = format!("aries-backup-{}.zip", uuid::Uuid::now_v7().simple());
         let row = logged_query_as::<BackupRow>(&format!(
-            "INSERT INTO site_backups (file_name, created_by) VALUES ($1, $2) RETURNING {COLUMNS}"
+            "INSERT INTO site_backups (file_name, created_by, trigger_source)
+             VALUES ($1, $2, $3) RETURNING {COLUMNS}"
         ))
         .bind(file_name)
         .bind(created_by)
+        .bind(trigger.as_str())
         .fetch_one(&mut *tx)
         .await
         .map_err(map_sqlx)?;
@@ -159,13 +180,59 @@ impl BackupRepository for PostgresBackupRepository {
         Ok(())
     }
 
+    /// 更新异地 S3 同步状态；同步成功时自动记录 `remote_synced_at = now()`。
+    async fn update_remote_sync(
+        &self,
+        id: i64,
+        status: BackupRemoteStatus,
+        remote_key: Option<&str>,
+        error: Option<&str>,
+    ) -> Result<(), BackupError> {
+        let truncated_error = error.map(|msg| msg.chars().take(500).collect::<String>());
+        let synced_now = status == BackupRemoteStatus::Synced;
+        let result = logged_query(
+            "UPDATE site_backups
+             SET remote_status = $2,
+                 remote_key = $3,
+                 remote_synced_at = CASE WHEN $4 THEN now() ELSE remote_synced_at END,
+                 remote_error = $5
+             WHERE id = $1",
+        )
+        .bind(id)
+        .bind(status.as_str())
+        .bind(remote_key)
+        .bind(synced_now)
+        .bind(truncated_error)
+        .execute(&self.pool)
+        .await
+        .map_err(map_sqlx)?;
+        if result.rows_affected() == 0 {
+            return Err(BackupError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// 查询最近一次定时备份启动时间。
+    async fn last_scheduled_started_at(&self) -> Result<Option<OffsetDateTime>, BackupError> {
+        sqlx::query_scalar::<_, Option<OffsetDateTime>>(
+            "SELECT MAX(started_at) FROM site_backups WHERE trigger_source = 'scheduled'",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(map_sqlx)
+    }
+
     /// Running 不可删除，避免 Worker 正在写入时移除元数据。
     async fn delete(&self, id: i64) -> Result<SiteBackup, BackupError> {
-        logged_query_as::<BackupRow>(
-            &format!("DELETE FROM site_backups WHERE id = $1 AND status IN ('ready', 'failed') RETURNING {COLUMNS}"),
-        )
-        .bind(id).fetch_optional(&self.pool).await.map_err(map_sqlx)?
-        .ok_or(BackupError::NotFound)?.try_into()
+        logged_query_as::<BackupRow>(&format!(
+            "DELETE FROM site_backups WHERE id = $1 AND status IN ('ready', 'failed') RETURNING {COLUMNS}"
+        ))
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(map_sqlx)?
+        .ok_or(BackupError::NotFound)?
+        .try_into()
     }
 }
 

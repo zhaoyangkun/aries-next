@@ -9,6 +9,7 @@ import {
   GlobeIcon,
   HeartPulseIcon,
   ImageIcon,
+  ImagePlusIcon,
   ImagesIcon,
   LayersIcon,
   LayoutDashboardIcon,
@@ -26,6 +27,7 @@ import {
   SendIcon,
   SettingsIcon,
   Share2Icon,
+  ShieldCheckIcon,
   SlidersHorizontalIcon,
   SparklesIcon,
   SquareTerminalIcon,
@@ -41,8 +43,10 @@ type SidebarLink = Extract<NavItem, { url: string }>
 // 设置子导航：settings 壳（settings-aside）与侧边栏共用。
 export const settingsNavItems: SidebarLink[] = [
   { title: '个人资料', url: '/settings/', icon: UserRoundIcon, permission: 'profile:manage' },
+  { title: '安全与令牌', url: '/settings/security', icon: ShieldCheckIcon, permission: 'profile:manage' },
   { title: '外观', url: '/settings/appearance', icon: PaletteIcon, permission: 'profile:manage' },
   { title: '站点设置', url: '/settings/site', icon: SlidersHorizontalIcon, permission: 'settings:manage' },
+  { title: '媒体处理', url: '/settings/media', icon: ImagePlusIcon, permission: 'settings:manage' },
   { title: '邮件设置', url: '/settings/email', icon: MailIcon, permission: 'settings:manage' },
   { title: '邮件投递', url: '/settings/deliveries', icon: SendIcon, permission: 'settings:manage' },
   { title: '邮件订阅', url: '/settings/subscriptions', icon: MailCheckIcon, permission: 'settings:manage' },

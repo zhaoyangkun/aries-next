@@ -43,6 +43,7 @@ pub mod rate_limit;
 pub mod security;
 pub mod state;
 pub mod subscription_service;
+pub mod totp;
 pub mod worker;
 
 use aries_core::health::HealthResponse;

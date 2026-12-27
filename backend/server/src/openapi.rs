@@ -6,7 +6,7 @@
 //! 修改 API 时只需更新注解后运行根目录 `pnpm sync:api`（重新导出 YAML 并刷新
 //! 前端类型），CI 漂移检查保证注解与生成物永不脱节。
 
-use utoipa::openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+use utoipa::openapi::security::{ApiKey, ApiKeyValue, Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 #[derive(OpenApi)]
@@ -22,14 +22,21 @@ use utoipa::{Modify, OpenApi};
         crate::http::auth::bootstrap_status,
         crate::http::auth::bootstrap,
         crate::http::auth::login,
+        crate::http::auth::verify_login_totp,
         crate::http::auth::logout,
         crate::http::auth::session,
         crate::http::auth::forgot_password,
         crate::http::auth::reset_password,
+        // Admin Tokens (PAT)
+        crate::http::tokens::list_tokens,
+        crate::http::tokens::create_token,
+        crate::http::tokens::revoke_token,
         // Admin Backups
         crate::http::backups::list_backups,
         crate::http::backups::create_backup,
         crate::http::backups::download_backup,
+        crate::http::backups::sync_backup,
+        crate::http::backups::test_backup_s3,
         crate::http::backups::delete_backup,
         // Admin Search
         crate::http::admin_search::search_admin,
@@ -206,6 +213,11 @@ use utoipa::{Modify, OpenApi};
         crate::http::profile::get_profile,
         crate::http::profile::update_profile,
         crate::http::profile::update_password,
+        crate::http::totp::get_totp_status,
+        crate::http::totp::setup_totp,
+        crate::http::totp::verify_totp_setup,
+        crate::http::totp::disable_totp,
+        crate::http::totp::regenerate_recovery_codes,
         // Public Site
         crate::http::public::site::get_public_site,
         crate::http::public::captcha::get_altcha_challenge,
@@ -275,13 +287,15 @@ struct SecurityAddon;
 impl Modify for SecurityAddon {
     /// 向 OpenAPI 注册 cookieAuth 安全方案（Admin Session Cookie，Path 限定 /api/admin）。
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
-        openapi
-            .components
-            .get_or_insert_with(Default::default)
-            .add_security_scheme(
-                "cookieAuth",
-                SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("aries_admin_session"))),
-            );
+        let components = openapi.components.get_or_insert_with(Default::default);
+        components.add_security_scheme(
+            "cookieAuth",
+            SecurityScheme::ApiKey(ApiKey::Cookie(ApiKeyValue::new("aries_admin_session"))),
+        );
+        components.add_security_scheme(
+            "bearerAuth",
+            SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+        );
     }
 }
 

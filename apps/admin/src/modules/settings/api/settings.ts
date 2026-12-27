@@ -39,7 +39,56 @@ export const siteSettingsApi = {
   },
 }
 
-export type SettingGroupName = 'appearance' | 'email' | 'integrations' | 'ai' | 'social' | 'subscription'
+export type SettingGroupName =
+  | 'appearance'
+  | 'email'
+  | 'integrations'
+  | 'ai'
+  | 'social'
+  | 'subscription'
+  | 'media'
+  | 'backup'
+
+export interface MediaProcessingSettings {
+  strip_exif: boolean
+  auto_webp: boolean
+  jpeg_quality: number
+  max_width: number | null
+  pregenerate_thumbnails: boolean
+  thumbnail_widths: number[]
+}
+
+export interface BackupSettingsView {
+  schedule_enabled: boolean
+  schedule_interval_hours: number
+  schedule_hour_utc: number
+  retention_count: number
+  s3_enabled: boolean
+  s3_endpoint: string | null
+  s3_bucket: string | null
+  s3_region: string
+  s3_prefix: string
+  s3_access_key: string | null
+  s3_secret_key_set: boolean
+  s3_path_style: boolean
+  s3_retention_count: number
+}
+
+export interface BackupSettingsUpdate {
+  schedule_enabled?: boolean
+  schedule_interval_hours?: number
+  schedule_hour_utc?: number
+  retention_count?: number
+  s3_enabled?: boolean
+  s3_endpoint?: string | null
+  s3_bucket?: string | null
+  s3_region?: string
+  s3_prefix?: string
+  s3_access_key?: string | null
+  s3_secret_key?: string | null
+  s3_path_style?: boolean
+  s3_retention_count?: number
+}
 
 export type ColorSchemePreference = 'system' | 'light' | 'dark'
 export type ListDensity = 'comfortable' | 'compact'
@@ -312,6 +361,36 @@ export const settingsGroupApi = {
   /** 更新 AI 分组设置（api_key / embedding 字段三态语义见 AiSettingsUpdate），携带 expected_version 乐观锁。 */
   async updateAi(expectedVersion: number, settings: AiSettingsUpdate) {
     const { data } = await api.put<SettingGroupResponse<AiSettingsView>>('/api/admin/settings/ai', {
+      expected_version: expectedVersion,
+      settings,
+    })
+    return data
+  },
+
+  /** 读取媒体自动处理设置（EXIF 剥离 / 智能 WebP / 大图限宽 / 缩略图预生成）。 */
+  async getMedia() {
+    const { data } = await api.get<SettingGroupResponse<MediaProcessingSettings>>('/api/admin/settings/media')
+    return data
+  },
+
+  /** 更新媒体自动处理设置，携带 expected_version 乐观锁。 */
+  async updateMedia(expectedVersion: number, settings: MediaProcessingSettings) {
+    const { data } = await api.put<SettingGroupResponse<MediaProcessingSettings>>('/api/admin/settings/media', {
+      expected_version: expectedVersion,
+      settings,
+    })
+    return data
+  },
+
+  /** 读取整站备份调度与 S3 异地同步设置（仅 Owner，s3_secret_key 永不回读明文）。 */
+  async getBackup() {
+    const { data } = await api.get<SettingGroupResponse<BackupSettingsView>>('/api/admin/settings/backup')
+    return data
+  },
+
+  /** 更新整站备份调度与 S3 异地同步设置（部分合并语义 + secret 三态），携带 expected_version 乐观锁。 */
+  async updateBackup(expectedVersion: number, settings: BackupSettingsUpdate) {
+    const { data } = await api.put<SettingGroupResponse<BackupSettingsView>>('/api/admin/settings/backup', {
       expected_version: expectedVersion,
       settings,
     })

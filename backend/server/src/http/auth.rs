@@ -5,13 +5,17 @@
 use std::{convert::Infallible, net::SocketAddr, time::Duration as StdDuration};
 
 use aries_core::auth::{
-    AuditEvent, NewOwner, NewPasswordReset, NewSession, Permission, User, UserStatus,
-    validate_password, validate_username,
+    AuditEvent, NewOwner, NewPasswordReset, NewSession, NewTotpChallenge, PatScope, Permission,
+    User, UserStatus, validate_password, validate_username,
 };
 use axum::{
     Json, Router,
     extract::{ConnectInfo, FromRequestParts, OptionalFromRequestParts, State},
-    http::{HeaderMap, StatusCode, header::USER_AGENT, request::Parts},
+    http::{
+        HeaderMap, StatusCode,
+        header::{AUTHORIZATION, USER_AGENT},
+        request::Parts,
+    },
     routing::{get, post},
 };
 use axum_extra::extract::cookie::CookieJar;
@@ -39,12 +43,18 @@ const RESET_LIMIT: usize = 3;
 /// 认证类端点共用的限流窗口。
 const RATE_WINDOW: StdDuration = StdDuration::from_secs(15 * 60);
 
+/// 登录第二步 TOTP 挑战有效期（秒）。
+const TOTP_CHALLENGE_TTL_SECS: i64 = 5 * 60;
+/// 单个 TOTP 挑战最多允许失败次数，防暴力枚举 6 位验证码。
+const TOTP_CHALLENGE_MAX_ATTEMPTS: i16 = 5;
+
 /// 注册认证相关路由（挂载在 `/api/admin` 下）。
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/bootstrap/status", get(bootstrap_status))
         .route("/bootstrap", post(bootstrap))
         .route("/auth/login", post(login))
+        .route("/auth/login/totp", post(verify_login_totp))
         .route("/auth/logout", post(logout))
         .route("/auth/session", get(session))
         .route("/auth/password/forgot", post(forgot_password))
@@ -77,6 +87,40 @@ struct LoginRequest {
     login: String,
     /// 密码。
     password: String,
+}
+
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+struct TotpLoginRequest {
+    /// 第一步登录返回的短期挑战令牌。
+    challenge_token: String,
+    /// 6 位动态码或一次性恢复码。
+    code: String,
+}
+
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+struct LoginResponse {
+    /// 是否需要完成 TOTP 双因素验证。
+    requires_totp: bool,
+    /// 无需 2FA 时返回当前 User 视图。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    user: Option<UserResponse>,
+    /// 无需 2FA 时返回 Session 过期时间。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    expires_at: Option<OffsetDateTime>,
+    /// 需要 2FA 时返回的短期挑战令牌。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    challenge_token: Option<String>,
+    /// 挑战过期时间。
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    challenge_expires_at: Option<OffsetDateTime>,
 }
 
 /// 连接对端地址：由 `into_make_service_with_connect_info` 注入请求扩展；
@@ -175,30 +219,86 @@ struct MessageResponse {
     message: &'static str,
 }
 
-/// 已认证用户提取器：`FromRequestParts` 从 Session Cookie 解析身份，
+/// 当前请求的认证方式：浏览器 Session Cookie 或个人访问令牌（PAT）。
+#[derive(Debug, Clone)]
+pub enum AuthMethod {
+    Session(Uuid),
+    Pat {
+        token_id: i64,
+        scopes: Vec<PatScope>,
+    },
+}
+
+/// 已认证用户提取器：`FromRequestParts` 支持 Bearer PAT 与 Session Cookie 双通道，
 /// 是全部 Admin 端点的认证入口；权限检查由 `CurrentUser::require` 完成。
 pub struct CurrentUser {
-    pub session_id: Uuid,
+    pub auth_method: AuthMethod,
     pub user: User,
     pub expires_at: OffsetDateTime,
 }
 
 impl CurrentUser {
-    /// 权限守卫：不满足角色矩阵时返回 403 `PERMISSION_DENIED`。
+    /// 返回当前 Session ID（PAT 调用返回 `None`）。
+    pub const fn session_id(&self) -> Option<Uuid> {
+        match self.auth_method {
+            AuthMethod::Session(id) => Some(id),
+            AuthMethod::Pat { .. } => None,
+        }
+    }
+
+    /// 要求必须使用浏览器 Session Cookie（敏感操作如备份下载、改密、PAT/2FA 管理禁止 PAT）。
+    pub fn require_session(&self) -> Result<Uuid, ApiError> {
+        self.session_id().ok_or_else(|| {
+            ApiError::forbidden(
+                "SESSION_REQUIRED",
+                "This operation requires an interactive browser session",
+            )
+        })
+    }
+
+    /// 权限守卫：同时校验角色权限矩阵与 PAT Scope 交集。
     pub fn require(&self, permission: Permission) -> Result<(), ApiError> {
-        if self.user.role.allows(permission) {
-            Ok(())
-        } else {
-            Err(ApiError::forbidden(
+        if !self.user.role.allows(permission) {
+            return Err(ApiError::forbidden(
                 "PERMISSION_DENIED",
                 "Permission denied",
-            ))
+            ));
         }
+        if let AuthMethod::Pat { scopes, .. } = &self.auth_method
+            && !scopes.iter().any(|scope| scope.satisfies(permission))
+        {
+            return Err(ApiError::forbidden(
+                "PERMISSION_DENIED",
+                "Token scope does not allow this operation",
+            ));
+        }
+        Ok(())
+    }
+
+    /// 媒体上传/读取守卫：允许 `content:manage` 或最小权限的 `media:upload` PAT Scope。
+    pub fn require_media_upload(&self) -> Result<(), ApiError> {
+        if !self.user.role.allows(Permission::ManageContent) {
+            return Err(ApiError::forbidden(
+                "PERMISSION_DENIED",
+                "Permission denied",
+            ));
+        }
+        if let AuthMethod::Pat { scopes, .. } = &self.auth_method
+            && !scopes
+                .iter()
+                .any(|scope| matches!(scope, PatScope::ContentManage | PatScope::MediaUpload))
+        {
+            return Err(ApiError::forbidden(
+                "PERMISSION_DENIED",
+                "Token scope does not allow media access",
+            ));
+        }
+        Ok(())
     }
 }
 
-/// 认证流程：Cookie → Token Hash 查库 → 过期/禁用校验 → 滑动续期。
-/// 每一步失败都返回通用 401，不区分「无 Cookie」与「Session 失效」。
+/// 认证流程：若携带 `Authorization` Header，严格走 Bearer PAT 通道（绝不回退 Cookie）；
+/// 否则走 Cookie Session 通道并滑动续期。失败统一返回 401。
 impl FromRequestParts<AppState> for CurrentUser {
     type Rejection = ApiError;
 
@@ -206,6 +306,34 @@ impl FromRequestParts<AppState> for CurrentUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
+        if let Some(auth_value) = parts.headers.get(AUTHORIZATION) {
+            let raw = auth_value
+                .to_str()
+                .ok()
+                .and_then(|value| value.strip_prefix("Bearer "))
+                .map(str::trim)
+                .filter(|token| token.starts_with(super::tokens::PAT_PREFIX))
+                .ok_or_else(ApiError::unauthorized)?;
+            let found = state
+                .tokens
+                .find_active_by_hash(&hash_token(raw))
+                .await?
+                .ok_or_else(ApiError::unauthorized)?;
+            let now = OffsetDateTime::now_utc();
+            if found.is_expired(now) || found.user.status != UserStatus::Active {
+                return Err(ApiError::unauthorized());
+            }
+            let _ = state.tokens.touch_last_used(found.id).await;
+            return Ok(Self {
+                auth_method: AuthMethod::Pat {
+                    token_id: found.id,
+                    scopes: found.scopes,
+                },
+                user: found.user,
+                expires_at: found.expires_at.unwrap_or(now),
+            });
+        }
+
         let jar = CookieJar::from_headers(&parts.headers);
         let token = jar
             .get(SESSION_COOKIE)
@@ -222,7 +350,7 @@ impl FromRequestParts<AppState> for CurrentUser {
         state.auth.touch_session(found.id).await?;
 
         Ok(Self {
-            session_id: found.id,
+            auth_method: AuthMethod::Session(found.id),
             user: found.user,
             expires_at: found.expires_at,
         })
@@ -333,17 +461,17 @@ async fn bootstrap(
 }
 
 /// 管理员登录：先撤销旧 Session（防 Session Fixation）再签发新 Session；
-/// 未知用户也执行一次 Argon2id 以抹平账号枚举的时间差异。
+/// 若账号启用了 TOTP 2FA，则不签发 Cookie，返回短期挑战令牌等待第二步验证。
 #[utoipa::path(
     post,
     path = "/api/admin/auth/login",
     tag = "Admin Auth",
     operation_id = "login",
     summary = "管理员登录",
-    description = "用户名或邮箱 + 密码认证；成功后撤销旧 Session、签发新 Session Cookie（HttpOnly，Path 限定 /api/admin）。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流，未命中用户也执行一次 Argon2id 以掩盖账号枚举的时间差异。",
+    description = "用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。",
     request_body = LoginRequest,
     responses(
-        (status = 200, description = "认证成功并签发 Session Cookie", body = SessionResponse),
+        (status = 200, description = "认证成功（或返回 2FA 挑战）", body = LoginResponse),
         (status = 401, description = "用户名或密码错误，或账号已被禁用", body = crate::openapi::ErrorResponse),
         (status = 403, description = "Origin 校验失败", body = crate::openapi::ErrorResponse),
         (status = 429, description = "触发限流", body = crate::openapi::ErrorResponse),
@@ -355,7 +483,7 @@ async fn login(
     headers: HeaderMap,
     peer: Option<ClientPeer>,
     ApiJson(request): ApiJson<LoginRequest>,
-) -> Result<(CookieJar, Json<SessionResponse>), ApiError> {
+) -> Result<(CookieJar, Json<LoginResponse>), ApiError> {
     let login = request.login.trim().to_ascii_lowercase();
     let rate_key = format!("login:{login}");
     let decision = state
@@ -432,6 +560,47 @@ async fn login(
         }
     }
 
+    // 若用户已启用 TOTP 2FA，则签发 5 分钟挑战令牌，等待第二步验证完成。
+    if state
+        .totp
+        .find_factor(credentials.user.id)
+        .await?
+        .is_some_and(|factor| factor.enabled)
+    {
+        let challenge_token = generate_token()?;
+        let challenge_expires_at =
+            OffsetDateTime::now_utc() + time::Duration::seconds(TOTP_CHALLENGE_TTL_SECS);
+        state
+            .totp
+            .create_challenge(NewTotpChallenge {
+                id: Uuid::now_v7(),
+                user_id: credentials.user.id,
+                token_hash: hash_token(&challenge_token),
+                expires_at: challenge_expires_at,
+            })
+            .await?;
+        state
+            .auth
+            .write_audit(AuditEvent {
+                actor_user_id: Some(credentials.user.id),
+                action: "auth.login_totp_required".to_owned(),
+                target_type: "user".to_owned(),
+                target_id: Some(credentials.user.id.to_string()),
+                metadata: serde_json::json!({}),
+            })
+            .await?;
+        return Ok((
+            jar,
+            Json(LoginResponse {
+                requires_totp: true,
+                user: None,
+                expires_at: None,
+                challenge_token: Some(challenge_token),
+                challenge_expires_at: Some(challenge_expires_at),
+            }),
+        ));
+    }
+
     revoke_cookie_session(&state, &jar).await?;
     state.auth.update_last_login(credentials.user.id).await?;
     state
@@ -446,7 +615,140 @@ async fn login(
         .await?;
     info!(user_id = credentials.user.id, "login succeeded");
 
-    issue_session(&state, jar, &headers, credentials.user).await
+    let (jar, Json(session)) = issue_session(&state, jar, &headers, credentials.user).await?;
+    Ok((
+        jar,
+        Json(LoginResponse {
+            requires_totp: false,
+            user: Some(session.user),
+            expires_at: Some(session.expires_at),
+            challenge_token: None,
+            challenge_expires_at: None,
+        }),
+    ))
+}
+
+/// 登录第二步：校验 TOTP 6 位动态码或一次性恢复码，通过后签发 Session Cookie。
+#[utoipa::path(
+    post,
+    path = "/api/admin/auth/login/totp",
+    tag = "Admin Auth",
+    operation_id = "verifyLoginTotp",
+    summary = "完成 TOTP 双因素登录验证",
+    request_body = TotpLoginRequest,
+    responses(
+        (status = 200, description = "验证成功并签发 Session Cookie", body = SessionResponse),
+        (status = 401, description = "挑战无效、已过期或验证码错误", body = crate::openapi::ErrorResponse),
+        (status = 429, description = "触发限流", body = crate::openapi::ErrorResponse),
+    )
+)]
+async fn verify_login_totp(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    headers: HeaderMap,
+    peer: Option<ClientPeer>,
+    ApiJson(request): ApiJson<TotpLoginRequest>,
+) -> Result<(CookieJar, Json<SessionResponse>), ApiError> {
+    let ip = super::public::client_ip(&headers, peer.and_then(|ClientPeer(addr)| addr));
+    let decision =
+        state
+            .rate_limiter
+            .check(&format!("login_totp_ip:{ip}"), LOGIN_IP_LIMIT, RATE_WINDOW);
+    if !decision.allowed() {
+        return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
+    }
+
+    let challenge = state
+        .totp
+        .find_active_challenge(&hash_token(&request.challenge_token))
+        .await?
+        .ok_or_else(|| {
+            ApiError::unauthorized_with("INVALID_TOTP_CHALLENGE", "Challenge is invalid or expired")
+        })?;
+    if challenge.user.status != UserStatus::Active
+        || challenge.attempts >= TOTP_CHALLENGE_MAX_ATTEMPTS
+    {
+        return Err(ApiError::unauthorized_with(
+            "INVALID_TOTP_CHALLENGE",
+            "Challenge is invalid or expired",
+        ));
+    }
+    let factor = state
+        .totp
+        .find_factor(challenge.user_id)
+        .await?
+        .filter(|f| f.enabled)
+        .ok_or_else(|| {
+            ApiError::unauthorized_with("INVALID_TOTP_CHALLENGE", "Challenge is invalid or expired")
+        })?;
+    let secret =
+        crate::totp::decrypt_secret(&state.config.bootstrap_secret, &factor.secret_ciphertext)?;
+    let now_unix = OffsetDateTime::now_utc().unix_timestamp();
+
+    let method = if let Some(step) = crate::totp::verify_totp(&secret, &request.code, now_unix) {
+        if state.totp.record_used_step(challenge.user_id, step).await? {
+            Some("totp")
+        } else {
+            None
+        }
+    } else {
+        let normalized = crate::totp::normalize_recovery_code(&request.code);
+        if normalized.len() == 8
+            && state
+                .totp
+                .consume_recovery_code(challenge.user_id, &hash_token(&normalized))
+                .await?
+        {
+            Some("recovery_code")
+        } else {
+            None
+        }
+    };
+
+    let Some(method) = method else {
+        let _ = state
+            .totp
+            .increment_challenge_attempts(challenge.id, TOTP_CHALLENGE_MAX_ATTEMPTS)
+            .await;
+        let _ = state
+            .auth
+            .write_audit(AuditEvent {
+                actor_user_id: Some(challenge.user_id),
+                action: "auth.login_totp_failed".to_owned(),
+                target_type: "user".to_owned(),
+                target_id: Some(challenge.user_id.to_string()),
+                metadata: serde_json::json!({}),
+            })
+            .await;
+        return Err(ApiError::unauthorized_with(
+            "INVALID_TOTP_CODE",
+            "Verification code is invalid",
+        ));
+    };
+
+    if !state.totp.consume_challenge(challenge.id).await? {
+        return Err(ApiError::unauthorized_with(
+            "INVALID_TOTP_CHALLENGE",
+            "Challenge is invalid or expired",
+        ));
+    }
+    revoke_cookie_session(&state, &jar).await?;
+    state.auth.update_last_login(challenge.user_id).await?;
+    state
+        .auth
+        .write_audit(AuditEvent {
+            actor_user_id: Some(challenge.user_id),
+            action: "auth.login_succeeded".to_owned(),
+            target_type: "session".to_owned(),
+            target_id: None,
+            metadata: serde_json::json!({ "method": method }),
+        })
+        .await?;
+    info!(
+        user_id = challenge.user_id,
+        method, "login succeeded via 2FA"
+    );
+    issue_session(&state, jar, &headers, challenge.user).await
 }
 
 /// 登出：撤销当前 Session、清除 Cookie 并写审计。
@@ -469,14 +771,15 @@ async fn logout(
     jar: CookieJar,
     current: CurrentUser,
 ) -> Result<(CookieJar, StatusCode), ApiError> {
-    state.auth.revoke_session(current.session_id).await?;
+    let session_id = current.require_session()?;
+    state.auth.revoke_session(session_id).await?;
     state
         .auth
         .write_audit(AuditEvent {
             actor_user_id: Some(current.user.id),
             action: "auth.logout".to_owned(),
             target_type: "session".to_owned(),
-            target_id: Some(current.session_id.to_string()),
+            target_id: Some(session_id.to_string()),
             metadata: serde_json::json!({}),
         })
         .await?;

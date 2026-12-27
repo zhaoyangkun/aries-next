@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 const api = vi.hoisted(() => ({
   session: vi.fn(),
   login: vi.fn(),
+  verifyTotpLogin: vi.fn(),
   bootstrap: vi.fn(),
   logout: vi.fn(),
   unauthorized: vi.fn(),
@@ -81,5 +82,34 @@ describe('session store', () => {
 
     expect(store.hasPermission('dashboard:view')).toBe(true)
     expect(store.hasPermission('content:manage')).toBe(false)
+  })
+
+  it('handles two-step TOTP challenge and completes login', async () => {
+    api.login.mockResolvedValue({
+      requires_totp: true,
+      challenge_token: 'chal-123',
+      challenge_expires_at: '2026-12-27T02:05:00Z',
+    })
+    api.verifyTotpLogin.mockResolvedValue({
+      user,
+      expires_at: '2026-12-27T14:00:00Z',
+    })
+    const store = useSessionStore()
+
+    const step1 = await store.login('owner', 'password')
+    expect(step1).toEqual({
+      requiresTotp: true,
+      challengeToken: 'chal-123',
+      challengeExpiresAt: '2026-12-27T02:05:00Z',
+    })
+    expect(store.isAuthenticated).toBe(false)
+
+    await store.verifyTotpLogin('chal-123', '123456')
+    expect(store.isAuthenticated).toBe(true)
+    expect(store.user).toEqual(user)
+    expect(api.verifyTotpLogin).toHaveBeenCalledWith({
+      challenge_token: 'chal-123',
+      code: '123456',
+    })
   })
 })

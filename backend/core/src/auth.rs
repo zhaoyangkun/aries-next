@@ -349,6 +349,221 @@ pub trait AuthRepository: Send + Sync {
     async fn list_audit(&self, query: AuditListQuery) -> Result<AuditPage, AuthError>;
 }
 
+/// 个人访问令牌（PAT）权限范围；与后台角色权限矩阵取交集生效。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PatScope {
+    #[serde(rename = "content:manage")]
+    ContentManage,
+    #[serde(rename = "media:upload")]
+    MediaUpload,
+    #[serde(rename = "dashboard:view")]
+    DashboardView,
+    #[serde(rename = "comments:moderate")]
+    CommentsModerate,
+    #[serde(rename = "settings:manage")]
+    SettingsManage,
+}
+
+impl PatScope {
+    /// 返回稳定字符串标识，与数据库 `scopes` 列及前端一致。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ContentManage => "content:manage",
+            Self::MediaUpload => "media:upload",
+            Self::DashboardView => "dashboard:view",
+            Self::CommentsModerate => "comments:moderate",
+            Self::SettingsManage => "settings:manage",
+        }
+    }
+
+    /// 对应角色权限矩阵中的基础权限要求。
+    pub const fn required_permission(self) -> Permission {
+        match self {
+            Self::ContentManage | Self::MediaUpload => Permission::ManageContent,
+            Self::DashboardView => Permission::ViewDashboard,
+            Self::CommentsModerate => Permission::ModerateComments,
+            Self::SettingsManage => Permission::ManageSettings,
+        }
+    }
+
+    /// 判断 `Permission` 是否由本 Scope 覆盖（`media:upload` 仅覆盖上传/读取媒体，不覆盖通用内容管理）。
+    pub const fn satisfies(self, permission: Permission) -> bool {
+        matches!(
+            (self, permission),
+            (Self::ContentManage, Permission::ManageContent)
+                | (Self::DashboardView, Permission::ViewDashboard)
+                | (Self::CommentsModerate, Permission::ModerateComments)
+                | (Self::SettingsManage, Permission::ManageSettings)
+        )
+    }
+}
+
+impl fmt::Display for PatScope {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for PatScope {
+    type Err = AuthError;
+
+    /// 解析 Scope 字符串；未知取值返回 `AuthError::InvalidRole`。
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "content:manage" => Ok(Self::ContentManage),
+            "media:upload" => Ok(Self::MediaUpload),
+            "dashboard:view" => Ok(Self::DashboardView),
+            "comments:moderate" => Ok(Self::CommentsModerate),
+            "settings:manage" => Ok(Self::SettingsManage),
+            _ => Err(AuthError::InvalidRole),
+        }
+    }
+}
+
+/// 个人访问令牌元数据（不含原始 Token 与 Hash）。
+#[derive(Debug, Clone)]
+pub struct PersonalAccessToken {
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub token_prefix: String,
+    pub scopes: Vec<PatScope>,
+    pub expires_at: Option<OffsetDateTime>,
+    pub last_used_at: Option<OffsetDateTime>,
+    pub revoked_at: Option<OffsetDateTime>,
+    pub created_at: OffsetDateTime,
+}
+
+/// 创建 PAT 入参；`token_hash` 为原始 Token 的 SHA-256 摘要。
+#[derive(Debug, Clone)]
+pub struct NewPersonalAccessToken {
+    pub user_id: i64,
+    pub name: String,
+    pub token_prefix: String,
+    pub token_hash: Vec<u8>,
+    pub scopes: Vec<PatScope>,
+    pub expires_at: Option<OffsetDateTime>,
+}
+
+/// 通过 Hash 校验的活跃 PAT 视图。
+#[derive(Debug, Clone)]
+pub struct AuthenticatedPat {
+    pub id: i64,
+    pub scopes: Vec<PatScope>,
+    pub expires_at: Option<OffsetDateTime>,
+    pub user: User,
+}
+
+impl AuthenticatedPat {
+    /// 判断令牌在指定时刻是否已过期。
+    pub fn is_expired(&self, now: OffsetDateTime) -> bool {
+        self.expires_at.is_some_and(|exp| exp <= now)
+    }
+}
+
+/// 个人访问令牌仓储契约。
+#[async_trait]
+pub trait PersonalAccessTokenRepository: Send + Sync {
+    /// 创建 PAT 记录。
+    async fn create(&self, token: NewPersonalAccessToken)
+    -> Result<PersonalAccessToken, AuthError>;
+    /// 列出指定用户的全部 PAT（按创建时间倒序）。
+    async fn list_by_user(&self, user_id: i64) -> Result<Vec<PersonalAccessToken>, AuthError>;
+    /// 按 Token Hash 查找未吊销的 PAT 及所属用户。
+    async fn find_active_by_hash(
+        &self,
+        token_hash: &[u8],
+    ) -> Result<Option<AuthenticatedPat>, AuthError>;
+    /// 节流刷新 `last_used_at`（距上次超过 1 分钟才更新，降低写放大）。
+    async fn touch_last_used(&self, token_id: i64) -> Result<(), AuthError>;
+    /// 吊销用户自己的指定令牌；已吊销或不属于该用户返回 `Ok(false)`。
+    async fn revoke(&self, user_id: i64, token_id: i64) -> Result<bool, AuthError>;
+}
+
+/// 用户 TOTP 因子记录（`secret_ciphertext` 为应用层加密后的密文）。
+#[derive(Debug, Clone)]
+pub struct UserTotpFactor {
+    pub user_id: i64,
+    pub secret_ciphertext: String,
+    pub enabled: bool,
+    pub last_used_step: Option<i64>,
+    pub verified_at: Option<OffsetDateTime>,
+}
+
+/// 新建登录第二步 TOTP 挑战入参。
+#[derive(Debug, Clone)]
+pub struct NewTotpChallenge {
+    pub id: Uuid,
+    pub user_id: i64,
+    pub token_hash: Vec<u8>,
+    pub expires_at: OffsetDateTime,
+}
+
+/// 活跃登录第二步 TOTP 挑战记录。
+#[derive(Debug, Clone)]
+pub struct TotpChallenge {
+    pub id: Uuid,
+    pub user_id: i64,
+    pub attempts: i16,
+    pub expires_at: OffsetDateTime,
+    pub user: User,
+}
+
+/// TOTP 双因素认证仓储契约。
+#[async_trait]
+pub trait TotpRepository: Send + Sync {
+    /// 查询用户的 TOTP 因子（含待验证与已启用）。
+    async fn find_factor(&self, user_id: i64) -> Result<Option<UserTotpFactor>, AuthError>;
+    /// 写入或覆盖待验证的 TOTP 因子（保持 `enabled = false`）。
+    async fn upsert_pending_factor(
+        &self,
+        user_id: i64,
+        secret_ciphertext: &str,
+    ) -> Result<(), AuthError>;
+    /// 事务内启用 TOTP 因子、记录首次验证时间步并写入恢复码 Hash 集合。
+    async fn enable_factor(
+        &self,
+        user_id: i64,
+        step: i64,
+        recovery_code_hashes: &[Vec<u8>],
+    ) -> Result<(), AuthError>;
+    /// 原子记录已使用的 TOTP 时间步，防止同一 30s 窗口内的重放攻击。
+    async fn record_used_step(&self, user_id: i64, step: i64) -> Result<bool, AuthError>;
+    /// 原子消费一枚未使用的恢复码。
+    async fn consume_recovery_code(
+        &self,
+        user_id: i64,
+        code_hash: &[u8],
+    ) -> Result<bool, AuthError>;
+    /// 事务内替换用户的全部恢复码。
+    async fn replace_recovery_codes(
+        &self,
+        user_id: i64,
+        recovery_code_hashes: &[Vec<u8>],
+    ) -> Result<(), AuthError>;
+    /// 统计剩余未使用恢复码数量。
+    async fn count_remaining_recovery_codes(&self, user_id: i64) -> Result<i64, AuthError>;
+    /// 事务内禁用并清理 TOTP 因子、恢复码与待消费登录挑战。
+    async fn disable_factor(&self, user_id: i64) -> Result<(), AuthError>;
+    /// 创建登录第二步 TOTP 挑战。
+    async fn create_challenge(&self, challenge: NewTotpChallenge) -> Result<(), AuthError>;
+    /// 按 Token Hash 查找未消费、未过期的 TOTP 登录挑战及关联用户。
+    async fn find_active_challenge(
+        &self,
+        token_hash: &[u8],
+    ) -> Result<Option<TotpChallenge>, AuthError>;
+    /// 递增挑战失败次数；达到上限时原子标记为已消费，防止暴力枚举 6 位验证码。
+    async fn increment_challenge_attempts(
+        &self,
+        challenge_id: Uuid,
+        max_attempts: i16,
+    ) -> Result<i16, AuthError>;
+    /// 原子消费指定登录挑战（仅允许单次使用）。
+    async fn consume_challenge(&self, challenge_id: Uuid) -> Result<bool, AuthError>;
+    /// 物理清理已过期或已消费的挑战行。
+    async fn delete_expired_challenges(&self) -> Result<u64, AuthError>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1460,7 +1460,7 @@ paths:
       tags:
       - Admin Auth
       summary: 管理员登录
-      description: 用户名或邮箱 + 密码认证；成功后撤销旧 Session、签发新 Session Cookie（HttpOnly，Path 限定 /api/admin）。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流，未命中用户也执行一次 Argon2id 以掩盖账号枚举的时间差异。
+      description: '用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。'
       operationId: login
       requestBody:
         content:
@@ -1470,11 +1470,11 @@ paths:
         required: true
       responses:
         '200':
-          description: 认证成功并签发 Session Cookie
+          description: 认证成功（或返回 2FA 挑战）
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/SessionResponse'
+                $ref: '#/components/schemas/LoginResponse'
         '401':
           description: 用户名或密码错误，或账号已被禁用
           content:
@@ -1483,6 +1483,37 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '403':
           description: Origin 校验失败
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '429':
+          description: 触发限流
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /api/admin/auth/login/totp:
+    post:
+      tags:
+      - Admin Auth
+      summary: 完成 TOTP 双因素登录验证
+      operationId: verifyLoginTotp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpLoginRequest'
+        required: true
+      responses:
+        '200':
+          description: 验证成功并签发 Session Cookie
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '401':
+          description: 挑战无效、已过期或验证码错误
           content:
             application/json:
               schema:
@@ -1650,6 +1681,30 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/backups/s3/test:
+    post:
+      tags:
+      - Admin Backups
+      summary: 测试备份 S3 连通性
+      operationId: testBackupS3Connection
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupTestResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/backups/{id}:
     delete:
       tags:
@@ -1690,6 +1745,42 @@ paths:
           content:
             application/zip: {}
         '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/backups/{id}/sync:
+    post:
+      tags:
+      - Admin Backups
+      summary: 同步整站备份到 S3
+      operationId: syncSiteBackup
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
           content:
             application/json:
               schema:
@@ -6063,6 +6154,171 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/profile/totp:
+    get:
+      tags:
+      - Admin Profile
+      summary: 查询 TOTP 2FA 状态
+      operationId: getTotpStatus
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpStatusResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/profile/totp/disable:
+    post:
+      tags:
+      - Admin Profile
+      summary: 禁用 TOTP 2FA
+      operationId: disableTotp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpActionRequest'
+        required: true
+      responses:
+        '204': {}
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/profile/totp/recovery-codes:
+    post:
+      tags:
+      - Admin Profile
+      summary: 重置 TOTP 恢复码
+      operationId: regenerateTotpRecoveryCodes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpActionRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpRecoveryCodesResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/profile/totp/setup:
+    post:
+      tags:
+      - Admin Profile
+      summary: 初始化 TOTP 2FA 绑定
+      operationId: setupTotp
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpSetupRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpSetupResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/profile/totp/verify:
+    post:
+      tags:
+      - Admin Profile
+      summary: 确认启用 TOTP 2FA
+      operationId: verifyTotpSetup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TotpVerifyRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TotpEnableResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/search:
     get:
       tags:
@@ -6298,7 +6554,7 @@ paths:
       parameters:
       - name: group
         in: path
-        description: 分组名：appearance / email / integrations / ai / social / subscription
+        description: 分组名：appearance / email / integrations / ai / social / subscription / media / backup
         required: true
         schema:
           type: string
@@ -6338,7 +6594,7 @@ paths:
       parameters:
       - name: group
         in: path
-        description: 分组名：appearance / email / integrations / ai / social / subscription
+        description: 分组名：appearance / email / integrations / ai / social / subscription / media / backup
         required: true
         schema:
           type: string
@@ -6955,6 +7211,99 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
       security:
       - cookieAuth: []
+  /api/admin/tokens:
+    get:
+      tags:
+      - Admin Tokens
+      summary: 列出个人访问令牌
+      operationId: listPersonalAccessTokens
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PatItemResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+    post:
+      tags:
+      - Admin Tokens
+      summary: 创建个人访问令牌
+      description: 创建用于 Obsidian / PicGo / CLI 自动化的 Bearer PAT。原始令牌仅在创建响应中返回一次，服务端只存 SHA-256 Hash。仅允许浏览器 Session 调用。
+      operationId: createPersonalAccessToken
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePatRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatePatResponse'
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
+  /api/admin/tokens/{id}:
+    delete:
+      tags:
+      - Admin Tokens
+      summary: 吊销个人访问令牌
+      operationId: revokePersonalAccessToken
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204': {}
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - cookieAuth: []
   /api/admin/webhooks:
     get:
       tags:
@@ -7134,6 +7483,12 @@ paths:
       - name: w
         in: query
         description: 缩略图目标宽度（16–1200 的整数）；缺省或非法时返回原图。
+        required: false
+        schema:
+          type: string
+      - name: format
+        in: query
+        description: 可选输出格式（传 `webp` 时返回 WebP 缩略图）；需配合 `w` 使用。
         required: false
         schema:
           type: string
@@ -9296,11 +9651,13 @@ components:
       required:
       - id
       - status
+      - trigger_source
       - file_name
       - size_bytes
       - sha256
       - table_count
       - media_count
+      - remote_status
       - started_at
       - created_at
       properties:
@@ -9324,6 +9681,21 @@ components:
         media_count:
           type: integer
           format: int32
+        remote_error:
+          type:
+          - string
+          - 'null'
+        remote_key:
+          type:
+          - string
+          - 'null'
+        remote_status:
+          type: string
+        remote_synced_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
         sha256:
           type: string
         size_bytes:
@@ -9337,6 +9709,15 @@ components:
         table_count:
           type: integer
           format: int32
+        trigger_source:
+          type: string
+    BackupTestResponse:
+      type: object
+      required:
+      - message
+      properties:
+        message:
+          type: string
     BatchCommentActionResponse:
       type: object
       required:
@@ -10022,6 +10403,39 @@ components:
           - string
           - 'null'
           description: 个人主页，可选且仅允许 http/https。
+    CreatePatRequest:
+      type: object
+      required:
+      - name
+      - scopes
+      properties:
+        expires_in_days:
+          type:
+          - integer
+          - 'null'
+          format: int32
+          description: 有效天数（1–365）；留空表示不过期。
+          minimum: 0
+        name:
+          type: string
+          description: 令牌名称（如 `Obsidian`、`PicGo`），1–80 字符。
+        scopes:
+          type: array
+          items:
+            type: string
+          description: 授权范围：`content:manage` / `media:upload` / `dashboard:view` / `comments:moderate` / `settings:manage`。
+    CreatePatResponse:
+      type: object
+      required:
+      - token
+      - item
+      properties:
+        item:
+          $ref: '#/components/schemas/PatItemResponse'
+          description: 令牌元数据。
+        token:
+          type: string
+          description: 明文令牌（仅创建时返回一次，请立即保存）。
     CreatePreviewLinkRequest:
       type: object
       properties:
@@ -11165,6 +11579,36 @@ components:
         password:
           type: string
           description: 密码。
+    LoginResponse:
+      type: object
+      required:
+      - requires_totp
+      properties:
+        challenge_expires_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: 挑战过期时间。
+        challenge_token:
+          type:
+          - string
+          - 'null'
+          description: 需要 2FA 时返回的短期挑战令牌。
+        expires_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          description: 无需 2FA 时返回 Session 过期时间。
+        requires_totp:
+          type: boolean
+          description: 是否需要完成 TOTP 双因素验证。
+        user:
+          oneOf:
+          - $ref: '#/components/schemas/UserResponse'
+            description: 无需 2FA 时返回当前 User 视图。
+          - type: 'null'
     MediaAssetResponse:
       type: object
       required:
@@ -11606,6 +12050,44 @@ components:
         updated_at:
           type: string
           format: date-time
+    PatItemResponse:
+      type: object
+      required:
+      - id
+      - name
+      - token_prefix
+      - scopes
+      - created_at
+      properties:
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        id:
+          type: integer
+          format: int64
+        last_used_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        name:
+          type: string
+        revoked_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        scopes:
+          type: array
+          items:
+            type: string
+        token_prefix:
+          type: string
     PgMetrics:
       type: object
       title: PgMetrics
@@ -14012,6 +14494,100 @@ components:
         ts:
           type: string
           description: 本次采样时刻，RFC 3339。
+    TotpActionRequest:
+      type: object
+      required:
+      - current_password
+      - code
+      properties:
+        code:
+          type: string
+          description: 6 位动态码或一次性恢复码。
+        current_password:
+          type: string
+    TotpEnableResponse:
+      type: object
+      required:
+      - enabled
+      - recovery_codes
+      properties:
+        enabled:
+          type: boolean
+        recovery_codes:
+          type: array
+          items:
+            type: string
+          description: 8 枚一次性恢复码（仅返回一次，请妥善保存）。
+    TotpLoginRequest:
+      type: object
+      required:
+      - challenge_token
+      - code
+      properties:
+        challenge_token:
+          type: string
+          description: 第一步登录返回的短期挑战令牌。
+        code:
+          type: string
+          description: 6 位动态码或一次性恢复码。
+    TotpRecoveryCodesResponse:
+      type: object
+      required:
+      - recovery_codes
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
+    TotpSetupRequest:
+      type: object
+      required:
+      - current_password
+      properties:
+        current_password:
+          type: string
+    TotpSetupResponse:
+      type: object
+      required:
+      - secret
+      - otpauth_uri
+      - issuer
+      - account
+      properties:
+        account:
+          type: string
+        issuer:
+          type: string
+        otpauth_uri:
+          type: string
+          description: 标准 `otpauth://` URI（前端本地渲染二维码）。
+        secret:
+          type: string
+          description: Base32 编码密钥（供身份验证器手动录入）。
+    TotpStatusResponse:
+      type: object
+      required:
+      - enabled
+      - recovery_codes_remaining
+      properties:
+        enabled:
+          type: boolean
+        recovery_codes_remaining:
+          type: integer
+          format: int64
+        verified_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    TotpVerifyRequest:
+      type: object
+      required:
+      - code
+      properties:
+        code:
+          type: string
+          description: 身份验证器生成的 6 位数字验证码。
     UnlockRequest:
       type: object
       required:
@@ -14390,6 +14966,9 @@ components:
         url:
           type: string
   securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
     cookieAuth:
       type: apiKey
       in: cookie
