@@ -51,6 +51,12 @@ import {
   type ArticleStatusCommand,
   type ArticleTag,
 } from '@/modules/articles/api/articles'
+import {
+  customSortSelection,
+  isCustomSortMode,
+  resolveNormalSortSelection,
+  type SortSelection,
+} from '@/modules/articles/utils/sortMode'
 import { useSessionStore } from '@/modules/auth/stores/session'
 import { getApiError } from '@/shared/api/client'
 import { toast } from 'vue-sonner'
@@ -97,15 +103,22 @@ const deleteConfirmOpen = ref(false)
 const pendingDelete = ref<AdminArticle | null>(null)
 const deleting = ref(false)
 
-// 「排序」模式（sort_order 升序）下展示拖拽手柄与上下箭头；切到该模式固定升序。
-const reorderMode = computed(() => sort.value === 'sort_order')
+// 自定义排序模式（sort_order 升序）下展示拖拽手柄与上下箭头；切到该模式固定升序。
+const reorderMode = computed(() => isCustomSortMode(sort.value))
+const rememberedNormalSort = ref<SortSelection>(
+  resolveNormalSortSelection({ sort: sort.value, order: order.value }),
+)
 const reordering = ref(false)
 // 是否存在下一页：排序模式下据此判断页尾下移是否可用。
 const hasNextPage = computed(() => page.value * pageSize.value < total.value)
 const dragIndex = ref<number | null>(null)
 const dropTargetIndex = ref<number | null>(null)
 watch(sort, (field) => {
-  if (field === 'sort_order') order.value = 'asc'
+  if (isCustomSortMode(field)) order.value = 'asc'
+})
+// 记录最近的普通排序，退出自定义排序时恢复；处于自定义排序期间不被 sort_order 覆盖。
+watch([sort, order], ([field, direction]) => {
+  if (!isCustomSortMode(field)) rememberedNormalSort.value = { sort: field, order: direction }
 })
 
 // 拖拽视觉反馈：被拖行半透明，悬停目标行高亮（含顶部插入线语义）。
@@ -191,6 +204,19 @@ function handleSort(field: string) {
   }
   sort.value = field as ArticleSort
   order.value = 'desc'
+}
+
+// 工具栏「自定义排序」开关：进入固定升序，退出恢复进入前的普通排序（与排序下拉框共用 sort 状态）。
+function toggleCustomSortMode() {
+  if (reorderMode.value) {
+    const restored = resolveNormalSortSelection(rememberedNormalSort.value)
+    sort.value = restored.sort
+    order.value = restored.order
+    return
+  }
+  const custom = customSortSelection()
+  sort.value = custom.sort
+  order.value = custom.order
 }
 
 async function batchChangeStatus(command: ArticleStatusCommand) {
@@ -640,11 +666,12 @@ function authorText(article: AdminArticle) {
                 <SelectItem value="published_at">按发布时间</SelectItem>
                 <SelectItem value="created_at">按创建时间</SelectItem>
                 <SelectItem value="title">按标题</SelectItem>
-                <SelectItem value="sort_order">按排序（可拖拽）</SelectItem>
+                <SelectItem value="sort_order">自定义排序（可拖拽）</SelectItem>
               </SelectContent>
             </Select>
             <Select
               :model-value="order"
+              :disabled="reorderMode"
               @update:model-value="(val) => { if (val != null) order = String(val) as ArticleSortOrder }"
             >
               <SelectTrigger size="sm" aria-label="排序方向" class="w-20 text-xs">
@@ -655,9 +682,24 @@ function authorText(article: AdminArticle) {
                 <SelectItem value="asc">升序</SelectItem>
               </SelectContent>
             </Select>
+            <Button
+              type="button"
+              size="sm"
+              :variant="reorderMode ? 'default' : 'outline'"
+              :aria-pressed="reorderMode"
+              class="text-xs"
+              title="切换为拖动调整文章展示顺序"
+              @click="toggleCustomSortMode"
+            >
+              <GripVerticalIcon />
+              {{ reorderMode ? '完成排序' : '自定义排序' }}
+            </Button>
             <AppDataTableColumnToggle :table="tableRef?.table" class="ml-auto" />
           </div>
         </CardHeader>
+        <div v-if="reorderMode" class="border-b bg-muted/40 px-4 py-2.5 text-xs text-muted-foreground">
+          自定义排序模式：拖动文章行（或点击左侧箭头）调整顺序，松开后自动保存并同步到公开站。置顶文章始终排在最前，不能与未置顶文章跨组拖动；跨页调整可使用左侧箭头按钮或「移到最前 / 最后」。
+        </div>
         <CardContent class="p-0">
           <AppDataTable ref="tableRef" v-model:selection="selection" :data="articles" :columns="articleColumns"
             storage-key="articles"
