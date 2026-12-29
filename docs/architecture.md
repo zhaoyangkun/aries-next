@@ -67,6 +67,7 @@ Admin 使用 PostgreSQL Server Session，不向 Browser 暴露长期 JWT。登�
 - Production 必须将 `SESSION_COOKIE_SECURE` 设为 `true` 并仅通过 HTTPS 访问 Admin。
 - Login 会先撤销当前 Cookie 对应的旧 Session 再签发新 Session，避免 Session Fixation；修改密码、完成密码重置或禁用 User 时撤销该 User 的全部 Session。
 - 登录、找回密码等敏感端点有内存滑动窗口限流（`backend/server/src/rate_limit.rs`）。
+- 后台登录支持可选人机验证：在「设置 → 集成」选择 Captcha 提供商（Turnstile / 自托管 Altcha / 自托管滑块）并勾选 `login` 作用域后，密码登录请求须携带 `captcha_token`，Backend 在账号/IP 限流之后、密码哈希校验之前完成验证（默认关闭；TOTP 第二步由一次性 `challenge_token` 与限流保护，不重复验证）。
 - **TOTP 双因素认证（2FA）**：支持 RFC 6238 HMAC-SHA1（30s / 6 位 / `±1` 时间步容错），密钥使用由 `BOOTSTRAP_SECRET` 派生的密钥经 Encrypt-then-MAC（`v1:<nonce>:<ct>:<mac>`）静态加密存储；通过 `last_used_step` 原子更新防重放，登录挑战连续失败 5 次作废，并提供 8 枚一次性恢复码。
 - **个人访问令牌（PAT）**：面向 Obsidian、PicGo 等非浏览器写作工具（前缀 `aries_pat_`），数据库仅存 SHA-256 Hash，按最小权限 Scope（如 `media:upload`、`content:manage`）授权。请求携带 `Authorization` Header 时严格禁止回退到 Cookie Session；PAT/2FA 管理、整站备份、`settings/backup`、修改密码、退出登录等高危接口经 `require_session()` 强制要求交互式 Cookie Session。
 

@@ -112,4 +112,17 @@ describe('session store', () => {
       code: '123456',
     })
   })
+
+  it('passes the captcha token to the login API when provided', async () => {
+    api.login.mockResolvedValue({ user, expires_at: '2026-12-27T14:00:00Z' })
+    const store = useSessionStore()
+
+    await store.login('owner', 'password', 'captcha-token-1')
+
+    expect(api.login).toHaveBeenCalledWith({
+      login: 'owner',
+      password: 'password',
+      captcha_token: 'captcha-token-1',
+    })
+  })
 })

@@ -6,12 +6,19 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { getApiError } from '@/modules/auth/api/auth'
 import FieldMessage from '@/modules/auth/components/FieldMessage.vue'
+import LoginCaptcha from '@/modules/auth/components/LoginCaptcha.vue'
 import PasswordField from '@/modules/auth/components/PasswordField.vue'
 import { useSessionStore } from '@/modules/auth/stores/session'
 import { validateRequired } from '@/modules/auth/validation'
-import { safeInternalPath } from '@/shared/api/client'
+import { api, getApiErrorCode, safeInternalPath } from '@/shared/api/client'
 
 import AuthShell from './components/auth-shell.vue'
+
+interface PublicCaptchaConfig {
+  provider: string
+  site_key?: string | null
+  scopes?: string[] | null
+}
 
 const router = useRouter()
 const session = useSessionStore()
@@ -22,8 +29,40 @@ const totpCode = ref('')
 const loading = ref(false)
 const loginError = ref('')
 const passwordError = ref('')
+const captchaToken = ref('')
+const captchaError = ref('')
+const captchaConfig = ref<PublicCaptchaConfig | null>(null)
+const captchaRef = ref<{ reset: () => void } | null>(null)
 const totpError = ref('')
 const serverError = ref('')
+
+const captchaRequired = computed(() => {
+  const config = captchaConfig.value
+  if (!config || config.provider === 'none' || !config.scopes?.includes('login')) return false
+  return config.provider !== 'turnstile' || Boolean(config.site_key)
+})
+
+async function loadCaptchaConfig(noCache = false) {
+  try {
+    const { data } = await api.get<{ captcha?: PublicCaptchaConfig | null }>(
+      '/api/public/site',
+      noCache ? { headers: { 'Cache-Control': 'no-cache' } } : undefined,
+    )
+    captchaConfig.value = data.captcha ?? null
+  }
+  catch {
+    if (!noCache) captchaConfig.value = null
+  }
+}
+
+function onCaptchaUpdate(value: string) {
+  captchaToken.value = value
+  if (value) captchaError.value = ''
+}
+
+onMounted(() => {
+  void loadCaptchaConfig()
+})
 
 async function finishRedirect() {
   const redirect = router.currentRoute.value.query.redirect as string | undefined
@@ -53,23 +92,32 @@ async function submit() {
 
   loginError.value = validateRequired(loginName.value, '用户名或邮箱')
   passwordError.value = validateRequired(password.value, '密码')
-  if (loginError.value || passwordError.value)
+  captchaError.value = captchaRequired.value && !captchaToken.value ? '请先完成人机验证' : ''
+  if (loginError.value || passwordError.value || captchaError.value)
     return
 
   loading.value = true
   serverError.value = ''
   try {
-    const result = await session.login(loginName.value, password.value)
+    const result = await session.login(loginName.value, password.value, captchaToken.value || undefined)
     if (result.requiresTotp) {
       challengeToken.value = result.challengeToken
       totpCode.value = ''
       totpError.value = ''
+      captchaToken.value = ''
       return
     }
     await finishRedirect()
   }
   catch (requestError) {
     serverError.value = getApiError(requestError, '登录失败，请检查账号和密码')
+    // Captcha Token 一次性且可能过期；失败后强制重置验证组件。
+    // 若返回 Captcha 错误码，额外绕过缓存刷新公开配置，覆盖刚在后台开启验证码的场景。
+    if (getApiErrorCode(requestError)?.startsWith('CAPTCHA_')) {
+      await loadCaptchaConfig(true)
+    }
+    captchaToken.value = ''
+    captchaRef.value?.reset()
   }
   finally {
     loading.value = false
@@ -80,6 +128,9 @@ function backToPassword() {
   challengeToken.value = ''
   totpCode.value = ''
   totpError.value = ''
+  captchaToken.value = ''
+  captchaError.value = ''
+  captchaRef.value?.reset()
   serverError.value = ''
 }
 </script>
@@ -135,6 +186,18 @@ function backToPassword() {
             </RouterLink>
           </template>
         </PasswordField>
+        <div v-if="captchaRequired" class="grid gap-2">
+          <span class="text-sm font-medium leading-none">人机验证</span>
+          <LoginCaptcha
+            ref="captchaRef"
+            :key="`${captchaConfig?.provider}-${captchaConfig?.site_key ?? ''}`"
+            :model-value="captchaToken"
+            :provider="captchaConfig?.provider ?? 'none'"
+            :site-key="captchaConfig?.site_key"
+            @update:model-value="onCaptchaUpdate"
+          />
+          <FieldMessage :message="captchaError" error />
+        </div>
       </template>
 
       <template v-else>

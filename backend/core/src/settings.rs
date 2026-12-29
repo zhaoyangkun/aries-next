@@ -388,13 +388,14 @@ impl CaptchaProvider {
     }
 }
 
-/// 人机验证作用域白名单：公开评论、友链申请、密码文章解锁、站内 AI 问答与邮件订阅。
+/// 人机验证作用域白名单：公开评论、友链申请、密码文章解锁、站内 AI 问答、邮件订阅与后台登录。
 pub const CAPTCHA_ALLOWED_SCOPES: &[&str] = &[
     "comment",
     "link_apply",
     "article_unlock",
     "search_ask",
     "subscription",
+    "login",
 ];
 
 /// 第三方集成设置：受控 Integration Slot，仅结构化字段（禁止任意脚本片段注入）。
@@ -412,7 +413,7 @@ pub struct IntegrationSettings {
     pub captcha_provider: Option<CaptchaProvider>,
     pub turnstile_site_key: Option<String>,
     pub turnstile_secret_key: Option<String>,
-    /// 启用验证的作用域（白名单：`comment` / `link_apply` / `article_unlock` / `search_ask`）。
+    /// 启用验证的作用域（白名单：`comment` / `link_apply` / `article_unlock` / `search_ask` / `subscription` / `login`）。
     /// 空数组表示不启用任何作用域的验证。
     pub captcha_scopes: Vec<String>,
     /// 是否启用隐藏蜜罐字段校验（默认开启；缺省字段放行，仅非空触发拦截）。
@@ -1210,6 +1211,32 @@ mod tests {
         assert!(slider.requires_captcha("comment"));
         assert!(!slider.requires_captcha("link_apply"));
         assert_eq!(slider.validate(), Ok(()));
+    }
+
+    #[test]
+    fn login_captcha_scope_is_allowed_and_scoped() {
+        let enabled = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Altcha),
+            captcha_scopes: vec!["login".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(enabled.validate(), Ok(()));
+        assert!(enabled.requires_captcha("login"));
+        assert!(!enabled.requires_captcha("comment"));
+
+        let disabled_provider = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::None),
+            captcha_scopes: vec!["login".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert!(!disabled_provider.requires_captcha("login"));
+
+        let unknown_scope = IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Altcha),
+            captcha_scopes: vec!["admin_login".to_owned()],
+            ..IntegrationSettings::default()
+        };
+        assert_eq!(unknown_scope.validate(), Err(SettingError::Validation));
     }
 
     #[test]

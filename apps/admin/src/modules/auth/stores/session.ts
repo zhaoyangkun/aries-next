@@ -41,9 +41,9 @@ export const useSessionStore = defineStore('session', () => {
     return isAuthenticated.value
   }
 
-  async function login(loginName: string, password: string): Promise<LoginResult> {
+  async function login(loginName: string, password: string, captchaToken?: string): Promise<LoginResult> {
     error.value = ''
-    const response = await authApi.login({ login: loginName, password })
+    const response = await authApi.login({ login: loginName, password, captcha_token: captchaToken })
     if (response.requires_totp && response.challenge_token) {
       return {
         requiresTotp: true,

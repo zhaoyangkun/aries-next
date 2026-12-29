@@ -93,8 +93,8 @@ export const authApi = {
     return data
   },
 
-  /** 登录：未开启 2FA 时直接签发 Session；开启 2FA 时返回短期挑战令牌。 */
-  async login(payload: { login: string; password: string }) {
+  /** 登录：未开启 2FA 时直接签发 Session；开启 2FA 时返回短期挑战令牌；启用 login Captcha 时需带 captcha_token。 */
+  async login(payload: { login: string; password: string; captcha_token?: string }) {
     const { data } = await api.post<LoginResponse>('/api/admin/auth/login', payload)
     return data
   },

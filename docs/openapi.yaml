@@ -1460,7 +1460,7 @@ paths:
       tags:
       - Admin Auth
       summary: 管理员登录
-      description: '用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。'
+      description: '用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流；启用 `login` Captcha 作用域时须携带 `captcha_token` 并在密码校验前完成人机验证。'
       operationId: login
       requestBody:
         content:
@@ -1475,6 +1475,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LoginResponse'
+        '400':
+          description: 人机验证未通过或未提供
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: 用户名或密码错误，或账号已被禁用
           content:
@@ -11573,6 +11579,11 @@ components:
       - login
       - password
       properties:
+        captcha_token:
+          type:
+          - string
+          - 'null'
+          description: 人机验证 Token；启用 `login` Captcha 作用域时必填，未启用时可省略。
         login:
           type: string
           description: 用户名或邮箱。

@@ -247,7 +247,14 @@ async function save() {
                   <input type="checkbox" class="size-4 accent-primary" :checked="form.captcha_scopes.includes('search_ask')" @change="toggleScope('search_ask')" />
                   保护站内 AI 问答
                 </label>
+                <label class="flex items-center gap-1.5">
+                  <input type="checkbox" class="size-4 accent-primary" :checked="form.captcha_scopes.includes('login')" @change="toggleScope('login')" />
+                  保护后台登录
+                </label>
               </div>
+              <p v-if="form.captcha_scopes.includes('login')" class="text-xs text-muted-foreground">
+                已开启后台登录人机验证：每次账号密码登录均需完成验证（在密码校验前拦截），两步验证的动态码步骤不重复验证。
+              </p>
               <p v-if="form.captcha_scopes.length === 0" class="text-xs text-muted-foreground">
                 未勾选任何作用域时不会触发人机验证。
               </p>

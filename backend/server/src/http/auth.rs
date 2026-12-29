@@ -87,6 +87,9 @@ struct LoginRequest {
     login: String,
     /// 密码。
     password: String,
+    /// 人机验证 Token；启用 `login` Captcha 作用域时必填，未启用时可省略。
+    #[serde(default)]
+    captcha_token: Option<String>,
 }
 
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
@@ -468,10 +471,11 @@ async fn bootstrap(
     tag = "Admin Auth",
     operation_id = "login",
     summary = "管理员登录",
-    description = "用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。",
+    description = "用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流；启用 `login` Captcha 作用域时须携带 `captcha_token` 并在密码校验前完成人机验证。",
     request_body = LoginRequest,
     responses(
         (status = 200, description = "认证成功（或返回 2FA 挑战）", body = LoginResponse),
+        (status = 400, description = "人机验证未通过或未提供", body = crate::openapi::ErrorResponse),
         (status = 401, description = "用户名或密码错误，或账号已被禁用", body = crate::openapi::ErrorResponse),
         (status = 403, description = "Origin 校验失败", body = crate::openapi::ErrorResponse),
         (status = 429, description = "触发限流", body = crate::openapi::ErrorResponse),
@@ -501,6 +505,15 @@ async fn login(
     if !decision.allowed() {
         return Err(ApiError::rate_limited_retry_after(decision.retry_after()));
     }
+
+    // 人机验证放在用户查询与 Argon2 密码哈希之前，拦截自动化撞库与哈希计算消耗。
+    super::public::captcha::verify_captcha_if_required(
+        &state,
+        "login",
+        request.captcha_token.as_deref(),
+        Some(ip.as_str()),
+    )
+    .await?;
 
     let credentials = state.auth.find_credentials(&login).await?;
     let Some(credentials) = credentials else {

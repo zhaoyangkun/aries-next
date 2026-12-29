@@ -14,6 +14,10 @@ use aries_core::content::{
     MarkdownRenderer, MoveDirection, NewArticle, NewCategory, NewTag, RevisionRestore, Tag,
     TagPage, TagUpdate, TaxonomyListQuery,
 };
+use aries_core::settings::{
+    CaptchaProvider, IntegrationSettings, SettingError, SettingGroup, SettingGroupRecord,
+    SettingGroupUpdate, SettingRepository,
+};
 use aries_server::{build_app, config::ServerConfig, rate_limit::RateLimiter, state::AppState};
 use async_trait::async_trait;
 use axum::{
@@ -21,9 +25,12 @@ use axum::{
     body::Body,
     http::{Request, Response, StatusCode, header},
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use hmac::{Hmac, KeyInit, Mac};
 use http_body_util::BodyExt as _;
+use sha2::{Digest, Sha256};
 use sqlx::postgres::PgPoolOptions;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
@@ -785,6 +792,36 @@ fn test_app(repository: Arc<MockAuthRepository>) -> Router {
     test_app_with_hasher(repository, Arc::new(MockPasswordHasher))
 }
 
+struct MockSettingRepository {
+    settings: Mutex<IntegrationSettings>,
+}
+
+#[async_trait]
+impl SettingRepository for MockSettingRepository {
+    async fn get_group(&self, group: SettingGroup) -> Result<SettingGroupRecord, SettingError> {
+        let settings = self
+            .settings
+            .lock()
+            .map_err(|_| SettingError::StoreUnavailable)?;
+        Ok(SettingGroupRecord {
+            group,
+            payload: serde_json::to_value(&*settings)
+                .map_err(|_| SettingError::StoreUnavailable)?,
+            version: 1,
+            updated_by: None,
+            updated_at: OffsetDateTime::now_utc(),
+        })
+    }
+
+    async fn update_group(
+        &self,
+        _group: SettingGroup,
+        _update: SettingGroupUpdate,
+    ) -> Result<SettingGroupRecord, SettingError> {
+        Err(SettingError::Conflict)
+    }
+}
+
 struct NoopBackupRemoteClient;
 
 #[async_trait]
@@ -939,6 +976,14 @@ fn test_app_with_hasher(
     repository: Arc<MockAuthRepository>,
     hasher: Arc<dyn PasswordHasher>,
 ) -> Router {
+    test_app_with_integrations(repository, hasher, IntegrationSettings::default())
+}
+
+fn test_app_with_integrations(
+    repository: Arc<MockAuthRepository>,
+    hasher: Arc<dyn PasswordHasher>,
+    integrations: IntegrationSettings,
+) -> Router {
     let database = PgPoolOptions::new()
         .connect_lazy("postgres://test:test@127.0.0.1:1/test")
         .unwrap();
@@ -979,9 +1024,9 @@ fn test_app_with_hasher(
         navigation: Arc::new(aries_infra::PostgresNavigationRepository::new(
             database.clone(),
         )),
-        settings: Arc::new(aries_infra::PostgresSettingRepository::new(
-            database.clone(),
-        )),
+        settings: Arc::new(MockSettingRepository {
+            settings: Mutex::new(integrations),
+        }),
         subscriptions: Arc::new(aries_infra::PostgresSubscriptionRepository::new(
             database.clone(),
         )),
@@ -1288,6 +1333,154 @@ async fn repeated_login_failures_are_rate_limited() {
         retry_after > 0 && retry_after <= 15 * 60,
         "unexpected Retry-After: {retry_after}"
     );
+}
+
+fn hex_lower(bytes: impl AsRef<[u8]>) -> String {
+    bytes.as_ref().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn altcha_solution(number: u64) -> String {
+    const SECRET: &str = "test-bootstrap-secret-2026";
+    let salt = format!(
+        "{}?expires={}",
+        Uuid::new_v4(),
+        OffsetDateTime::now_utc().unix_timestamp() + 300
+    );
+    let challenge = hex_lower(Sha256::digest(format!("{salt}{number}").as_bytes()));
+    let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).unwrap();
+    mac.update(challenge.as_bytes());
+    let signature = hex_lower(mac.finalize().into_bytes());
+    STANDARD.encode(
+        serde_json::json!({
+            "algorithm": "SHA-256",
+            "challenge": challenge,
+            "number": number,
+            "salt": salt,
+            "signature": signature,
+        })
+        .to_string(),
+    )
+}
+
+#[tokio::test]
+async fn login_captcha_rejects_missing_or_invalid_token_before_password_check() {
+    let app = test_app_with_integrations(
+        Arc::new(MockAuthRepository::with_owner()),
+        Arc::new(MockPasswordHasher),
+        IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Altcha),
+            captcha_scopes: vec!["login".to_owned()],
+            ..IntegrationSettings::default()
+        },
+    );
+
+    let missing = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({ "login": "owner", "password": PASSWORD }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+    assert!(missing.headers().get(header::SET_COOKIE).is_none());
+    assert!(response_body(missing).await.contains("CAPTCHA_REQUIRED"));
+
+    let forged = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({ "login": "owner", "password": PASSWORD, "captcha_token": "not-valid" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), StatusCode::BAD_REQUEST);
+    assert!(response_body(forged).await.contains("CAPTCHA_INVALID"));
+
+    // Captcha Token 在密码校验前即消费；密码错误返回统一的 401，不签发 Cookie。
+    let wrong_password = app
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({
+                "login": "owner",
+                "password": "wrong-password-2026",
+                "captcha_token": altcha_solution(12345),
+            }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(wrong_password.status(), StatusCode::UNAUTHORIZED);
+    assert!(wrong_password.headers().get(header::SET_COOKIE).is_none());
+    assert!(
+        response_body(wrong_password)
+            .await
+            .contains("INVALID_CREDENTIALS")
+    );
+
+    let slider_app = test_app_with_integrations(
+        Arc::new(MockAuthRepository::with_owner()),
+        Arc::new(MockPasswordHasher),
+        IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Slider),
+            captcha_scopes: vec!["login".to_owned()],
+            ..IntegrationSettings::default()
+        },
+    );
+    let bogus_slider = slider_app
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({ "login": "owner", "password": PASSWORD, "captcha_token": "slider.v1.fake" }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(bogus_slider.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        response_body(bogus_slider)
+            .await
+            .contains("CAPTCHA_INVALID")
+    );
+}
+
+#[tokio::test]
+async fn login_captcha_accepts_valid_token_once_and_blocks_replay() {
+    let app = test_app_with_integrations(
+        Arc::new(MockAuthRepository::with_owner()),
+        Arc::new(MockPasswordHasher),
+        IntegrationSettings {
+            captcha_provider: Some(CaptchaProvider::Altcha),
+            captcha_scopes: vec!["login".to_owned()],
+            ..IntegrationSettings::default()
+        },
+    );
+    let token = altcha_solution(23456);
+
+    let first = app
+        .clone()
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({ "login": "owner", "password": PASSWORD, "captcha_token": token }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    assert!(first.headers().get(header::SET_COOKIE).is_some());
+
+    let replay = app
+        .oneshot(json_request(
+            "POST",
+            "/api/admin/auth/login",
+            serde_json::json!({ "login": "owner", "password": PASSWORD, "captcha_token": token }),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+    assert!(replay.headers().get(header::SET_COOKIE).is_none());
+    assert!(response_body(replay).await.contains("CAPTCHA_REUSED"));
 }
 
 #[tokio::test]

@@ -28,7 +28,7 @@
 
 | 领域 | 旧版能力 | Aries Next 处理策略 | 状态 |
 | --- | --- | --- | --- |
-| Authentication | 初始化注册、Captcha 登录、JWT、忘记密码、邮件重置 | 改为一次性 Bootstrap + Server Session + 可选 TOTP 2FA（RFC 6238，8 枚一次性恢复码）+ PAT 个人访问令牌（最小权限 Scope，打通 Obsidian / PicGo）；忘记密码邮件已接入，投递结果记审计 | ✅ |
+| Authentication | 初始化注册、Captcha 登录、JWT、忘记密码、邮件重置 | 改为一次性 Bootstrap + Server Session + 可选 TOTP 2FA（RFC 6238，8 枚一次性恢复码）+ PAT 个人访问令牌（最小权限 Scope，打通 Obsidian / PicGo）；Admin 登录支持可选 Captcha（复用 `integrations` 的 `login` 作用域，支持 Turnstile / Altcha / 滑块）；忘记密码邮件已接入，投递结果记审计 | ✅ |
 | 用户 | 个人资料、头像、签名、修改密码 | 保留；已增加 Role、Session 和 Audit；多用户管理（`users:manage`）权限已定义，API 与页面未实现 | 🚧 |
 | 文章 | CRUD、分页、关键词与状态筛选 | 保留；稳定 Pagination、统一状态机，另有 Markdown Preview 与 Revision 历史 | ✅ |
 | 发布状态 | 草稿、发布、回收站 | 统一为 `draft`、`published`、`recycled`（`backend/core/src/content.rs`） | ✅ |

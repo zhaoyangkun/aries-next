@@ -550,7 +550,7 @@ export interface paths {
         put?: never;
         /**
          * 管理员登录
-         * @description 用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流。
+         * @description 用户名或邮箱 + 密码认证；未开启 2FA 时直接签发 Session Cookie，开启 2FA 时返回 `requires_totp: true` 与短期 `challenge_token`。账号维度 5 次/15 分钟、IP 维度 30 次/15 分钟双重限流；启用 `login` Captcha 作用域时须携带 `captcha_token` 并在密码校验前完成人机验证。
          */
         post: operations["login"];
         delete?: never;
@@ -4809,6 +4809,8 @@ export interface components {
             level_counts: components["schemas"]["LogLevelCountsResponse"];
         };
         LoginRequest: {
+            /** @description 人机验证 Token；启用 `login` Captcha 作用域时必填，未启用时可省略。 */
+            captcha_token?: string | null;
             /** @description 用户名或邮箱。 */
             login: string;
             /** @description 密码。 */
@@ -8321,6 +8323,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            /** @description 人机验证未通过或未提供 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description 用户名或密码错误，或账号已被禁用 */
